@@ -1,0 +1,24 @@
+{% if row.child_types %}
+<details class="screen-equipment-menu">
+  <summary class="btn btn-sm btn-outline-secondary"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Ajouter un élément rattaché</summary>
+  <ul class="list-unstyled mb-0">
+    {% for kind in row.child_types %}
+    <li><a class="d-block py-1" href="{% url 'screen_equipment_kind' screen.uuid kind %}?parent={{ item.pk }}">{{ kind.label }}</a></li>
+    {% endfor %}
+  </ul>
+</details>
+{% endif %}
+{% if 'panne' in row.actions or 'entretien' in row.actions %}
+<a class="btn btn-sm btn-outline-primary" href="{% url 'maintenance_create' screen.pk %}?equipment={{ item.pk }}">
+  <i class="bi bi-tools me-1" aria-hidden="true"></i>
+</a>
+{% endif %}
+{% for action in row.actions %}
+{% if action != 'panne' and action != 'entretien' %}
+<a class="btn btn-sm btn-outline-primary" href="{% url 'screen_operation_create' screen.uuid item.pk action %}">
+  {% if action == 'carburant' %}Saisir un plein
+  {% elif action == 'marche' %}Saisir les heures
+  {% else %}Saisir un relevé{% endif %}
+</a>
+{% endif %}
+{% endfor %}

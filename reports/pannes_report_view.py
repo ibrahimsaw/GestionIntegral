@@ -48,7 +48,7 @@ def build_panne_periods(filters):
     if date_debut and date_fin and date_debut > date_fin:
         raise ValueError('La date de début doit être antérieure ou égale à la date de fin.')
 
-    maintenances = Maintenance.objects.select_related(
+    maintenances = Maintenance.objects.filter(equipment__isnull=True).select_related(
         'support', 'face', 'reparation_commencee_par',
     ).order_by('support_id', 'face_id', 'date_intervention', 'pk')
     if filters['support']:

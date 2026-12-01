@@ -5,12 +5,12 @@ from decimal import Decimal, ROUND_HALF_UP
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import FileExtensionValidator, MaxValueValidator, MinValueValidator
-from django.db import models
+from django.db import models, router, transaction
 from django.db.models import Q
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
-from campaigns.tarification import tarif_par_ville
+from campaigns.tarification import lignes_impression, tarif_par_ville
 
 from inventory.models import (
     FormatSupport,
@@ -489,11 +489,14 @@ def frais_unitaires_format(frais, cle, prix_affichage=0, prix_impression=0, *, v
     ligne = tarif_par_ville(frais, ville, cle, {})
     return (
         Decimal(ligne.get('prix_affichage', prix_affichage) or 0),
-        Decimal(ligne.get('prix_impression', prix_impression) or 0),
+        Decimal(0 if 'impressions' in ligne else ligne.get('prix_impression', prix_impression) or 0),
     )
 
 
 class Reservation(models.Model):
+    dossier = models.ForeignKey(
+        'Dossier', on_delete=models.SET_NULL, related_name='reservations', null=True, blank=True,
+    )
     """Groupe de réservation globale pour un client."""
     uuid = models.UUIDField(
         default=uuid.uuid4,
@@ -601,17 +604,24 @@ class Reservation(models.Model):
     def montant_total(self):
         multiplicateur = self.multiplicateur_tarif_faces()
         total = Decimal('0.00')
+        groupes = set()
         for ligne in self.lignes.select_related('support'):
             code = ligne.support.format
+            groupes.add((ligne.support.ville, f"parc:{code or ''}"))
             tarif = tarif_par_ville(self.prix_faces_par_format, ligne.support.ville, code)
             total += sum(self.frais_pour_format(code, ligne.support.ville)) + Decimal(str(tarif or 0)) * multiplicateur
         for ligne in self.panneaux_confreres_reserves:
             code = f"confrere:{ligne['format']}"
+            groupes.add((ligne.get('ville'), code))
             tarif = tarif_par_ville(self.prix_faces_par_format, ligne.get('ville'), code)
             frais = frais_unitaires_format(
                 self.frais_faces_par_format, code, self.prix_affichage, self.prix_impression, ville=ligne.get('ville'),
             )
             total += (sum(frais) + Decimal(str(tarif or 0)) * multiplicateur) * ligne['nombre_faces']
+        total += sum(
+            article['total'] for ville, code in groupes
+            for article in lignes_impression(self.frais_faces_par_format, ville, code)
+        )
         return total.quantize(Decimal('0.01'))
 
     def is_active(self) -> bool:
@@ -1076,7 +1086,32 @@ class DemandeReservation(models.Model):
             if principal:
                 self.societe = principal.nom
 
-        super().save(*args, **kwargs)
+        champs = kwargs.get('update_fields')
+        if not self._state.adding and (
+            (champs is not None and not {'reservation', 'campagne', 'reservation_id', 'campagne_id'}.intersection(champs))
+            or not (self.campagne_id or self.reservation_id)
+        ):
+            return super().save(*args, **kwargs)
+
+        using = kwargs.get('using') or router.db_for_write(type(self), instance=self)
+        with transaction.atomic(using=using):
+            super().save(*args, **kwargs)
+            dossier, cree = Dossier.objects.using(using).get_or_create(
+                demande=self,
+                defaults={
+                    'titre': (self.nom_campagne or f'Demande {self.reference}')[:180],
+                    'responsable_id': self.traite_par_id,
+                },
+            )
+            if cree:
+                EvenementDossier.objects.using(using).create(
+                    dossier=dossier, auteur_id=self.traite_par_id,
+                    description='Dossier ouvert automatiquement à la création de la demande',
+                )
+            if self.reservation_id and (champs is None or {'reservation', 'reservation_id'}.intersection(champs)):
+                Reservation.objects.using(using).filter(pk=self.reservation_id, dossier__isnull=True).update(dossier=dossier)
+            if self.campagne_id and (champs is None or {'campagne', 'campagne_id'}.intersection(champs)):
+                Campagne.objects.using(using).filter(pk=self.campagne_id, dossier__isnull=True).update(dossier=dossier)
 
     # ── Validation ────────────────────────────────────────────────────────────
 
@@ -1297,6 +1332,14 @@ class DemandeReservation(models.Model):
 class Campagne(models.Model):
     """Campagne publicitaire globale."""
 
+    dossier = models.ForeignKey(
+        'Dossier', on_delete=models.SET_NULL, related_name='campagnes', null=True, blank=True,
+    )
+    reservation_origine = models.ForeignKey(
+        'Reservation', on_delete=models.SET_NULL, related_name='campagnes_issues', null=True, blank=True,
+    )
+    piges_remises_le = models.DateField('Piges remises au client le', blank=True, null=True)
+    affiches_client_recues_le = models.DateField('Affiches fournies par le client reçues le', blank=True, null=True)
     panneaux_confreres = models.JSONField(default=list, blank=True)
     tarif_faces_par_periode = models.BooleanField(default=False)
     STATUT_BROUILLON = STATUT_BROUILLON
@@ -1546,10 +1589,17 @@ class Campagne(models.Model):
             return (prix * Decimal(emplacements)).quantize(Decimal('0.01'))
 
         if self.frais_faces_par_format:
-            total = sum(
-                (self.frais_pour_format(ligne.face.support.format, ligne.face.support.ville)[1]
-                 for ligne in self.lignes.filter(face__isnull=False).select_related('face__support')),
-                Decimal('0.00'),
+            total = Decimal('0.00')
+            groupes = set()
+            for ligne in self.lignes.filter(face__isnull=False).select_related('face__support'):
+                support = ligne.face.support
+                total += self.frais_pour_format(support.format, support.ville)[1]
+                groupes.add((support.ville, f"parc:{support.format or ''}"))
+            for panneau in self.panneaux_confreres:
+                groupes.add((panneau.get('ville'), f"confrere:{panneau['format']}"))
+            total += sum(
+                article['total'] for ville, code in groupes
+                for article in lignes_impression(self.frais_faces_par_format, ville, code)
             )
             return total.quantize(Decimal('0.01'))
         faces = self.nombre_faces()
@@ -1702,10 +1752,35 @@ class Campagne(models.Model):
 class CampagneVisuel(models.Model):
     campagne = models.ForeignKey(Campagne, related_name='visuels', on_delete=models.CASCADE)
     fichier = models.FileField(upload_to='visuels/', verbose_name="Visuel / Affiche (photo ou vidéo)")
+    numero_affiche = models.PositiveIntegerField(editable=False)
 
     class Meta:
         verbose_name = "Visuel de campagne"
         verbose_name_plural = "Visuels de campagne"
+        constraints = [
+            models.UniqueConstraint(fields=['campagne', 'numero_affiche'], name='campagne_numero_affiche_unique'),
+        ]
+
+    @property
+    def nom_affiche(self):
+        numero = self.numero_affiche
+        lettres = ''
+        while numero:
+            numero, reste = divmod(numero - 1, 26)
+            lettres = chr(ord('A') + reste) + lettres
+        return f'Affiche {lettres}'
+
+    def save(self, *args, **kwargs):
+        if self.numero_affiche is not None:
+            return super().save(*args, **kwargs)
+        using = kwargs.get('using') or router.db_for_write(type(self), instance=self)
+        with transaction.atomic(using=using):
+            Campagne.objects.using(using).select_for_update().get(pk=self.campagne_id)
+            dernier = type(self).objects.using(using).filter(campagne_id=self.campagne_id).aggregate(
+                dernier=models.Max('numero_affiche'),
+            )['dernier']
+            self.numero_affiche = (dernier or 0) + 1
+            super().save(*args, **kwargs)
 
     def __str__(self):
         return f"Visuel pour {self.campagne.nom}"
@@ -1975,3 +2050,9 @@ class PreuveDiffusion(models.Model):
                 raise ValidationError({
                     'date_heure': "La date de diffusion doit être comprise dans la période de la campagne."
                 })
+
+# Modèles du suivi commercial et opérationnel.
+from .dossier_models import (
+    CommandeDossier, Dossier, EvenementDossier, FacturePrestataire,
+    LigneCommandeDossier, PoseDossier, Prestataire, TarifPrestataire,
+)

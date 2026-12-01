@@ -1,0 +1,44 @@
+{% extends 'base.html' %}
+{% block title %}Exploitation des écrans{% endblock %}
+{% block content %}
+<div class="container-fluid py-4">
+  <a href="{% url 'support_list' %}" class="btn btn-outline-secondary mb-3">Retour aux supports</a>
+  <h1 class="h3">Exploitation des écrans</h1>
+  <form method="get" class="d-flex align-items-end gap-2 mb-3">
+    <div>
+      <label for="etat" class="form-label">Afficher les écrans</label>
+      <select id="etat" name="etat" class="form-select">
+        <option value="">Tous</option>
+        <option value="manquant" {% if selected == 'manquant' %}selected{% endif %}>Avec du matériel manquant</option>
+        <option value="a_verifier" {% if selected == 'a_verifier' %}selected{% endif %}>Avec du matériel à vérifier</option>
+        <option value="panne" {% if selected == 'panne' %}selected{% endif %}>Avec des pannes ouvertes</option>
+        <option value="entretien" {% if selected == 'entretien' %}selected{% endif %}>Avec un entretien à faire</option>
+        <option value="releve" {% if selected == 'releve' %}selected{% endif %}>Avec un relevé du mois à saisir</option>
+      </select>
+    </div>
+    <button type="submit" class="btn btn-primary">Filtrer</button>
+  </form>
+  <div class="table-responsive card">
+    <table class="table table-hover align-middle mb-0">
+      <thead><tr><th>Écran</th><th>Manquants</th><th>À vérifier</th><th>Pannes ouvertes</th><th>Entretiens à faire</th><th>Relevé du mois</th></tr></thead>
+      <tbody>
+      {% for row in rows %}
+        <tr>
+          <th>
+            {% if user.is_staff_regie_role %}
+            <a href="{% url 'support_detail' row.screen.uuid %}?onglet=exploitation">{{ row.screen }}</a>
+            {% else %}
+            <a href="{% url 'screen_operations_detail' row.screen.uuid %}">{{ row.screen }}</a>
+            {% endif %}
+          </th>
+          <td>{{ row.counts.manquant }}</td><td>{{ row.counts.a_verifier }}</td><td>{{ row.counts.panne }}</td>
+          <td>{{ row.counts.entretien }}</td><td>{% if row.counts.releve %}À saisir{% else %}—{% endif %}</td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="6">Aucun écran pour ce filtre.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

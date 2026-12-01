@@ -44,6 +44,13 @@
     </form>
     {% endif %}
   {% endif %}
+  {% if user.is_staff_regie_role and demande.dossier %}
+    <div class="container-fluid pt-3">
+      <a class="btn btn-outline-primary btn-sm" href="{% url 'dossier_detail' demande.dossier.pk %}">
+        Voir le dossier
+      </a>
+    </div>
+  {% endif %}
 {% endblock contentbouton %}
 
 {% block extra_head %}
@@ -685,14 +692,14 @@
         </div>
       </section>
 
-      {% if user.is_staff_regie_role %}
+      {% if user.is_staff_regie_role and demande.campagne.lien_piges %}
       <section class="dr-panel">
         <div class="dr-panel-head">
           <div class="dr-panel-heading">
             <span class="dr-panel-icon"><i class="bi bi-camera"></i></span>
             <div>
               <h2 class="dr-panel-title">Campagne et piges</h2>
-              <p class="dr-panel-caption">Association à une campagne du client</p>
+              <p class="dr-panel-caption">Preuves de diffusion de la campagne</p>
             </div>
           </div>
         </div>
@@ -701,20 +708,6 @@
             <a href="{{ demande.campagne.lien_piges }}" target="_blank" rel="noopener noreferrer" class="dr-btn dr-btn-back" style="margin-bottom:14px">
               <i class="bi bi-folder2-open"></i>Ouvrir les piges de la campagne
             </a>
-          {% endif %}
-          {% if demande.client or demande.reservation %}
-            <form method="post" action="{% url 'demande_associer_campagne' demande.uuid %}">
-              {% csrf_token %}
-              <label class="form-label" for="{{ campagne_form.campagne.id_for_label }}">{{ campagne_form.campagne.label }}</label>
-              {{ campagne_form.campagne }}
-              {% for error in campagne_form.campagne.errors %}
-                <div class="invalid-feedback d-block">{{ error }}</div>
-              {% endfor %}
-              <div class="form-text mb-3">Seules les campagnes du client associé sont proposées. Le lien Drive apparaîtra dans son suivi s'il existe.</div>
-              <button type="submit" class="dr-btn dr-btn-submit"><i class="bi bi-link-45deg"></i>Enregistrer l'association</button>
-            </form>
-          {% else %}
-            <p class="dr-hint">Associez d'abord cette demande à un client pour sélectionner l'une de ses campagnes.</p>
           {% endif %}
         </div>
       </section>

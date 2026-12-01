@@ -1,0 +1,40 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}{{ title }} · {{ screen.code }}{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/screen-operations.css' %}?v=2">{% endblock %}
+{% block content %}
+<div class="container screen-operations screen-operation-form py-4">
+  <section class="sdp-card">
+    <header class="sdp-card-head">
+      <h1><i class="bi bi-pencil-square" aria-hidden="true"></i>{{ title }}</h1>
+      <span class="screen-status">{{ screen.code }}</span>
+    </header>
+    <form method="post">
+      <div class="sdp-card-body">
+        {% if order_operation %}
+        <p class="text-muted">{{ order_operation.get_kind_display }} du {{ order_operation.date|date:"d/m/Y" }}{% if order_operation.notes %} · {{ order_operation.notes }}{% endif %}</p>
+        {% endif %}
+        {% csrf_token %}
+        {{ form.non_field_errors }}
+        <div class="screen-form-fields">
+        {% for field in form %}
+          <div class="screen-form-field{% if field.widget_type == 'textarea' or field.widget_type == 'checkbox' %} screen-form-wide{% endif %}">
+            {% if field.widget_type == 'checkbox' %}
+            <div class="screen-form-checkbox">{{ field }} {{ field.label_tag }}</div>
+            {% else %}
+            {{ field.label_tag }}
+            {{ field }}
+            {% endif %}
+            {% if field.help_text %}<small id="{{ field.auto_id }}_helptext" class="text-muted">{{ field.help_text }}</small>{% endif %}
+            {{ field.errors }}
+          </div>
+        {% endfor %}
+        </div>
+      </div>
+      <footer class="screen-form-footer">
+        <button class="btn btn-primary" type="submit"><i class="bi bi-check-lg me-1" aria-hidden="true"></i>{{ submit_label|default:"Enregistrer" }}</button>
+      </footer>
+    </form>
+  </section>
+</div>
+{% endblock %}

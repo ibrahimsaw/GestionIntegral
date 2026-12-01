@@ -857,7 +857,7 @@ class Support(models.Model):
             # ── Analyse directe sur le support (écran) ────────────────
             maints = (
                 Maintenance.objects
-                .filter(support=self, face__isnull=True)
+                .filter(support=self, face__isnull=True, equipment__isnull=True)
                 .order_by('date_intervention')
             )
             incident_debut = None
@@ -1710,6 +1710,10 @@ class Maintenance(models.Model):
         related_name='maintenances',
         verbose_name="Support"
     )
+    equipment = models.ForeignKey(
+        'inventory.ScreenEquipment', on_delete=models.CASCADE, null=True, blank=True,
+        related_name='maintenance_records', verbose_name='Équipement',
+    )
     face              = models.ForeignKey(
         'FacePanneau', on_delete=models.CASCADE,
         null=True, blank=True,
@@ -1800,7 +1804,7 @@ class Maintenance(models.Model):
     def save(self, *args, **kwargs):
         super().save(*args, **kwargs)
 
-        if self.etat_apres:
+        if self.etat_apres and not self.equipment_id:
             if self.face:
                 # 1. Mettre à jour l'état de la face
                 FacePanneau.objects.filter(pk=self.face_id).update(etat=self.etat_apres)
@@ -1831,8 +1835,16 @@ class Maintenance(models.Model):
 
             else:
                 # Écran numérique → mise à jour directe
-                Support.objects.filter(pk=self.support_id).update(etat=self.etat_apres)
-                self.support.etat = self.etat_apres
+                state = self.ETAT_PANNE if self.has_equipment_outage(self.support_id) else self.etat_apres
+                Support.objects.filter(pk=self.support_id).update(etat=state)
+                self.support.etat = state
+
+    @staticmethod
+    def has_equipment_outage(support_id):
+        return ScreenOperation.objects.filter(
+            equipment__screen_id=support_id, kind=ScreenOperation.Kind.FAILURE,
+            affects_broadcast=True, restored__isnull=True, maintenance__isnull=False,
+        ).exists()
 
     @classmethod
     def get_last_for_support(cls, support) -> Optional['Maintenance']:
@@ -1851,7 +1863,7 @@ class Maintenance(models.Model):
     @classmethod
     def intervalles_panne_bon_for_support(cls, support):
         """Retourne les intervalles de temps entre chaque panne et le premier bon qui suit."""
-        maints = cls.objects.filter(support=support).order_by('date_intervention')
+        maints = cls.objects.filter(support=support, equipment__isnull=True).order_by('date_intervention')
         intervals = []
         panne_record = None
 
@@ -1983,6 +1995,7 @@ class Maintenance(models.Model):
         """
         face    = self.face
         support = self.support
+        impacted = not self.equipment_id or self.has_equipment_outage(support.pk)
 
         super().delete(*args, **kwargs)  # suppression réelle
 
@@ -2006,13 +2019,15 @@ class Maintenance(models.Model):
                 nouvel_etat_support = ETAT_BON
 
             Support.objects.filter(pk=support.pk).update(etat=nouvel_etat_support)
-        else:
+        elif impacted:
             # Écran numérique : recalcule depuis la dernière maintenance du support
             derniere = (
-                Maintenance.objects.filter(support=support)
+                Maintenance.objects.filter(support=support, equipment__isnull=True)
                     .order_by('-date_intervention')
                     .values_list('etat_apres', flat=True)
                     .first()
             )
-            nouvel_etat = derniere if derniere else ETAT_BON
+            nouvel_etat = ETAT_PANNE if self.has_equipment_outage(support.pk) else (derniere or ETAT_BON)
             Support.objects.filter(pk=support.pk).update(etat=nouvel_etat)
+
+from .screen_operations_models import ScreenEquipment, ScreenOperation

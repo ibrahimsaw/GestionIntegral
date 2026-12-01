@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Bon de commande {{ commande.reference }}</title>
+<style>
+  @page { size: A4; margin: 16mm 16mm 20mm;
+    @bottom-left { content: "{{ commande.reference }} · Régie INTEGRAL"; font: 8pt sans-serif; color: #64748b; }
+    @bottom-right { content: "Page " counter(page) " / " counter(pages); font: 8pt sans-serif; color: #64748b; } }
+  :root { --encre: {{ design.COLOR_NOIR }}; --accent: {{ design.COLOR_PRIMARY }}; --bordure: {{ design.COLOR_BORDER }}; --fond: {{ design.COLOR_BG_DARK }}; --sec: {{ design.COLOR_SECONDARY }}; }
+  body { font: 9.5pt/1.45 sans-serif; color: var(--encre); overflow-wrap: anywhere; }
+  h1 { font-size: 20pt; margin: 0; letter-spacing: -.3pt; }
+  h2 { font-size: 9pt; text-transform: uppercase; letter-spacing: 1pt; color: var(--accent); margin: 7mm 0 2mm; padding-bottom: 1.5mm; border-bottom: 1px solid var(--bordure); }
+  .entete { display: flex; justify-content: space-between; align-items: flex-start; gap: 8mm; padding-bottom: 5mm; margin-bottom: 6mm; border-bottom: 3px solid var(--accent); }
+  .coordonnees { display: flex; align-items: center; gap: 4mm; }
+  .coordonnees div { font-size: 8.5pt; color: #475569; }
+  .coordonnees strong { font-size: 10.5pt; color: var(--encre); }
+  .logo { width: 24mm; height: 16mm; object-fit: contain; object-position: left center; }
+  .titre { text-align: right; }
+  .nature { display: inline-block; background: var(--sec); color: var(--encre); font-weight: bold; font-size: 8pt; letter-spacing: 1pt; text-transform: uppercase; padding: 1mm 3mm; border-radius: 2mm; margin-bottom: 2mm; }
+  .reference { color: #475569; font-size: 9pt; margin-top: 1.5mm; }
+  .infos { display: flex; gap: 6mm; margin-top: 4mm; }
+  .infos > div { flex: 1; background: var(--fond); border-left: 3px solid var(--accent); padding: 3mm 4mm; border-radius: 0 2mm 2mm 0; }
+  .infos span { display: block; font-size: 7.5pt; text-transform: uppercase; letter-spacing: .8pt; color: #64748b; }
+  table { width: 100%; border-collapse: collapse; margin: 5mm 0; }
+  td, th { padding: 2.2mm 2.5mm; border-bottom: 1px solid var(--bordure); text-align: left; vertical-align: top; }
+  thead th { background: var(--accent); color: #fff; font-size: 8pt; text-transform: uppercase; letter-spacing: .6pt; border: 0; }
+  tbody tr:nth-child(even) td { background: #fafbfc; }
+  tr { break-inside: avoid; }
+  td small { color: #64748b; }
+  tfoot th, tfoot td { border-top: 2px solid var(--accent); font-size: 11pt; background: var(--fond); }
+  .montant { text-align: right; white-space: nowrap; }
+  .instructions { white-space: pre-wrap; background: var(--fond); padding: 3mm 4mm; border-radius: 2mm; }
+  .signatures { display: flex; gap: 8mm; break-inside: avoid; margin-top: 10mm; }
+  .signatures div { flex: 1; border: 1px solid var(--bordure); border-radius: 2mm; padding: 3mm 4mm; min-height: 28mm; font-size: 8.5pt; color: #475569; }
+  .signatures strong { color: var(--encre); }
+</style>
+</head>
+<body>
+<header class="entete">
+  <div class="coordonnees">
+    {% if logo %}<img class="logo" src="data:image/png;base64,{{ logo }}" alt="Logo Integral">{% endif %}
+    <div><strong>Régie INTEGRAL</strong><br>{{ contact_tel }}<br>{{ contact_email }}</div>
+  </div>
+  <div class="titre">
+    <span class="nature">Bon de commande · {{ commande.get_nature_display }}</span>
+    <h1>{{ commande.reference }}</h1>
+    <div class="reference">Émis le {{ commande.emis_le|date:"d/m/Y" }} · Campagne {{ commande.campagne.nom }}</div>
+  </div>
+</header>
+<h2>Prestataire</h2>
+<div><strong>{{ commande.prestataire.nom }}</strong></div>
+{% if commande.prestataire.contact %}<div>{{ commande.prestataire.contact }}</div>{% endif %}
+{% if commande.prestataire.adresse %}<div>{{ commande.prestataire.adresse|linebreaksbr }}</div>{% endif %}
+{% if commande.prestataire.telephone or commande.prestataire.email %}<div>{{ commande.prestataire.telephone }} {{ commande.prestataire.email }}</div>{% endif %}
+{% if commande.prevu_le or commande.lieu_livraison %}
+<div class="infos">
+  {% if commande.prevu_le %}<div><span>Date prévue</span><strong>{{ commande.prevu_le|date:"d/m/Y" }}</strong></div>{% endif %}
+  {% if commande.lieu_livraison %}<div><span>Livraison</span><strong>{{ commande.lieu_livraison }}</strong></div>{% endif %}
+</div>
+{% endif %}
+<h2>Détail de la commande</h2>
+<table>
+  <thead><tr><th scope="col">Prestation</th><th scope="col">Quantité</th><th scope="col" class="montant">Prix unitaire</th><th scope="col" class="montant">Montant</th></tr></thead>
+  <tbody>{% for ligne in commande.lignes.all %}
+    <tr>
+      <td>
+        {{ ligne.description }}{% if ligne.type_impression %} · {{ ligne.get_type_impression_display }}{% endif %}
+        {% if ligne.affiche_libelle %}<br>{{ ligne.affiche_libelle }}{% endif %}
+        {% if ligne.format_libelle %}<br>{{ ligne.format_libelle }}{% endif %}
+        {% if ligne.lieux %}<br><small>{{ ligne.lieux|linebreaksbr }}</small>{% endif %}
+        {% if ligne.complement %}<br><small>{{ ligne.complement }}</small>{% endif %}
+      </td>
+      <td>{{ ligne.quantite }}{% if ligne.surface_totale %}<br>{{ ligne.surface_unitaire|floatformat:"-2g" }} m² / affiche<br>{{ ligne.surface_totale|floatformat:"-2g" }} m² au total{% endif %}</td>
+      <td class="montant">{{ ligne.prix_unitaire|floatformat:"-2g" }} FCFA / {{ ligne.unite }}</td>
+      <td class="montant">{{ ligne.total|floatformat:"-2g" }} FCFA</td>
+    </tr>
+    {% for pose in ligne.poses_tarifees.all %}
+      <tr><td colspan="4">{{ pose.emplacement }}{% if pose.face_id %} · {{ pose.face.support.nom }} · {{ pose.face.support.ville }}{% endif %}{% if pose.visuel %} · {{ pose.visuel.nom_affiche }} · {{ pose.visuel.fichier.name|cut:"visuels/" }}{% endif %}{% if pose.date_prevue %} · {{ pose.date_prevue|date:"d/m/Y" }}{% endif %}</td></tr>
+    {% endfor %}
+  {% endfor %}</tbody>
+  <tfoot><tr><th colspan="3" scope="row">Total commandé</th><td class="montant"><strong>{{ commande.total|floatformat:"-2g" }} FCFA</strong></td></tr></tfoot>
+</table>
+{% if poses %}
+  <h2>Faces et emplacements à poser</h2>
+  <ul>{% for pose in poses %}<li>{{ pose.emplacement }}{% if pose.date_prevue %} · {{ pose.date_prevue|date:"d/m/Y" }}{% endif %}</li>{% endfor %}</ul>
+{% endif %}
+{% if commande.instructions %}<h2>Instructions</h2><p class="instructions">{{ commande.instructions }}</p>{% endif %}
+<section class="signatures" aria-label="Signatures">
+  <div><strong>Pour la régie</strong><br>Date, nom et signature</div>
+  <div><strong>Pour le prestataire</strong><br>Date, nom et signature</div>
+</section>
+</body>
+</html>

@@ -1,0 +1,131 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}Prestataires · Integral{% endblock %}
+{% block topbar_title %}<i class="bi bi-buildings me-2" style="color:var(--color-primary)" aria-hidden="true"></i>Prestataires{% endblock %}
+{% block extra_css %}{% if prestataire %}{% include 'partials/parcours_styles.html' %}{% endif %}{% endblock %}
+{% block extra_head %}
+  {% if not prestataire %}<link rel="stylesheet" href="{% static 'css/gestion-listes.css' %}?v=20261118">{% endif %}
+  {% if prestataire %}<link rel="stylesheet" href="{% static 'css/dossier-recap.css' %}?v=20261201-2">{% endif %}
+{% endblock %}
+{% block topbar_actions %}
+  {% if not prestataire %}<a class="btn btn-primary btn-sm shadow-sm" href="{% url 'dossier_prestataire_create' %}"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Nouveau prestataire</a>{% endif %}
+{% endblock %}
+{% block content %}
+  {% if prestataire %}
+  <div class="dossier-recap">
+    <header class="dr-hero">
+      <span class="dr-hero-icon"><i class="bi bi-building"></i></span>
+      <div class="dr-hero-main">
+        <p class="dr-hero-kicker">Fiche prestataire</p>
+        <h1 class="dr-hero-title">{{ prestataire.nom }}</h1>
+        <p class="dr-hero-sub"><b>{% if prestataire.contact %}{{ prestataire.contact }}{% else %}Contact non renseigné{% endif %}</b>{% if prestataire.adresse %} · {{ prestataire.adresse|truncatechars:70 }}{% endif %}</p>
+      </div>
+      <span class="dr-chip-status"><i class="bi {% if prestataire.tarifs.exists %}bi-check-circle{% else %}bi-hourglass-split{% endif %}"></i>{{ prestataire.tarifs.count }} tarif{{ prestataire.tarifs.count|pluralize }}</span>
+    </header>
+
+    <section class="dr-kpis" aria-label="Résumé du prestataire">
+      <div class="dr-kpi"><span class="dr-kpi-icon"><i class="bi bi-tags"></i></span><div><span class="dr-kpi-label">Tarifs</span><span class="dr-kpi-value">{{ prestataire.tarifs.count }}</span></div></div>
+      <div class="dr-kpi"><span class="dr-kpi-icon"><i class="bi bi-person"></i></span><div><span class="dr-kpi-label">Contact</span><span class="dr-kpi-value">{{ prestataire.contact|default:"Non renseigné" }}</span></div></div>
+      <div class="dr-kpi"><span class="dr-kpi-icon"><i class="bi bi-telephone"></i></span><div><span class="dr-kpi-label">Téléphone</span><span class="dr-kpi-value">{{ prestataire.telephone|default:"—" }}</span></div></div>
+      <div class="dr-kpi"><span class="dr-kpi-icon"><i class="bi bi-envelope"></i></span><div><span class="dr-kpi-label">E-mail</span><span class="dr-kpi-value">{{ prestataire.email|default:"—" }}</span></div></div>
+    </section>
+
+    <div class="dr-grid">
+      <div>
+        <section class="dr-panel">
+          <div class="dr-panel-head">
+            <div class="dr-panel-heading"><span class="dr-panel-icon"><i class="bi bi-tags"></i></span><div><h2 class="dr-panel-title">Tarifs du prestataire</h2><p class="dr-panel-caption">Prestations, formats et prix unitaires</p></div></div>
+            <span class="dr-pill is-brand">{{ prestataire.tarifs.count }} tarif{{ prestataire.tarifs.count|pluralize }}</span>
+          </div>
+          <div class="dr-panel-body p-0">
+            <div class="table-responsive">
+              <table class="cld-dashboard-table mb-0">
+                <thead><tr><th scope="col">Prestation</th><th scope="col">Type</th><th scope="col">Matière</th><th scope="col">Format</th><th scope="col">Ville</th><th scope="col" class="text-end">Prix unitaire</th><th scope="col">État</th></tr></thead>
+                <tbody>{% for tarif in tarifs %}
+                  <tr>
+                    <td><a href="{% url 'dossier_tarif_edit' prestataire.pk tarif.pk %}" class="text-decoration-none fw-bold">{{ tarif.libelle }}</a></td>
+                    <td>{{ tarif.get_nature_display }}</td>
+                    <td>{{ tarif.get_type_impression_display|default:"—" }}</td>
+                    <td>{{ tarif.format_support|default:"—" }}</td>
+                    <td>{{ tarif.ville|default:"—" }}</td>
+                    <td class="text-end fw-bold">{{ tarif.prix_unitaire|floatformat:"-2g" }} FCFA / {{ tarif.unite }}</td>
+                    <td>{% if tarif.actif %}<span class="dr-pill is-ok">Actif</span>{% else %}<span class="dr-pill">Inactif</span>{% endif %}</td>
+                  </tr>
+                {% empty %}<tr><td colspan="7"><div class="dr-empty m-3">Aucun tarif renseigné.</div></td></tr>{% endfor %}</tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </div>
+      <aside>
+        <section class="dr-action-card">
+          <h2 class="dr-action-title">Actions</h2>
+          <p class="dr-action-copy">Gérez les informations et les tarifs de ce prestataire.</p>
+          <a class="dr-btn dr-btn-back" href="{% url 'dossier_prestataire_edit' prestataire.pk %}"><i class="bi bi-pencil-square"></i>Modifier le prestataire</a>
+          <a class="dr-btn dr-btn-submit mt-2" href="{% url 'dossier_tarif_create' prestataire.pk %}"><i class="bi bi-plus-lg"></i>Ajouter un tarif</a>
+        </section>
+        {% if prestataire.telephone or prestataire.email or prestataire.adresse %}
+        <section class="dr-panel">
+          <div class="dr-panel-head"><div class="dr-panel-heading"><span class="dr-panel-icon"><i class="bi bi-person-vcard"></i></span><div><h2 class="dr-panel-title">Coordonnées</h2></div></div></div>
+          <div class="dr-panel-body">
+            {% if prestataire.telephone %}<div class="dr-line"><span><i class="bi bi-telephone"></i>Téléphone</span><strong><a href="tel:{{ prestataire.telephone }}" class="text-decoration-none">{{ prestataire.telephone }}</a></strong></div>{% endif %}
+            {% if prestataire.email %}<div class="dr-line"><span><i class="bi bi-envelope"></i>E-mail</span><strong><a href="mailto:{{ prestataire.email }}" class="text-decoration-none">{{ prestataire.email }}</a></strong></div>{% endif %}
+            {% if prestataire.adresse %}<div class="dr-line"><span><i class="bi bi-geo-alt"></i>Adresse</span><strong>{{ prestataire.adresse|linebreaksbr }}</strong></div>{% endif %}
+          </div>
+        </section>
+        {% endif %}
+      </aside>
+    </div>
+  </div>
+  {% else %}
+  <div class="dl">
+    <header class="dl-intro">
+      <div class="dl-intro-main">
+        <span class="dl-intro-icon" aria-hidden="true"><i class="bi bi-buildings"></i></span>
+        <div><div class="dl-intro-eyebrow"><a href="{% url 'dossier_list' %}">Dossiers</a></div><h1>Prestataires et tarifs</h1></div>
+      </div>
+      <div class="dl-total">
+        <span class="dl-total-icon" aria-hidden="true"><i class="bi bi-buildings"></i></span>
+        <div><strong>{{ page.paginator.count }}</strong><span class="dl-total-label">prestataire{{ page.paginator.count|pluralize }}</span></div>
+      </div>
+    </header>
+    <section class="dl-card">
+      <div class="dl-card-head">
+        <h2 class="h6 mb-0"><i class="bi bi-table" aria-hidden="true"></i>Liste des prestataires</h2>
+        <span class="dl-count">{{ page.paginator.count }} résultat{{ page.paginator.count|pluralize }}</span>
+      </div>
+      <form method="get" class="d-flex justify-content-end align-items-center flex-wrap gap-2 p-3" role="search">
+        <label class="form-label mb-0 small" for="prestataire-search">Rechercher</label>
+        <input id="prestataire-search" name="q" value="{{ recherche }}" class="form-control form-control-sm" type="search"
+               placeholder="Prestataire, contact, téléphone…" autocomplete="off" style="max-width: 320px;">
+        <button class="btn btn-primary btn-sm">Rechercher</button>
+        {% if recherche %}<a href="{% url 'dossier_prestataires' %}" class="btn btn-outline-secondary btn-sm">R?initialiser</a>{% endif %}
+      </form>
+      {% if page.object_list %}
+        <div class="table-responsive">
+          <table class="table dl-table align-middle">
+            <thead><tr><th scope="col" class="ps-4">Prestataire</th><th scope="col">Contact</th><th scope="col">Téléphone</th><th scope="col" class="text-end pe-4">Actions</th></tr></thead>
+            <tbody>
+              {% for element in page.object_list %}
+              <tr class="dl-row">
+                <td><a href="{% url 'dossier_prestataire_detail' element.pk %}" class="dl-ref">{{ element.nom }}</a></td>
+                <td>
+                  {% if element.contact %}
+                    <div class="dl-person"><span class="dl-avatar" aria-hidden="true">{{ element.contact|slice:":2"|upper }}</span><span class="dl-person-name">{{ element.contact }}</span></div>
+                  {% else %}—{% endif %}
+                </td>
+                <td>{{ element.telephone|default:"—" }}</td>
+                <td class="text-end pe-4"><a href="{% url 'dossier_prestataire_detail' element.pk %}" class="dl-open" aria-label="Ouvrir la fiche de {{ element.nom }}"><i class="bi bi-arrow-right" aria-hidden="true"></i></a></td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+      <div class="dl-empty"><i class="bi bi-inbox" aria-hidden="true"></i><h2>{% if recherche %}Aucun prestataire trouvé{% else %}Aucun prestataire enregistré{% endif %}</h2></div>
+      {% endif %}
+      {% include 'partials/gestion_liste_pagination.html' with page=page %}
+    </section>
+  </div>
+  {% endif %}
+{% endblock %}

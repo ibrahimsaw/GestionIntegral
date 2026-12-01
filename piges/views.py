@@ -5,7 +5,7 @@ from django.urls import reverse
 from django.views import View
 
 from accounts.decorators import StaffRequiredMixin
-from campaigns.models import Campagne
+from campaigns.models import Campagne, EvenementDossier, PoseDossier
 
 from .drive_piges import (
     DrivePigesError,
@@ -30,32 +30,53 @@ class PigesUploadView(StaffRequiredMixin, View):
             pk=campagne_pk,
         )
 
-    def get(self, request, campagne_pk):
+    def get_pose(self, campagne, pose_pk):
+        if pose_pk is None:
+            return None
+        return get_object_or_404(
+            PoseDossier.objects.select_related('face__support'),
+            pk=pose_pk, campagne=campagne, etat=PoseDossier.Etat.POSEE, date_pose__isnull=False,
+        )
+
+    def get(self, request, campagne_pk, pose_pk=None):
         campagne = self.get_campagne(campagne_pk)
-        form = PigesUploadForm(campagne=campagne)
+        if self.pige_par_pose(campagne, pose_pk):
+            return redirect(reverse('campagne_suivi', args=[campagne.pk]) + '#poses')
+        pose = self.get_pose(campagne, pose_pk)
+        form = PigesUploadForm(campagne=campagne, pose=pose)
         return render(
             request,
             self.template_name,
-            {'campagne': campagne, 'form': form},
+            {'campagne': campagne, 'form': form, 'pose': pose},
         )
 
-    def post(self, request, campagne_pk):
+    def post(self, request, campagne_pk, pose_pk=None):
         campagne = self.get_campagne(campagne_pk)
+        if self.pige_par_pose(campagne, pose_pk):
+            return redirect(reverse('campagne_suivi', args=[campagne.pk]) + '#poses')
+        pose = self.get_pose(campagne, pose_pk)
         form = PigesUploadForm(
             request.POST,
             request.FILES,
-            campagne=campagne,
+            campagne=campagne, pose=pose,
         )
         if not form.is_valid():
             return render(
                 request,
                 self.template_name,
-                {'campagne': campagne, 'form': form},
+                {'campagne': campagne, 'form': form, 'pose': pose},
             )
 
-        ligne = form.cleaned_data['ligne']
-        support = ligne.support or (ligne.face.support if ligne.face_id else None)
-        if support:
+        ligne = (
+            campagne.lignes.filter(face_id=pose.face_id).order_by('pk').first() if pose and pose.face_id
+            else form.cleaned_data.get('ligne')
+        )
+        support = ligne.support or (ligne.face.support if ligne.face_id else None) if ligne else None
+        if pose:
+            support = pose.face.support if pose.face_id else support
+            support_name = pose.emplacement[:200]
+            city = support.ville if support else ''
+        elif support:
             support_name = support.nom
             city = support.ville
         else:
@@ -77,7 +98,7 @@ class PigesUploadView(StaffRequiredMixin, View):
             return render(
                 request,
                 self.template_name,
-                {'campagne': campagne, 'form': form},
+                {'campagne': campagne, 'form': form, 'pose': pose},
                 status=503,
             )
 
@@ -98,17 +119,15 @@ class PigesUploadView(StaffRequiredMixin, View):
                     uploaded_file,
                     filename,
                 )
-                PigeFichier.objects.create(
-                    campagne=campagne,
-                    ligne=ligne,
-                    support=support,
-                    support_nom=support_name,
-                    ville=city or '',
-                    date_prise=photo_date,
-                    nom_fichier=filename,
-                    drive_file_id=drive_file_id,
-                    ajoute_par=request.user,
-                )
+                with transaction.atomic():
+                    PigeFichier.objects.create(
+                        campagne=campagne, ligne=ligne, pose=pose, support=support,
+                        support_nom=support_name, ville=city or '', date_prise=photo_date,
+                        nom_fichier=filename, drive_file_id=drive_file_id, ajoute_par=request.user,
+                    )
+                    if pose:
+                        PoseDossier.objects.filter(pk=pose.pk).update(pige=PoseDossier.Pige.RECUE)
+                        Campagne.objects.filter(pk=campagne.pk, piges_remises_le__isnull=False).update(piges_remises_le=None)
                 uploaded_count += 1
             except DrivePigesError as exc:
                 upload_error = f"{uploaded_file.name} : {exc}"
@@ -118,26 +137,42 @@ class PigesUploadView(StaffRequiredMixin, View):
             campagne.lien_piges = folder.web_view_link
             campagne.save(update_fields=['lien_piges'])
 
+        if pose and uploaded_count:
+            EvenementDossier.objects.create(
+                campagne=campagne, auteur=request.user, description=f'{pose.emplacement} · Photos de pige déposées sur Drive',
+            )
+        destination = (
+            reverse('campagne_pose_pige', args=[campagne.pk, pose.pk]) if pose
+            else reverse('campagne_detail', args=[campagne.pk])
+        )
         if uploaded_count == len(photos):
             messages.success(
                 request,
                 f"{uploaded_count} photo(s) envoyée(s) dans le dossier Google Drive de la campagne.",
             )
-            return redirect('campagne_detail', pk=campagne.pk)
+            return redirect(destination)
 
         if uploaded_count:
             messages.warning(
                 request,
                 f"{uploaded_count} photo(s) envoyée(s). L'envoi a été interrompu : {upload_error}",
             )
-            return redirect('campagne_detail', pk=campagne.pk)
+            return redirect(destination)
 
         form.add_error(None, upload_error or "Aucune photo n'a pu être envoyée.")
         return render(
             request,
             self.template_name,
-            {'campagne': campagne, 'form': form},
+            {'campagne': campagne, 'form': form, 'pose': pose},
             status=503,
+        )
+
+    @staticmethod
+    def pige_par_pose(campagne, pose_pk):
+        return pose_pk is None and not campagne.est_mere and bool(
+            campagne.poses.exists() or (
+                campagne.dossier_id and (campagne.panneaux_confreres or campagne.lignes.filter(face__isnull=False).exists())
+            )
         )
 
 
@@ -205,5 +240,10 @@ class PigeFichierDeleteView(StaffRequiredMixin, View):
         campagne_id = pige.campagne_id
         with transaction.atomic():
             pige.delete()
+            if pige.pose_id:
+                pose = PoseDossier.objects.select_for_update().only('nom_photo').get(pk=pige.pose_id)
+                if not pose.nom_photo and not pose.photos_drive.exists():
+                    PoseDossier.objects.filter(pk=pose.pk).update(pige=PoseDossier.Pige.ATTENDUE)
+                    Campagne.objects.filter(pk=campagne_id).update(piges_remises_le=None)
         messages.success(request, "La photo a été supprimée de Google Drive et des piges de la campagne.")
         return redirect(f"{reverse('campagne_detail', kwargs={'pk': campagne_id})}#piges")

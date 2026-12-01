@@ -33,8 +33,9 @@
 {% endblock %}
 
 {% block extra_head %}
+{% include 'partials/parcours_styles.html' %}
   <link rel="stylesheet" href="{% static 'css/gestion-listes.css' %}?v=20261118">
-  <link rel="stylesheet" href="{% static 'css/campagne-detail.css' %}?v=20261124">
+  <link rel="stylesheet" href="{% static 'css/campagne-detail.css' %}?v=20261201">
 {% endblock %}
 {% block contentbouton %}
     {% if not user.is_client %}
@@ -51,7 +52,12 @@
           <i class="bi bi-sliders" aria-hidden="true"></i> Gérer le statut
         </button>
         {% endif %}
+        {% if campagne.dossier_id %}
+          <a class="btn btn-outline-secondary" href="{% url 'dossier_detail' campagne.dossier_id %}"><i class="bi bi-folder2-open me-1" aria-hidden="true"></i> Voir le dossier</a>
+        {% endif %}
+        <a class="btn btn-outline-secondary" href="{% url 'campagne_suivi' campagne.pk %}"><i class="bi bi-signpost-split me-1" aria-hidden="true"></i> Impression, pose et piges</a>
       {% endif %}
+
 
       <div class="dropdown">
         <button class="btn btn-outline-secondary cpd-more" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Autres actions">
@@ -108,7 +114,7 @@
         </div>
         {% if campagne.campagne_parente %}
         <div class="mt-2">
-          <span class="cpd-badge-sub" style="background:#dbeafe; color:#1e40af;">
+          <span class="cpd-badge-sub bg-primary-subtle text-primary-emphasis">
             <i class="bi bi-diagram-2-fill me-1"></i>Sous-campagne
           </span>
           <span class="cpd-hero-sub ms-2">
@@ -120,7 +126,7 @@
         </div>
         {% elif campagne.est_mere %}
         <div class="mt-2">
-          <span class="cpd-badge-sub" style="background:#fef3c7; color:#92400e;">
+          <span class="cpd-badge-sub bg-warning-subtle text-warning-emphasis">
             <i class="bi bi-diagram-3-fill me-1"></i>Campagne mère
           </span>
           <span class="cpd-hero-sub ms-2">{{ campagne.sous_campagnes.count }} sous-campagne{{ campagne.sous_campagnes.count|pluralize }}</span>
@@ -147,6 +153,44 @@
         {% endif %}
     </div>
   </header>
+
+  {% if parcours_prestations or user.is_staff_regie_role %}
+  <div class="cpd-campaign-followup">
+    {% if parcours_prestations %}
+      {% url 'campagne_suivi' campagne.pk as suivi_url %}
+      {% with lien=suivi_url|add:parcours_prestations.ancre %}
+        <section class="cpd-parcours" aria-label="Parcours du dossier">
+          <div class="cpd-parcours-head">
+            <span class="cpd-parcours-icon"><i class="bi bi-signpost-split" aria-hidden="true"></i></span>
+            <h2>Parcours du dossier</h2>
+          </div>
+          <ol class="cpd-parcours-list">
+            {% for jalon in parcours_prestations.jalons %}
+              <li class="cpd-parcours-step cpd-step-{{ jalon.etat }}"{% if jalon.etat == 'actif' %} aria-current="step"{% endif %}>
+                <span class="cpd-step-number" aria-hidden="true">
+                  {% if jalon.etat == 'termine' %}<i class="bi bi-check-lg"></i>{% else %}{{ forloop.counter }}{% endif %}
+                </span>
+                <div class="cpd-step-content">
+                  <strong>{{ jalon.label }}</strong>
+                  {% if jalon.etat == 'termine' %}<small>Terminé</small>
+                  {% elif jalon.etat == 'actif' %}<small>En cours</small>
+                  {% elif jalon.etat == 'ignore' %}<small>Non requis</small>
+                  {% else %}<small>À venir</small>{% endif %}
+                </div>
+              </li>
+            {% endfor %}
+          </ol>
+          {% if parcours_prestations.action %}
+            <div class="cpd-parcours-action">
+              {% if not lien %}<p class="mb-0">{{ parcours_prestations.action }}</p>{% endif %}
+              {% if lien %}<a class="btn" href="{{ lien }}">{{ parcours_prestations.action }} <i class="bi bi-arrow-right ms-1" aria-hidden="true"></i></a>{% endif %}
+            </div>
+          {% endif %}
+        </section>
+      {% endwith %}
+    {% endif %}
+  </div>
+  {% endif %}
 
   <nav class="dl-tabs cpd-section-nav" aria-label="Sections de la campagne">
     <a class="dl-tab" href="#campagne-informations"><i class="bi bi-layout-text-sidebar" aria-hidden="true"></i> Informations</a>
@@ -390,6 +434,7 @@
                     <img src="{{ visuel.fichier.url }}" alt="Visuel">
                   {% endif %}
                 {% endwith %}
+                <div class="px-2 py-1 small fw-semibold">{{ visuel.nom_affiche }}</div>
 
                 {% if not user.is_client %}
                   <form method="post" action="{% url 'supprimer_visuel' visuel.pk %}"
@@ -863,6 +908,7 @@
               {% if not ed.totaux.lignes_confreres %}<tr><td colspan="9" class="text-center cpd-muted py-3">Aucun support</td></tr>{% endif %}
             {% endfor %}
             {% include 'campaigns/includes/finance_confrere.html' with lignes=ed.totaux.lignes_confreres only %}
+            {% include 'campaigns/includes/finance_impression.html' with lignes=ed.totaux.lignes_impression only %}
           </tbody>
           <tfoot>
             <tr>
@@ -940,6 +986,7 @@
               {% if not totaux_campagne.lignes_confreres %}<tr><td colspan="9" class="text-center cpd-muted py-4">Aucun support</td></tr>{% endif %}
             {% endfor %}
             {% include 'campaigns/includes/finance_confrere.html' with lignes=totaux_campagne.lignes_confreres only %}
+            {% include 'campaigns/includes/finance_impression.html' with lignes=totaux_campagne.lignes_impression only %}
           </tbody>
           <tfoot>
             <tr>

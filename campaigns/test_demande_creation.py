@@ -321,6 +321,71 @@ class DemandeCreationViewTests(TestCase):
     def complete_step_two(self):
         return self.client.post(reverse('demande_creation_etape2'), {})
 
+    def test_impression_par_type_et_quantite_sur_une_demande(self):
+        format_support = FormatSupport.objects.create(
+            code='IMPRESSION-12M2', categorie='Standard', dimensions='12 m²',
+        )
+        self.panel.format = format_support.code
+        self.panel.save(update_fields=['format'])
+        faces = [self.face.pk]
+        for index in range(4):
+            support = Support.objects.create(
+                code=f'IMPRESSION-{index}', type_support=Support.TYPE_PANNEAU,
+                format=format_support.code, ville=self.panel.ville,
+                latitude=12.34, longitude=-1.52,
+            )
+            faces.append(FacePanneau.objects.create(support=support, label=FacePanneau.LABEL_A).pk)
+        cle = cle_tarif_ville(self.panel.ville, f'parc:{format_support.code}')
+        impressions = [
+            {'type': 'dos_bleu', 'quantite': 2, 'prix': '5000'},
+            {'type': 'bache', 'quantite': 3, 'prix': '12000'},
+        ]
+        frais = json.dumps({cle: {'impressions': impressions}})
+
+        refus = self.complete_step_one(
+            faces_selectionnees=json.dumps(faces[:-1]), frais_faces_par_format=frais,
+        )
+        self.assertContains(refus, 'Le nombre de faces à imprimer ne peut pas dépasser')
+        response = self.complete_step_one(
+            faces_selectionnees=json.dumps(faces), frais_faces_par_format=frais,
+        )
+        self.assertRedirects(response, reverse('demande_creation_etape2'))
+        recap = self.client.get(reverse('demande_creation_etape2'))
+        self.assertEqual(recap.context['total_impression'], 46000)
+        self.assertContains(recap, 'Dos bleu')
+        self.assertContains(recap, 'Bâche')
+
+        self.assertEqual(self.complete_step_two().status_code, 302)
+        demande = DemandeReservation.objects.get()
+        self.assertEqual(demande.frais_faces_par_format[cle]['impressions'], impressions)
+        dossier = demande.dossier
+        self.assertEqual(dossier.responsable, self.staff)
+        self.assertContains(
+            self.client.get(reverse('demande_detail', args=[demande.uuid])),
+            reverse('dossier_detail', args=[dossier.pk]),
+        )
+        self.assertEqual(self.client.post(reverse('demande_valider', args=[demande.uuid])).status_code, 302)
+        reservation = Reservation.objects.get()
+        dossier.refresh_from_db()
+        self.assertEqual(reservation.dossier_id, dossier.pk)
+        self.assertEqual(reservation.montant_total(), 46000)
+        response = self.client.post(reverse('campagne_create'), {
+            'reservation_reference': reservation.reference,
+            'client': str(reservation.client_id),
+            'annonceur': reservation.client.nom,
+            'nom': 'Campagne impression par type',
+            'date_debut': self.start.isoformat(),
+            'date_fin': self.end.isoformat(),
+            'type_support': 'panneau',
+            'nombre_visuels': '1',
+        })
+        self.assertEqual(response.status_code, 302)
+        campagne = Campagne.objects.get()
+        self.assertEqual(campagne.montant_total_impression(), 46000)
+        detail = self.client.get(reverse('campagne_detail', args=[campagne.pk]))
+        self.assertEqual(detail.context['totaux_campagne']['impression'], 46000)
+        self.assertContains(detail, 'Impression Dos bleu')
+
     def test_prospect_form_allows_account_type_client_or_agency(self):
         form = DemandeGestionContactForm(data={
             'type_client': DemandeReservation.TYPE_CLIENT_NOUVEAU,

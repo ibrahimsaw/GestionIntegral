@@ -1,0 +1,243 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}{{ titre }} · Integral{% endblock %}
+{% block topbar_title %}<i class="bi bi-pencil-square me-2" style="color:var(--color-primary)"></i>{{ titre }}{% endblock %}
+{% block topbar_actions %}<a href="{{ retour }}" class="btn btn-outline-secondary btn-sm shadow-sm" style="border-radius: 8px;"><i class="bi bi-arrow-left me-1"></i><span class="d-none d-md-inline ms-1">Retour</span></a>{% endblock %}
+{% block extra_css %}{% include 'partials/parcours_styles.html' %}{% endblock %}
+{% block extra_head %}{% if variant == 'prestataire' or variant == 'tarif' or variant == 'suivi' or variant == 'commande' %}<link rel="stylesheet" href="{% static 'css/dossier-recap.css' %}?v=20261201-2">{% endif %}{% endblock %}
+{% block content %}
+{% if variant == 'prestataire' or variant == 'tarif' or variant == 'suivi' %}
+<div class="dossier-recap">
+  <header class="dr-hero">
+    <span class="dr-hero-icon"><i class="bi {% if variant == 'tarif' %}bi-tag{% elif variant == 'suivi' %}bi-signpost-split{% else %}bi-building{% endif %}"></i></span>
+    <div class="dr-hero-main">
+      <p class="dr-hero-kicker">{% if variant == 'tarif' %}Tarification prestataire{% elif variant == 'suivi' %}Suivi de campagne{% else %}Fiche prestataire{% endif %}</p>
+      <h1 class="dr-hero-title">{{ titre }}</h1>
+      {% if prestataire %}<p class="dr-hero-sub"><b>{{ prestataire.nom }}</b></p>{% elif campagne %}<p class="dr-hero-sub"><b>{{ campagne.reference }}</b>{% if campagne.nom %} · {{ campagne.nom }}{% endif %}</p>{% endif %}
+    </div>
+  </header>
+  <section class="dr-panel mb-0">
+    <div class="dr-panel-head">
+      <div class="dr-panel-heading"><span class="dr-panel-icon"><i class="bi {% if variant == 'tarif' %}bi-tags{% elif variant == 'suivi' %}bi-list-check{% else %}bi-person-vcard{% endif %}"></i></span><div><h2 class="dr-panel-title">{% if variant == 'tarif' %}Informations du tarif{% elif variant == 'suivi' %}Informations du suivi{% else %}Informations du prestataire{% endif %}</h2><p class="dr-panel-caption">Renseignez les informations détaillées ci-dessous</p></div></div>
+    </div>
+    <form method="post" enctype="multipart/form-data" class="dr-panel-body">
+      {% csrf_token %}{{ form.non_field_errors }}
+      {% if pose_pige %}
+        {% include 'partials/parcours_galerie_pose.html' with pose=pose_pige %}
+      {% endif %}
+      <div class="row g-3">
+        {% for champ in form %}
+          {% if champ.is_hidden %}{{ champ }}{{ champ.errors }}
+          {% else %}
+          <div class="{% if champ.name == 'adresse' or champ.name == 'libelle' or champ.name == 'instructions' or champ.name == 'reception' %}col-12{% else %}col-md-6{% endif %}">
+            {% include 'partials/parcours_champ.html' %}
+          </div>
+          {% endif %}
+        {% endfor %}
+      </div>
+      <div class="d-flex justify-content-end gap-2 mt-4">
+        <a href="{{ retour }}" class="dr-btn dr-btn-back" style="width:auto;padding:0 14px"><i class="bi bi-x-lg"></i>Annuler</a>
+        <button type="submit" class="dr-btn dr-btn-submit" style="width:auto;padding:0 18px"><i class="bi bi-check-lg"></i>Enregistrer</button>
+      </div>
+    </form>
+  </section>
+</div>
+{% else %}
+<div class="{% if formset %}dossier-recap{% else %}client-detail-page gp-formulaire mx-auto{% endif %}">
+  {% if formset %}
+  <header class="dr-hero">
+    <span class="dr-hero-icon"><i class="bi bi-file-earmark-plus"></i></span>
+    <div class="dr-hero-main">
+      <p class="dr-hero-kicker">Suivi de campagne</p>
+      <h1 class="dr-hero-title">{{ titre }}</h1>
+      {% if campagne %}<p class="dr-hero-sub"><b>{{ campagne.reference }}</b>{% if campagne.nom %} · {{ campagne.nom }}{% endif %}</p>{% endif %}
+    </div>
+  </header>
+  {% endif %}
+  {% if campagne %}<p class="cld-muted small mb-3"><i class="bi bi-megaphone me-1"></i>{{ campagne.reference }}</p>{% endif %}
+  {% if besoins %}
+    <section class="geoad-form-card mb-4">
+      <div class="geoad-form-header">
+        <div class="d-flex align-items-center gap-2">
+          <div class="d-flex align-items-center justify-content-center rounded-2 text-primary" style="width: 34px; height: 34px; background: rgba(147,46,43,0.08); border-radius: 8px !important;"><i class="bi bi-box-seam fs-6"></i></div>
+          <div><h6 class="mb-0 fw-bold text-dark" style="font-size: 0.95rem;">Quantités prévues sur la campagne</h6></div>
+        </div>
+      </div>
+      <div class="card-body p-4">
+      <ul class="mb-2">
+        {% for besoin in besoins %}<li>{{ besoin.quantite }} × {{ besoin.label }} · {{ besoin.format }}{% if besoin.lieux %}<br><span class="text-muted">{{ besoin.lieux|join:" · " }}</span>{% endif %}</li>{% endfor %}
+      </ul>
+      {% if choix_prestataire %}<p class="small text-muted mb-0">Choisissez le prestataire pour préparer automatiquement les lignes. Vous pourrez ajuster chaque quantité.</p>{% endif %}
+      </div>
+    </section>
+  {% endif %}
+  {% if pose_pige %}
+    <section class="geoad-form-card mb-4"><div class="card-body p-4">
+      {% include 'partials/parcours_galerie_pose.html' with pose=pose_pige %}
+      <div class="mt-3"><a class="btn btn-sm btn-outline-primary" style="border-radius:8px; font-weight:600;" href="{% url 'piges:upload_pose' campagne.pk pose_pige.pk %}"><i class="bi bi-cloud-upload me-1"></i>Ajouter des photos sur Drive</a></div>
+    </div></section>
+  {% endif %}
+  <form method="post" enctype="multipart/form-data" class="d-flex flex-column gap-4">
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    <div class="geoad-form-card">
+    <div class="geoad-form-header">
+        <div class="d-flex align-items-center gap-2">
+          <div class="d-flex align-items-center justify-content-center rounded-2 text-primary" style="width: 34px; height: 34px; background: rgba(147,46,43,0.08); border-radius: 8px !important;"><i class="bi bi-info-circle-fill fs-6"></i></div>
+          <div><h6 class="mb-0 fw-bold text-dark" style="font-size: 0.95rem;">{% if formset %}Informations du bon{% elif pose_pige %}Validation et dépôt local{% elif campagne %}Informations de suivi{% else %}Informations{% endif %}</h6></div>
+        </div>
+      </div>
+    <div class="card-body p-4">
+    <div class="row g-3">
+      {% for champ in form %}
+        {% if champ.is_hidden %}
+          {{ champ }}{{ champ.errors }}
+        {% else %}
+        <div class="{% if champ.name == 'notes' or champ.name == 'instructions' or champ.name == 'reception' or champ.name == 'poses' %}col-12{% else %}col-md-6{% endif %}"{% if champ.name == 'poses' %} id="faces-bon-pose"{% endif %}>
+          {% include 'partials/parcours_champ.html' %}
+        </div>
+        {% endif %}
+      {% endfor %}
+    </div>
+    {% if choix_prestataire %}<p class="form-text mt-3 mb-0"><i class="bi bi-info-circle me-1"></i>La date prévue reprend le début de campagne ; les lieux et formats sont repris automatiquement dans les lignes.</p>{% endif %}
+    </div>
+    </div>
+    {% if formset %}
+      <section class="geoad-form-card">
+        <div class="geoad-form-header d-flex align-items-center justify-content-between flex-wrap gap-2">
+          <div class="d-flex align-items-center gap-2">
+            <div class="d-flex align-items-center justify-content-center rounded-2 text-primary" style="width: 34px; height: 34px; background: rgba(147,46,43,0.08); border-radius: 8px !important;"><i class="bi bi-list-check fs-6"></i></div>
+            <h6 class="mb-0 fw-bold text-dark" style="font-size: 0.95rem;">Lignes du bon</h6>
+          </div>
+          <a href="{% url 'dossier_prestataires' %}" class="btn btn-sm btn-outline-secondary py-1 px-2" style="font-size:0.75rem; border-radius:8px;"><i class="bi bi-tags me-1"></i>Tarifs prestataires</a>
+        </div>
+        <div class="card-body p-4">
+        {{ formset.management_form }}{{ formset.non_form_errors }}
+        {% if not tarifs_data %}<p class="text-muted">Enregistrez au moins un tarif actif avant de préparer une commande.</p>{% endif %}
+        {% if choix_prestataire %}<p class="small text-muted" id="commande-prestataire-manquant"{% if prestataire_selectionne %} hidden{% endif %}>Choisissez un prestataire pour afficher les lignes de commande générées depuis la demande.</p>{% endif %}
+        <div id="lignes-commande"{% if choix_prestataire and not prestataire_selectionne %} hidden{% endif %}>
+          {% for ligne in formset %}{% include 'partials/parcours_ligne_commande.html' %}{% endfor %}
+        </div>
+        {% if nature != 'impression' or not besoins %}<template id="ligne-vide">{% include 'partials/parcours_ligne_commande.html' with ligne=formset.empty_form %}</template>{% endif %}
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-3">
+          {% if nature != 'impression' or not besoins %}<button type="button" class="btn btn-outline-secondary btn-sm" style="border-radius:8px; font-weight:600;" id="ajout-ligne"><i class="bi bi-plus-lg me-1"></i>Ajouter une ligne</button>{% endif %}
+          <strong>Total estimé · <output id="total-commande" aria-live="polite">0 FCFA</output></strong>
+        </div>
+        </div>
+      </section>
+      {{ tarifs_data|json_script:"tarifs-commande" }}
+      {{ surfaces_formats|json_script:"surfaces-formats" }}
+      <script>
+        (() => {
+          const tarifs = JSON.parse(document.getElementById('tarifs-commande').textContent);
+          const surfaces = JSON.parse(document.getElementById('surfaces-formats').textContent);
+          const lignes = document.getElementById('lignes-commande');
+          const compteur = document.getElementById('id_lignes-TOTAL_FORMS');
+          const prestataire = document.getElementById('id_prestataire');
+          const nature = document.getElementById('id_nature');
+          const ajout = document.getElementById('ajout-ligne');
+          const messagePrestataire = document.getElementById('commande-prestataire-manquant');
+          const format = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 });
+          function actualiser() {
+            let total = 0;
+            if (nature.value === 'impression') {
+              lignes.hidden = !prestataire.value;
+              if (messagePrestataire) messagePrestataire.hidden = Boolean(prestataire.value);
+            }
+            for (const ligne of lignes.querySelectorAll('[data-ligne]')) {
+
+              const retiree = ligne.querySelector('[name$="-DELETE"]').checked;
+              const bouton = ligne.querySelector('[data-retirer]');
+              bouton.textContent = retiree ? 'Rétablir la ligne' : 'Retirer la ligne';
+              bouton.setAttribute('aria-pressed', String(retiree));
+              ligne.querySelector('[data-contenu-ligne]').hidden = retiree;
+              if (retiree) continue;
+              const totalLigne = ligne.querySelector('[data-total-ligne]');
+              totalLigne.value = '';
+              const select = ligne.querySelector('[name$="-tarif"]');
+              const type = ligne.querySelector('[name$="-type_impression"]')?.value;
+              const formatSupport = ligne.querySelector('[name$="-format_support"]')?.value;
+              const ville = ligne.querySelector('[name$="-ville"]')?.value || '';
+              const candidats = [];
+              for (const option of select.options) {
+                if (!option.value) continue;
+                const tarif = tarifs[option.value];
+                const formatCompatible = tarif?.format == null || String(tarif.format) === formatSupport;
+                const villeCompatible = !tarif?.ville || !ville || tarif.ville.toLocaleLowerCase() === ville.toLocaleLowerCase();
+                const disponible = tarif?.nature === nature.value
+                  && String(tarif.prestataire) === prestataire.value
+                  && (!type || tarif.type === type)
+                  && formatCompatible
+                  && villeCompatible;
+                option.disabled = !disponible;
+                option.hidden = !disponible;
+                if (disponible) {
+                  candidats.push({
+                    value: option.value,
+                    specificite: Number(tarif.format != null) + Number(Boolean(tarif.ville)),
+                  });
+                }
+              }
+              if (select.selectedOptions[0]?.disabled) select.value = '';
+              if (!select.value && candidats.length) {
+                const sansVille = candidats.filter(candidat => !tarifs[candidat.value].ville);
+                const choix = sansVille.length ? sansVille : candidats;
+                choix.sort((a, b) => b.specificite - a.specificite);
+                if (choix.length === 1 || choix[0].specificite > choix[1].specificite) {
+                  select.value = choix[0].value;
+                }
+              }
+              if (!select.value) continue;
+              const poses = ligne.querySelector('[name$="-poses"]');
+              const quantite = poses ? poses.selectedOptions.length : (ligne.querySelector('[name$="-quantite"]')?.valueAsNumber || 0);
+              const exceptionnel = ligne.querySelector('[name$="-prix_exceptionnel"]').value;
+              const tarif = tarifs[select.value];
+              const prix = Number(exceptionnel ? exceptionnel.replace(',', '.') : tarif.prix);
+              const surfaceSaisie = ligne.querySelector('[name$="-surface_unitaire"]')?.value;
+              const formatChoisi = ligne.querySelector('[name$="-format_support"]')?.value;
+              const parSurface = ['m²', 'm2'].includes(tarif.unite.toLowerCase());
+              const surface = Number(surfaceSaisie?.replace(',', '.') || surfaces[formatChoisi] || tarif.surface || 0);
+              const montant = Math.max(0, prix) * Math.max(0, quantite) * (parSurface ? surface : 1);
+              total += montant;
+              totalLigne.value = format.format(montant) + ' FCFA';
+            }
+            document.getElementById('total-commande').value = format.format(total) + ' FCFA';
+            if (ajout) ajout.disabled = Number(compteur.value) >= 40;
+          }
+          ajout?.addEventListener('click', () => {
+            const modele = document.getElementById('ligne-vide');
+            const index = Number(compteur.value);
+            lignes.insertAdjacentHTML('beforeend', modele.innerHTML.replaceAll('__prefix__', index));
+            compteur.value = index + 1;
+            for (const champ of lignes.lastElementChild.querySelectorAll('input:not([type=hidden]), select')) {
+              champ.classList.add(champ.matches('select') ? 'form-select' : champ.type === 'checkbox' ? 'form-check-input' : 'form-control');
+            }
+            actualiser();
+            lignes.lastElementChild.querySelector('select').focus();
+          });
+          lignes.addEventListener('click', event => {
+            const bouton = event.target.closest('[data-retirer]');
+            if (!bouton) return;
+            const controle = bouton.closest('[data-ligne]').querySelector('[name$="-DELETE"]');
+            controle.checked = !controle.checked;
+            actualiser();
+          });
+          lignes.addEventListener('input', actualiser);
+          lignes.addEventListener('change', actualiser);
+          prestataire.addEventListener('change', actualiser);
+          nature.addEventListener('change', actualiser);
+          actualiser();
+        })();
+      </script>
+    {% endif %}
+    <div class="geoad-form-card">
+      <div class="card-body p-4 d-flex align-items-center justify-content-between flex-wrap gap-3">
+        <a href="{{ retour }}" class="btn btn-outline-secondary px-4 py-2 fw-semibold" style="border-radius: 8px !important;"><i class="bi bi-arrow-left me-1"></i>Annuler</a>
+        <button type="submit" class="btn btn-primary px-4 py-2 d-flex align-items-center gap-2 shadow fw-bold" style="border-radius: 8px !important; background: var(--color-primary, #932e2b); border-color: var(--color-primary, #932e2b);"><i class="bi bi-check-circle-fill fs-6"></i><span>{{ submit_label|default:"Enregistrer" }}</span></button>
+      </div>
+    </div>
+  </form>
+</div>
+{% if pose_pige %}{% include 'partials/parcours_dialogue.html' %}{% endif %}
+{% endif %}
+{% endblock %}

@@ -1,4 +1,4 @@
-from django.urls import path
+from django.urls import include, path
 from . import views
 from .simulation_view import SimulationCampagneEcranView
 
@@ -51,6 +51,7 @@ urlpatterns = [
     path('campaigns/', views.CampagneListView.as_view(), name='campagne_list'),
     path('campaigns/creer/', views.CampagneCreateUpdateView.as_view(), name='campagne_create'),
     path('campaigns/<int:pk>/', views.CampagneDetailView.as_view(), name='campagne_detail'),
+    path('campaigns/<int:pk>/suivi/', include('campaigns.campagne_suivi_urls')),
     path('campaigns/<int:pk>/reconduire/', views.CampagneReconduireView.as_view(), name='campagne_reconduire'),
     path('campaigns/<int:pk>/state/', views.CampagneStateChangeView.as_view(), name='campagne_state_change'),
     path('campaigns/<int:pk>/archive/', views.CampagneArchiveToggleView.as_view(), name='campagne_archive_toggle'),
@@ -109,7 +110,6 @@ urlpatterns = [
         views.DemandeModifierView.as_view(),
         name='demande_modifier',
     ),
-    path('demandes/<uuid:uuid>/campagne/', views.DemandeAssocierCampagneView.as_view(), name='demande_associer_campagne'),
     path('demandes/<uuid:uuid>/prolonger-blocage/', views.DemandeProlongerBlocageView.as_view(), name='demande_prolonger_blocage'),
     path('demandes/<uuid:uuid>/valider/', views.DemandeValiderView.as_view(), name='demande_valider'),
     path('demandes/<uuid:uuid>/refuser/', views.DemandeRefuserView.as_view(), name='demande_refuser'),

@@ -1431,6 +1431,7 @@
     font-weight: 700;
   }
   .nd-tarif td .nd-in-sm { width: 104px; }
+  .nd-tarif td .nd-impression-inputs { display: grid; gap: 4px; }
   .nd-remise { display: flex; align-items: center; gap: 6px; }
   .nd-remise select.nd-in { width: auto; text-align: left; }
   .nd-tarif td .nd-unit { margin-left: 8px; color: var(--muted); font-size: .76rem; font-weight: 700; }
@@ -1848,8 +1849,10 @@
                     <th>Support</th>
                     <th class="num">Nb faces</th>
                     <th>Tarif unitaire / face</th>
-                    <th>Affichage<br><small>FCFA / face</small></th>
-                    <th>Impression<br><small>FCFA / face</small></th>
+                    <th>Pose<br><small>FCFA / face</small></th>
+                    <th>Dos bleu<br><small>Faces × FCFA / face</small></th>
+                    <th>Vinyle<br><small>Faces × FCFA / face</small></th>
+                    <th>Bâche<br><small>Faces × FCFA / face</small></th>
                     <th>Remise</th>
                     <th class="num">Montant</th>
                   </tr>
@@ -1857,7 +1860,7 @@
                 <tbody id="tarifs-formats-champs"></tbody>
               </table>
             </div>
-            <p class="nd-tarif-note mb-0">L’affichage et l’impression sont facturés une seule fois par face.</p>
+            <p class="nd-tarif-note mb-0">Saisissez les faces et le prix par type. Le total des faces à imprimer doit rester dans la limite des faces sélectionnées pour chaque ville et format.</p>
             <div class="nd-tarif-total"><span>Montant total estimatif</span><span class="v" id="tarifs-total-value">0 FCFA</span></div>
             <div id="tarifs-estimation" class="nd-tarif-note"></div>
             <div class="nd-tarif-note">Le tarif et la remise s’appliquent par face, pour un même format dans une même ville, sur toute la période choisie.</div>
@@ -2648,13 +2651,12 @@
         if (code) cRemise.appendChild(remiseControl);
         else cRemise.textContent = '—';
 
-        const cellulesFrais = ['affichage', 'impression'].map(type => {
+        const celluleFrais = (champ, label) => {
           const cellule = document.createElement('td');
           const frais = document.createElement('input');
-          const champ = `prix_${type}`;
           frais.className = 'nd-in nd-in-sm';
           frais.placeholder = '0';
-          frais.setAttribute('aria-label', `${type} par face pour ${groupeLabel}`);
+          frais.setAttribute('aria-label', `${label} par face pour ${groupeLabel}`);
           saisieMontant(frais, (fraisSaisis[cle] ?? fraisSaisis[format.ancienneCle])?.[champ] ?? fraisDefaut[champ], valeur => {
             fraisSaisis[cle] = { ...fraisDefaut, ...(fraisSaisis[cle] ?? fraisSaisis[format.ancienneCle]), [champ]: valeur || '0' };
             syncTarifsHidden();
@@ -2662,7 +2664,82 @@
           });
           cellule.append(frais);
           return cellule;
+        };
+        const pose = celluleFrais('prix_affichage', 'Pose');
+        const fraisInitiaux = { ...fraisDefaut, ...(fraisSaisis[cle] ?? fraisSaisis[format.ancienneCle]) };
+        const typesImpression = { dos_bleu: 'Dos bleu', vinyle: 'Vinyle', bache: 'Bâche' };
+        const saisies = {};
+        const cellulesImpression = Object.entries(typesImpression).map(([type, label]) => {
+          const cellule = document.createElement('td');
+          const controles = document.createElement('div');
+          controles.className = 'nd-impression-inputs';
+          const article = fraisInitiaux.impressions?.find(ligne => ligne.type === type);
+          const quantite = document.createElement('input');
+          quantite.type = 'number';
+          quantite.min = '1';
+          quantite.max = String(format.count);
+          quantite.step = '1';
+          quantite.value = article?.quantite ?? '';
+          quantite.placeholder = 'Faces';
+          quantite.className = 'nd-in nd-in-sm';
+          quantite.setAttribute('form', 'form-etape1');
+          quantite.setAttribute('aria-label', `Faces en ${label} pour ${groupeLabel}`);
+          const prix = document.createElement('input');
+          prix.className = 'nd-in nd-in-sm';
+          prix.placeholder = 'FCFA';
+          prix.setAttribute('aria-label', `Prix par face en ${label} pour ${groupeLabel}`);
+          const saisie = saisies[type] = { quantite, prix, montant: article?.prix ?? '' };
+          quantite.addEventListener('input', enregistrerImpressions);
+          saisieMontant(prix, saisie.montant, valeur => {
+            if (valeur === saisie.montant) return;
+            saisie.montant = valeur;
+            enregistrerImpressions();
+          });
+          prix.required = Boolean(quantite.value);
+          quantite.required = saisie.montant !== '';
+          controles.append(quantite, prix);
+          cellule.append(controles);
+          return cellule;
         });
+        const ancienTarif = !fraisInitiaux.impressions && toNum(fraisInitiaux.prix_impression)
+          ? celluleFrais('prix_impression', 'Ancien tarif d’impression').firstChild : null;
+        if (ancienTarif) {
+          const label = document.createElement('label');
+          label.textContent = 'Ancien tarif / face';
+          label.append(ancienTarif);
+          cellulesImpression[0].append(label);
+        }
+
+        function verifierQuantitesImpression() {
+          const champs = Object.values(saisies);
+          const total = champs.reduce((somme, { quantite }) => somme + Number(quantite.value), 0);
+          for (const { quantite } of champs) {
+            const maximum = Math.max(0, format.count - total + Number(quantite.value));
+            quantite.max = String(maximum);
+            quantite.setCustomValidity(
+              quantite.value && Number(quantite.value) > maximum
+                ? 'Le total à imprimer dépasse le nombre de faces sélectionnées.'
+                : ''
+            );
+          }
+        }
+        verifierQuantitesImpression();
+
+        function enregistrerImpressions() {
+          const impressions = [];
+          verifierQuantitesImpression();
+          for (const [type, { quantite, prix, montant }] of Object.entries(saisies)) {
+            prix.required = Boolean(quantite.value);
+            quantite.required = montant !== '';
+            if (quantite.value && montant !== '') {
+              impressions.push({ type, quantite: Number(quantite.value), prix: montant });
+            }
+          }
+          if (ancienTarif) ancienTarif.closest('label').remove();
+          fraisSaisis[cle] = { ...fraisInitiaux, ...fraisSaisis[cle], prix_impression: '0', impressions };
+          syncTarifsHidden();
+          updateTarifsEstimation();
+        }
         const cMontant = document.createElement('td');
         cMontant.className = 'num';
         const montant = document.createElement('span');
@@ -2670,7 +2747,7 @@
         montant.setAttribute('data-montant', '');
         montant.textContent = '0 FCFA';
         cMontant.appendChild(montant);
-        tr.append(cName, cCount, cPrice, ...cellulesFrais, cRemise, cMontant);
+        tr.append(cName, cCount, cPrice, pose, ...cellulesImpression, cRemise, cMontant);
         fields.appendChild(tr);
       });
 
@@ -2704,7 +2781,8 @@
         const prixNet = Math.round(Math.max(0, prix - reduction) * 100) / 100;
         const frais = { ...fraisDefaut, ...(fraisSaisis[cle] ?? fraisSaisis[format.ancienneCle]) };
         const fraisParFace = Math.max(0, toNum(frais.prix_affichage)) + Math.max(0, toNum(frais.prix_impression));
-        const montant = (prixNet + fraisParFace) * format.count;
+        const impression = (frais.impressions ?? []).reduce((total, ligne) => total + toNum(ligne.prix) * ligne.quantite, 0);
+        const montant = (prixNet + fraisParFace) * format.count + impression;
         total += montant;
         if (recap && valeurTarif !== undefined && valeurTarif !== '') {
           const ligne = document.createElement('div');

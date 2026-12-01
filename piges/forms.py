@@ -100,8 +100,12 @@ class PigesUploadForm(forms.Form):
         help_text="JPG, JPEG, PNG ou WEBP ; 10 Mo maximum par photo, 20 photos par envoi.",
     )
 
-    def __init__(self, *args, campagne, **kwargs):
+    def __init__(self, *args, campagne, pose=None, **kwargs):
         super().__init__(*args, **kwargs)
+        self.pose = pose
+        if pose:
+            del self.fields['ligne']
+            return
         campagne_ids = [campagne.pk]
         if campagne.est_mere:
             campagne_ids.extend(campagne.sous_campagnes.values_list('pk', flat=True))
@@ -137,6 +141,12 @@ class PigesUploadForm(forms.Form):
         )
         self.fields['ligne'].label_from_instance = self._label_ligne
 
+    def clean_date_prise(self):
+        date_prise = self.cleaned_data['date_prise']
+        if self.pose and (date_prise < self.pose.date_pose or date_prise > timezone.localdate()):
+            raise ValidationError("La prise de vue doit avoir lieu entre la date de pose et aujourd’hui.")
+        return date_prise
+
     @staticmethod
     def _label_ligne(ligne):
         if ligne.support_id:
@@ -164,3 +174,11 @@ class PigeFichierMetadataForm(forms.ModelForm):
             }),
         }
         labels = {'date_prise': "Date de prise de vue"}
+
+    def clean_date_prise(self):
+        date_prise = self.cleaned_data['date_prise']
+        if self.instance.pose_id and self.instance.pose.date_pose and (
+            date_prise < self.instance.pose.date_pose or date_prise > timezone.localdate()
+        ):
+            raise ValidationError("La prise de vue doit avoir lieu entre la date de pose et aujourd’hui.")
+        return date_prise

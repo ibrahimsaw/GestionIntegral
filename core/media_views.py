@@ -3,7 +3,7 @@ from urllib.parse import quote
 
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
-from django.http import Http404, HttpResponse
+from django.http import FileResponse, Http404, HttpResponse
 
 from accounts.models import User
 from campaigns.models import CampagneVisuel, Contrat, LigneCampagne, PreuveDiffusion
@@ -82,7 +82,11 @@ def protected_media(request, media_path):
     if not file_path.is_file():
         raise Http404
 
-    response = HttpResponse()
-    response['X-Accel-Redirect'] = f'/_protected_media/{quote(media_path, safe="/")}'
+    if settings.DEBUG:
+        response = FileResponse(file_path.open('rb'))
+    else:
+        response = HttpResponse()
+        response['X-Accel-Redirect'] = f'/_protected_media/{quote(media_path, safe="/")}'
     response['Cache-Control'] = 'private, no-store'
+    response['X-Content-Type-Options'] = 'nosniff'
     return response

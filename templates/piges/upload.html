@@ -3,6 +3,7 @@
 {% block title %}Ajouter des piges — {{ campagne.reference }}{% endblock %}
 
 {% block extra_head %}
+{% include 'partials/parcours_styles.html' %}
 <style>
   .piges-upload-progress[hidden] { display: none !important; }
   .piges-upload-progress .progress { height: 1rem; }
@@ -15,21 +16,11 @@
 {% endblock %}
 
 {% block content %}
-<div class="container-fluid py-3" style="max-width: 920px;">
-  <div class="card border-0 shadow-sm">
-    <div class="card-header bg-white border-bottom p-4">
-      <div class="d-flex align-items-center gap-3">
-        <span class="d-grid place-items-center rounded-3 p-3 bg-danger-subtle text-danger">
-          <i class="bi bi-camera-fill fs-4"></i>
-        </span>
-        <div>
-          <h1 class="h5 fw-bold mb-1">Preuves photo de diffusion</h1>
-          <p class="text-muted small mb-0">
-            {{ campagne.client.nom }} · {{ campagne.reference }} · {{ campagne.nom }}
-          </p>
-        </div>
-      </div>
-    </div>
+<div class="container-fluid py-3 gp-page gp-formulaire client-detail-page mx-auto">
+  <header class="cld-hero mb-3">
+    {% include 'partials/parcours_identite.html' with titre='Preuves photo de diffusion' reference=campagne.reference sous_titre=campagne.nom icone='bi-camera' only %}
+  </header>
+  <div class="card cld-panel">
     <div class="card-body p-4">
       <p class="text-muted mb-4">
         Les photos seront ajoutées au dossier Drive existant de cette campagne.
@@ -54,6 +45,9 @@
           {% endif %}
         </div>
 
+        {% if pose %}
+        <div class="mb-3"><strong>Pose</strong> · {{ pose.emplacement }}</div>
+        {% else %}
         <div class="mb-3">
           <label class="form-label fw-semibold" for="{{ form.ligne.id_for_label }}">{{ form.ligne.label }}</label>
           {{ form.ligne }}
@@ -63,6 +57,7 @@
             Vous pouvez joindre jusqu’à 20 photos pour la ligne sélectionnée.
           </div>
         </div>
+        {% endif %}
 
         <div class="mb-3">
           <label class="form-label fw-semibold" for="{{ form.date_prise.id_for_label }}">{{ form.date_prise.label }}</label>
@@ -94,8 +89,8 @@
         </div>
 
         <div class="d-flex justify-content-between flex-wrap gap-2">
-          <a href="{% url 'campagne_detail' campagne.pk %}" class="btn btn-outline-secondary">
-            <i class="bi bi-arrow-left me-1"></i>Retour à la campagne
+          <a href="{% if pose %}{% url 'campagne_pose_pige' campagne.pk pose.pk %}{% else %}{% url 'campagne_detail' campagne.pk %}{% endif %}" class="btn btn-outline-secondary">
+            <i class="bi bi-arrow-left me-1"></i>{% if pose %}Retour à la pige{% else %}Retour à la campagne{% endif %}
           </a>
           <button id="upload-submit" type="submit" class="btn btn-primary">
             <i class="bi bi-cloud-arrow-up-fill me-1"></i>Envoyer les photos

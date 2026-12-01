@@ -1,0 +1,72 @@
+{% extends 'base.html' %}
+{% block title %}{{ commande.reference }} · Integral{% endblock %}
+{% block topbar_title %}<i class="bi bi-file-earmark-text me-2" style="color:var(--color-primary)"></i>{{ commande.reference }}{% endblock %}
+{% block topbar_actions %}
+  <div class="d-flex gap-2 align-items-center flex-wrap">
+    <a href="{% url 'campagne_suivi' commande.campagne_id %}" class="btn btn-outline-secondary btn-sm shadow-sm" style="border-radius: 8px;"><i class="bi bi-arrow-left me-1"></i><span class="d-none d-md-inline ms-1">{{ commande.campagne }}</span></a>
+    {% if commande.emis_le %}
+      <a class="btn btn-outline-secondary btn-sm shadow-sm" style="border-radius: 8px;" href="{% url 'dossier_commande_suivi' commande.campagne_id commande.pk %}"><i class="bi bi-clipboard-check me-1"></i><span class="d-none d-md-inline ms-1">Dates et quantités réalisées</span></a>
+      <a class="btn btn-primary btn-sm shadow-sm" style="border-radius: 8px; font-weight: 600;" href="{% url 'dossier_commande_pdf' commande.campagne_id commande.pk %}"><i class="bi bi-file-earmark-pdf me-1"></i>Télécharger le PDF</a>
+    {% else %}
+      <a class="btn btn-outline-secondary btn-sm shadow-sm" style="border-radius: 8px;" href="{% url 'dossier_commande_edit' commande.campagne_id commande.pk %}"><i class="bi bi-pencil me-1"></i>Modifier le brouillon</a>
+      <form method="post" action="{% url 'dossier_commande_emettre' commande.campagne_id commande.pk %}">{% csrf_token %}<button class="btn btn-primary btn-sm shadow-sm" style="border-radius: 8px; font-weight: 600;"><i class="bi bi-send me-1"></i>Émettre le bon</button></form>
+    {% endif %}
+  </div>
+{% endblock %}
+{% block extra_css %}{% include 'partials/parcours_styles.html' %}{% endblock %}
+{% block content %}
+<div class="client-detail-page">
+  <header class="cld-hero">
+    {% include 'partials/parcours_identite.html' with titre=commande.get_nature_display reference=commande.reference statut=commande.etape_prestation sous_titre=commande.prestataire icone='bi-file-earmark-text' only %}
+  </header>
+  <section class="card cld-panel mb-4">
+    <div class="card-header bg-white py-3 px-4 d-flex align-items-center gap-2 border-bottom"><i class="bi bi-list-check" style="color:#932e2b;"></i><h2 class="fw-bold mb-0">Prestations commandées</h2></div>
+    <div class="table-responsive"><table role="table" class="cld-dashboard-table gp-table-mobile mb-0">
+      <thead><tr><th scope="col">Prestation</th><th scope="col">Commandé</th><th scope="col">Réalisé</th><th scope="col" class="text-end">Prix unitaire</th><th scope="col" class="text-end">Montant</th></tr></thead>
+      <tbody>{% for ligne in commande.lignes.all %}
+        <tr>
+          <th scope="row">{{ ligne.description }}{% if ligne.type_impression %} · {{ ligne.get_type_impression_display }}{% endif %}
+            {% if ligne.affiche_libelle %}<div class="small fw-normal">{% if ligne.visuel %}{% include 'partials/parcours_affiche.html' with visuel=ligne.visuel %}{% else %}{{ ligne.affiche_libelle }}{% endif %}</div>{% endif %}
+            {% if ligne.format_libelle %}<div class="small fw-normal">{{ ligne.format_libelle }}</div>{% endif %}
+            {% if ligne.lieux %}<div class="small fw-normal">{{ ligne.lieux|linebreaksbr }}</div>{% endif %}
+            {% for pose in ligne.poses_tarifees.all %}<div class="small fw-normal my-1">{{ pose.emplacement }} · {% include 'partials/parcours_affiche.html' with visuel=pose.visuel %}</div>{% endfor %}
+            {% if ligne.complement %}<div class="text-muted small fw-normal">{{ ligne.complement }}</div>{% endif %}
+            {% if ligne.motif_prix %}<div class="text-muted small fw-normal">Prix exceptionnel · {{ ligne.motif_prix }}</div>{% endif %}
+          </th>
+          <td data-label="Commandé">{{ ligne.quantite }}{% if ligne.surface_totale %}<div class="small">{{ ligne.surface_totale|floatformat:"-2g" }} m²</div>{% endif %}</td><td data-label="Réalisé">{{ ligne.quantite_realisee }}</td><td data-label="Prix unitaire" class="text-end">{{ ligne.prix_unitaire|floatformat:"-2g" }} FCFA / {{ ligne.unite }}</td><td data-label="Montant" class="text-end">{{ ligne.total|floatformat:"-2g" }} FCFA</td>
+        </tr>
+      {% endfor %}</tbody>
+      <tfoot><tr><th colspan="4" scope="row">Total commandé</th><td class="text-end fw-bold cld-mono">{{ commande.total|floatformat:"-2g" }} FCFA</td></tr></tfoot>
+    </table></div>
+    <div class="card-body border-top p-4">
+      <dl class="row mb-0 small">
+        <dt class="col-sm-3">Date prévue</dt><dd class="col-sm-9">{{ commande.prevu_le|date:"d/m/Y"|default:"—" }}</dd>
+        {% if commande.lieu_livraison %}<dt class="col-sm-3">Livraison</dt><dd class="col-sm-9">{{ commande.lieu_livraison }}</dd>{% endif %}
+        <dt class="col-sm-3">Envoyé le</dt><dd class="col-sm-9">{{ commande.envoye_le|date:"d/m/Y"|default:"—" }}</dd>
+        {% if commande.nature == 'impression' %}<dt class="col-sm-3">BAT validé le</dt><dd class="col-sm-9">{{ commande.bat_valide_le|date:"d/m/Y"|default:"—" }}</dd>{% endif %}
+        <dt class="col-sm-3">Travaux lancés le</dt><dd class="col-sm-9">{{ commande.lance_le|date:"d/m/Y"|default:"—" }}</dd>
+        <dt class="col-sm-3">Réception / fin des travaux</dt><dd class="col-sm-9">{{ commande.termine_le|date:"d/m/Y"|default:"—" }}</dd>
+      </dl>
+      {% if commande.instructions %}<p class="mb-2">{{ commande.instructions|linebreaksbr }}</p>{% endif %}
+      {% if commande.reception %}<p class="mb-0"><strong>Réception, écarts et reprises</strong><br>{{ commande.reception|linebreaksbr }}</p>{% endif %}
+    </div>
+  </section>
+  <section class="card cld-panel">
+    <div class="card-header bg-white py-3 px-4 d-flex justify-content-between align-items-center flex-wrap gap-2 border-bottom">
+      <div class="d-flex align-items-center gap-2"><i class="bi bi-receipt" style="color:#932e2b;"></i><h2 class="fw-bold mb-0">Factures reçues</h2></div>
+      {% if commande.emis_le %}<a class="btn btn-sm btn-primary py-1 px-2" style="font-size:0.75rem; border-radius:8px; font-weight:600;" href="{% url 'dossier_facture_create' commande.campagne_id commande.pk %}"><i class="bi bi-plus-lg me-1"></i>Enregistrer une facture</a>{% endif %}
+    </div>
+    <div class="table-responsive"><table role="table" class="cld-dashboard-table gp-table-mobile mb-0">
+      <thead><tr><th scope="col">Numéro</th><th scope="col">Date</th><th scope="col">Échéance</th><th scope="col">État</th><th scope="col">Document</th><th scope="col" class="text-end">Montant</th></tr></thead>
+      <tbody>{% for facture in factures %}
+        <tr><th scope="row"><a href="{% url 'dossier_facture_edit' commande.campagne_id commande.pk facture.pk %}">{{ facture.numero }}</a></th><td data-label="Date">{{ facture.date|date:"d/m/Y" }}</td><td data-label="Échéance">{{ facture.echeance|date:"d/m/Y"|default:"—" }}</td><td data-label="État">{% include 'partials/parcours_statut.html' with code=facture.etat label=facture.get_etat_display %}</td><td data-label="Document">{% if facture.nom_fichier %}<a href="{% url 'dossier_facture_document' commande.campagne_id commande.pk facture.pk %}">Télécharger</a>{% else %}—{% endif %}</td><td data-label="Montant" class="text-end">{{ facture.montant|floatformat:"-2g" }} FCFA</td></tr>
+      {% empty %}<tr><td colspan="6" class="p-4 text-center cld-muted">Aucune facture enregistrée.</td></tr>{% endfor %}</tbody>
+      {% if factures %}<tfoot>
+        <tr><th scope="row" colspan="5">Total facturé</th><td class="text-end fw-bold">{{ commande.total_facture|floatformat:"-2g" }} FCFA</td></tr>
+        <tr><th scope="row" colspan="5">Écart facturé par rapport au bon</th><td class="text-end fw-bold">{{ commande.ecart_facture|floatformat:"-2g" }} FCFA</td></tr>
+        {% if commande.termine_le %}<tr><th scope="row" colspan="5">Écart facturé par rapport aux quantités réalisées</th><td class="text-end fw-bold">{{ commande.ecart_facture_realise|floatformat:"-2g" }} FCFA</td></tr>{% endif %}
+      </tfoot>{% endif %}
+    </table></div>
+  </section>
+</div>
+{% endblock %}

@@ -22,6 +22,9 @@
     </button>
     {% endif %}
     {% if maintenance_can_manage %}
+    {% if equipment_operation and not equipment_operation.order_filename %}
+    <a class="btn btn-sm btn-primary" href="{% url 'screen_order_create' maintenance.support.uuid equipment_operation.pk %}">Générer le bon de commande</a>
+    {% endif %}
     <a href="{% url 'maintenance_update' maintenance.pk %}"
        style="background:#ede9fe;color:#5b21b6;border:1px solid #ddd6fe;border-radius:8px;padding:6px 16px;font-weight:700;font-size:0.8rem;text-decoration:none;display:inline-flex;align-items:center;gap:6px;">
       <i class="bi bi-pencil"></i>
@@ -284,11 +287,27 @@
             <div class="mxd-info-sub" style="font-family:monospace;">{{ maintenance.date_intervention|date:"H:i" }}</div>
           </div>
 
+          {% if equipment_operation %}
+          <div class="mxd-info-item">
+            <div class="mxd-info-lbl">Équipement</div>
+            <a href="{% url 'screen_equipment_detail' maintenance.support.uuid maintenance.equipment_id %}">{{ maintenance.equipment }}</a>
+            <div>{{ equipment_operation.get_kind_display }}</div>
+            {% if equipment_operation.affects_broadcast %}<div>Diffusion touchée</div>{% endif %}
+            {% if equipment_operation.repair_started %}<div>Réparation démarrée le {{ equipment_operation.repair_started|date:"d/m/Y" }}</div>{% endif %}
+            {% if equipment_operation.restored %}<div>Remis en service le {{ equipment_operation.restored|date:"d/m/Y" }}</div>{% endif %}
+            {% if equipment_operation.next_service %}<div>Prochain entretien le {{ equipment_operation.next_service|date:"d/m/Y" }}</div>{% endif %}
+            {% if equipment_operation.next_service_hours != None %}<div>Échéance à {{ equipment_operation.next_service_hours }} h</div>{% endif %}
+            {% if equipment_operation.cost != None %}<div>Coût final · {{ equipment_operation.cost|floatformat:2 }} FCFA</div>{% endif %}
+            {% if equipment_operation.order_filename %}
+            <a href="{% url 'screen_order_download' maintenance.support.uuid equipment_operation.pk %}">Télécharger {{ equipment_operation.order_reference|default:"le bon de commande" }}</a>
+            {% endif %}
+          </div>
+          {% endif %}
           <!-- État résultant -->
           <div class="mxd-info-item" style="grid-column: span 2;">
             <div class="mxd-info-lbl"><i class="bi bi-activity me-1"></i>État enregistré après intervention</div>
             {% if maintenance.etat_apres == 'bon' %}
-              <span class="mxd-badge mxd-badge-bon"><i class="bi bi-check-circle-fill"></i>Opérationnel — Support remis en service</span>
+              <span class="mxd-badge mxd-badge-bon"><i class="bi bi-check-circle-fill"></i>{% if equipment_operation %}{{ maintenance.get_etat_apres_display }}{% else %}Opérationnel — Support remis en service{% endif %}</span>
             {% elif maintenance.etat_apres == 'a_maintenir' %}
               <span class="mxd-badge mxd-badge-maint"><i class="bi bi-exclamation-circle-fill"></i>Signal — Équipement fonctionnel</span>
             {% elif maintenance.etat_apres == 'panne' %}
@@ -378,7 +397,7 @@
     <div class="mxd-card">
       <div class="mxd-card-hd">
         <i class="bi bi-display" style="color:#6366f1;"></i>
-        État Actuel du Support
+        {% if equipment_operation %}État de l’équipement{% else %}État actuel du support{% endif %}
       </div>
       <div class="mxd-card-bd">
         <div class="mxd-etat-pill">

@@ -3,6 +3,9 @@ from django.db import models
 
 
 class PigeFichier(models.Model):
+    pose = models.ForeignKey(
+        'campaigns.PoseDossier', on_delete=models.SET_NULL, related_name='photos_drive', null=True, blank=True,
+    )
     campagne = models.ForeignKey(
         'campaigns.Campagne',
         on_delete=models.CASCADE,

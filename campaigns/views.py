@@ -35,7 +35,7 @@ from inventory.confrere_catalogue import (
     catalogue_confreres, ligne_support_confrere, lignes_recap_confreres, statut_validation_confreres, synchroniser_dossiers_confreres,
     verifier_supports_confreres,
 )
-from campaigns.tarification import cle_tarif_ville, tarif_par_ville
+from campaigns.tarification import TYPES_IMPRESSION, cle_tarif_ville, lignes_impression, tarif_par_ville
 from campaigns.confrere_disponibilite import occupations_confreres, verifier_disponibilite_confreres
 from inventory.models import SupportConfrere
 from .models import *
@@ -50,7 +50,6 @@ from .forms import (
     CampagneForm,
     LigneCampagneForm,
     PreuveDiffusionForm,
-    DemandeCampagneForm,
     EcranParametresExploitationForm,
     EcranBilanMensuelForm,
     PackageEcranForm,
@@ -4323,7 +4322,11 @@ class CampagneSelectedDeleteView(StaffRequiredMixin, TemplateView):
         return_url = self.get_return_url(request)
         
         # Suppression effective des éléments
-        self.campagnes_to_delete.delete()
+        try:
+            self.campagnes_to_delete.delete()
+        except ProtectedError:
+            messages.error(request, "Une campagne sélectionnée contient des documents de prestation et ne peut pas être supprimée.")
+            return redirect(return_url)
         
         # Nettoyage de la session après traitement
         if 'selected_campagne_ids' in request.session:
@@ -4409,6 +4412,7 @@ def build_support_rows(campagne, lignes):
         'total': Decimal('0.00'),
     }
 
+    groupes_impression = {}
     for pk in order:
         support = grouped[pk]['support']
         group_lignes = grouped[pk]['lignes']
@@ -4420,6 +4424,8 @@ def build_support_rows(campagne, lignes):
             quantite = Decimal(len(group_lignes))
             faces_labels = [l.face.label for l in group_lignes if l.face]
         support_format = getattr(support, 'format', None)
+        if faces_labels:
+            groupes_impression[support.ville, f"parc:{support_format or ''}"] = support.get_format_display()
         aff_u, imp_u = campagne.frais_pour_format(support_format, support.ville)
         prix_u = Decimal(str(tarif_par_ville(
             campagne.prix_faces_par_format, support.ville, support_format, prix_u_defaut,
@@ -4455,6 +4461,7 @@ def build_support_rows(campagne, lignes):
     totaux['lignes_confreres'] = []
     for ligne in campagne.panneaux_confreres:
         cle = f"confrere:{ligne['format']}"
+        groupes_impression[ligne.get('ville'), cle] = ligne['format']
         quantite = ligne['nombre_faces']
         prix_unitaire = Decimal(str(tarif_par_ville(campagne.prix_faces_par_format, ligne.get('ville'), cle) or 0))
         prix = prix_unitaire * quantite * campagne.multiplicateur_tarif_faces()
@@ -4474,6 +4481,13 @@ def build_support_rows(campagne, lignes):
         totaux['affichage'] += affichage * quantite
         totaux['impression'] += impression * quantite
         totaux['total'] += total
+
+    totaux['lignes_impression'] = []
+    for (ville, code), format_support in groupes_impression.items():
+        for article in lignes_impression(campagne.frais_faces_par_format, ville, code):
+            totaux['lignes_impression'].append({**article, 'ville': ville, 'format': format_support})
+            totaux['impression'] += article['total']
+            totaux['total'] += article['total']
 
     return rows, totaux
 
@@ -4630,6 +4644,12 @@ class CampagneDetailView(ClientStaffRequiredMixin, DetailView):
         context = super().get_context_data(**kwargs)
         campagne = self.object
 
+        if self.request.user.is_staff_regie_role:
+            from .dossier_progression import campagnes_avec_progression, parcours_campagne
+
+            contexte_parcours = campagnes_avec_progression(Campagne.objects.filter(pk=campagne.pk)).get()
+            context['parcours_prestations'] = parcours_campagne(contexte_parcours)
+
         lignes = campagne.lignes.select_related(
             'support__ecran_info', 'face__support', 'emplacement__marche'
         ).all()
@@ -4778,6 +4798,8 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
     template_name = 'campaigns/campagne_form.html'
 
     def get_source_demande(self):
+        if self.request.GET.get('reservation'):
+            return None
         if not hasattr(self, '_source_demande'):
             demande_uuid = (
                 self.request.GET.get('demande')
@@ -4827,6 +4849,12 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
             kwargs['demande'] = demande
         return kwargs
 
+    def get_form(self, form_class=None):
+        form = super().get_form(form_class)
+        if not self.kwargs.get('pk') and self.request.GET.get('reservation'):
+            form.fields['reservation_reference'].disabled = True
+        return form
+
     @cached_property
     def tarification_demande(self):
         demande = self.get_source_demande()
@@ -4857,6 +4885,7 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
         lignes = []
         totaux_categories = {}
         multiplicateur = 1 if demande.tarif_faces_par_periode else max(1, (demande.duree_jours + 29) // 30)
+        groupes_impression = set()
         for (ville, code, cle, categorie, libelle), quantite in groupes_tarifes.items():
             tarif = tarif_par_ville(tarifs, ville, code)
             prix = Decimal(str(tarif)) if tarif not in (None, '') else None
@@ -4865,7 +4894,12 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
                 ville=ville,
             )
             total = ((prix or 0) * multiplicateur + affichage + impression) * quantite
-            if prix is not None or affichage or impression:
+            impressions = []
+            if (ville, cle) not in groupes_impression:
+                groupes_impression.add((ville, cle))
+                impressions = lignes_impression(demande.frais_faces_par_format, ville, cle)
+                total += sum(article['total'] for article in impressions)
+            if prix is not None or affichage or impression or impressions:
                 totaux_categories[categorie] = totaux_categories.get(categorie, Decimal('0')) + total
             lignes.append({
                 'format': libelle,
@@ -4874,6 +4908,7 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
                 'prix': prix,
                 'prix_affichage': affichage,
                 'prix_impression': impression,
+                'impressions': impressions,
                 'total': total,
             })
 
@@ -4884,7 +4919,7 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
                 valeurs[champ] = next(iter(valeurs_distinctes)) if len(valeurs_distinctes) == 1 else None
         return {
             'initial': valeurs,
-            'lignes': [ligne for ligne in lignes if ligne['prix'] is not None or ligne['prix_affichage'] or ligne['prix_impression']],
+            'lignes': [ligne for ligne in lignes if ligne['prix'] is not None or ligne['prix_affichage'] or ligne['prix_impression'] or ligne['impressions']],
             'totaux_categories': sorted(totaux_categories.items(), key=lambda item: item[0].casefold()),
             'total_estimatif': sum(totaux_categories.values(), Decimal('0')),
         }
@@ -4892,6 +4927,17 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
     def get_initial(self):
         initial = super().get_initial()
         demande = self.get_source_demande()
+        if not self.kwargs.get('pk') and not demande and self.request.GET.get('reservation'):
+            reservation = get_object_or_404(
+                Reservation, reference=self.request.GET['reservation'], statut=STATUT_CONFIRMEE,
+            )
+            initial.update({
+                'client': reservation.client_id, 'annonceur': reservation.client.nom,
+                'nom': reservation.nom, 'type_support': 'panneau',
+                'reservation_reference': reservation.reference,
+                'date_debut': timezone.localdate(reservation.date_debut),
+                'date_fin': timezone.localdate(reservation.date_fin),
+            })
         if demande:
             client = (
                 demande.client
@@ -4950,6 +4996,9 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
     def form_valid(self, form):
         is_create = self.object is None
         demande = self.get_source_demande()
+        if demande and form.reservation_source and form.reservation_source.dossier_id not in (None, demande.dossier.pk):
+            form.add_error('reservation_reference', 'Cette réservation appartient à un autre dossier.')
+            return self.form_invalid(form)
         if demande and demande.panneau_confrere:
             demande = DemandeReservation.objects.select_for_update().get(pk=demande.pk)
             eligible = demande.peut_etre_traitee or (
@@ -5034,6 +5083,8 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
         if form.cleaned_data.get('statut') == Campagne.STATUT_BROUILLON:
             form.instance.actif = False
         
+        if is_create:
+            form.instance.reservation_origine_id = reservation_id
         self.object = form.save()
         if demande:
             self.object.prix_faces_par_format = demande.prix_nets_faces_par_format
@@ -5055,6 +5106,9 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
             self.object.save(update_fields=[
                 'prix_faces_par_format', 'frais_faces_par_format', 'tarif_faces_par_periode', 'panneaux_confreres',
             ])
+        if demande or form.reservation_source:
+            from .dossier_views import associer_campagne_dossier
+            associer_campagne_dossier(self.object, demande, form.reservation_source, self.request.user)
         transaction.on_commit(lambda: cache.delete('dashboard_alertes'))
 
         faces_importees = 0
@@ -5290,7 +5344,11 @@ class CampagneDeleteView(StaffRequiredMixin, DeleteView):
 
         self.object = campagne
         nom = str(campagne)
-        deleted_count, _ = campagne.delete()
+        try:
+            deleted_count, _ = campagne.delete()
+        except ProtectedError:
+            messages.error(request, "Cette campagne contient des documents de prestation et ne peut pas être supprimée.")
+            return redirect('campagne_detail', pk=campagne.pk)
         if not deleted_count:
             messages.info(request, "Cette campagne a déjà été supprimée ou n'existe plus.")
             return redirect(self.get_success_url())
@@ -5326,6 +5384,9 @@ class VisuelDeleteView(StaffRequiredMixin, View):
     def post(self, request, pk):
         visuel = get_object_or_404(CampagneVisuel, pk=pk)
         campagne_pk = visuel.campagne.pk
+        if visuel.lignecommandedossier_set.exists() or visuel.posedossier_set.exists():
+            messages.error(request, "Ce visuel est utilisé par un bon de commande ou une pose.")
+            return redirect('campagne_detail', pk=campagne_pk)
         visuel.fichier.delete(save=False)
         visuel.delete()
         messages.success(request, "Visuel supprimé avec succès.")
@@ -7744,6 +7805,31 @@ class DemandeCreationView(StaffDemandeWizardBase):
                         champ: str(montant or 0)
                         for champ, montant in frais_form.cleaned_data.items()
                     }
+                    if 'impressions' in ligne:
+                        articles = ligne['impressions']
+                        if not isinstance(articles, list) or len(articles) > len(TYPES_IMPRESSION):
+                            raise ValueError
+                        impressions = []
+                        types_saisis = set()
+                        for article in articles:
+                            if not isinstance(article, dict):
+                                raise ValueError
+                            type_impression = article.get('type')
+                            quantite = article.get('quantite')
+                            prix = FraisDiffusionForm({'prix_impression': article.get('prix')})
+                            if (
+                                not isinstance(type_impression, str) or type_impression not in TYPES_IMPRESSION
+                                or type_impression in types_saisis
+                                or type(quantite) is not int or quantite < 1
+                                or not prix.is_valid() or prix.cleaned_data['prix_impression'] is None
+                            ):
+                                raise ValueError
+                            types_saisis.add(type_impression)
+                            impressions.append({
+                                'type': type_impression, 'quantite': quantite,
+                                'prix': str(prix.cleaned_data['prix_impression']),
+                            })
+                        frais_par_format[cle].update(prix_impression='0', impressions=impressions)
             except (TypeError, ValueError):
                 frais_valid = False
             else:
@@ -7759,7 +7845,7 @@ class DemandeCreationView(StaffDemandeWizardBase):
         if not confrere_valid:
             selection_form.add_error(None, "Vérifiez les champs de chaque panneau du réseau confrère.")
         if not frais_valid:
-            selection_form.add_error(None, "Vérifiez les frais d’affichage et d’impression par format.")
+            selection_form.add_error(None, "Vérifiez les frais de pose et d’impression par format.")
         contact_valid = contact_form.is_valid()
         forms_valid = selection_valid and contact_valid and confrere_valid and frais_valid
         selection = selection_form.cleaned_data
@@ -7773,6 +7859,22 @@ class DemandeCreationView(StaffDemandeWizardBase):
             groupes_tarifaires = [
                 (face.support.ville, face.support.format) for face in selected_faces if face.support.format
             ] + [(panneau.get('ville'), f"confrere:{panneau['format']}") for panneau in panneaux_confreres]
+            faces_par_groupe = {}
+            for face in selected_faces:
+                cle = cle_tarif_ville(face.support.ville, f'parc:{face.support.format or ""}')
+                faces_par_groupe[cle] = faces_par_groupe.get(cle, 0) + 1
+            for panneau in panneaux_confreres:
+                cle = cle_tarif_ville(panneau.get('ville'), f"confrere:{panneau['format']}")
+                faces_par_groupe[cle] = faces_par_groupe.get(cle, 0) + panneau['nombre_faces']
+            if frais_valid and 'frais_faces_par_format' in request.POST and any(
+                sum(article['quantite'] for article in ligne.get('impressions', []))
+                > faces_par_groupe.get(cle, 0)
+                for cle, ligne in frais_par_format.items()
+            ):
+                selection_form.add_error(
+                    None, "Le nombre de faces à imprimer ne peut pas dépasser les faces sélectionnées par ville et format.",
+                )
+                forms_valid = False
             formats_attendus = {
                 cle for ville, code in groupes_tarifaires for cle in (code, cle_tarif_ville(ville, code))
             }
@@ -7933,15 +8035,17 @@ def recap_tarification_faces(
         affichage, impression = frais_unitaires_format(
             frais_par_format, cle, prix_affichage, prix_impression, ville=ville,
         )
-        if not affichage and not impression:
+        impressions = lignes_impression(frais_par_format, ville, cle)
+        if not affichage and not impression and not impressions:
             continue
+        montant_impression = impression * quantite + sum(article['total'] for article in impressions)
         total_affichage += affichage * quantite
-        total_impression += impression * quantite
+        total_impression += montant_impression
         frais_lignes.append({
             'label': libelle, 'quantite': quantite,
             'affichage': affichage, 'impression': impression,
             'total_affichage': affichage * quantite,
-            'total_impression': impression * quantite,
+            'impressions': impressions, 'total_impression': montant_impression,
         })
     return {
         'tarifs_lignes': tarifs_lignes,
@@ -8211,7 +8315,6 @@ class DemandeDetailView(LoginRequiredMixin, View):
 
         context = {
             'demande': demande,
-            'campagne_form': DemandeCampagneForm(demande=demande),
             'statut_validation_confreres': statut_validation_confreres(demande),
             'confreres_lignes': lignes_recap_confreres(demande.panneaux_confreres, demande.prix_nets_faces_par_format),
             'tarification': recap_tarification_faces(
@@ -8356,26 +8459,6 @@ class DemandeModifierView(StaffRequiredMixin, View):
             contact_session_depuis_demande(demande)
         )
         return redirect(f"{reverse('demande_creation')}?edit=1")
-
-
-class DemandeAssocierCampagneView(StaffRequiredMixin, View):
-    def post(self, request, uuid):
-        demande = get_object_or_404(
-            DemandeReservation.objects.select_related('client', 'reservation__client', 'campagne'),
-            uuid=uuid,
-        )
-        form = DemandeCampagneForm(request.POST, demande=demande)
-        if not form.is_valid():
-            messages.error(request, "La campagne sélectionnée n'est pas valide pour ce client.")
-            return redirect('demande_detail', uuid=uuid)
-
-        demande.campagne = form.cleaned_data['campagne']
-        demande.save(update_fields=['campagne', 'updated_at'])
-        if demande.campagne_id:
-            messages.success(request, "La campagne a été associée à la page de suivi du client.")
-        else:
-            messages.success(request, "L'association de campagne a été retirée.")
-        return redirect('demande_detail', uuid=uuid)
 
 
 def verifier_faces_parc_demande(demande, debut, fin, faces):

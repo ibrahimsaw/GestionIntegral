@@ -1,0 +1,18 @@
+<script>
+(() => {
+  const container = document.getElementById('{{ container_id|escapejs }}');
+  const search = document.getElementById('{{ search_id|escapejs }}');
+  if (!container || !search) return;
+
+  const rows = Array.from(container.querySelectorAll('[data-client-page-item]'));
+  const normalize = (value) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+  search.addEventListener('input', () => {
+    const query = normalize(search.value.trim());
+    rows.forEach((row) => {
+      row.dataset.clientPageFiltered = normalize(row.textContent).includes(query) ? 'false' : 'true';
+    });
+    window.refreshClientPagination(container, true);
+  });
+})();
+</script>

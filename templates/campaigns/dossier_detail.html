@@ -1,0 +1,161 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}{{ dossier.reference }} · Integral{% endblock %}
+{% block topbar_title %}<i class="bi bi-folder2-open me-2" style="color:var(--color-primary)"></i>{{ dossier.intitule }}{% endblock %}
+{% block topbar_actions %}
+  <div class="d-flex gap-2 align-items-center flex-wrap">
+    {% if peut_traiter_demande %}
+      <form method="post" action="{% url 'demande_valider' dossier.demande.uuid %}" onsubmit="return confirm('Créer une réservation pour cette demande ?');">
+        {% csrf_token %}
+        <button class="btn btn-primary btn-sm shadow-sm" type="submit" style="border-radius: 8px; font-weight: 600;"><i class="bi bi-calendar-plus me-1"></i>Créer une réservation</button>
+      </form>
+    {% endif %}
+  </div>
+{% endblock %}
+{% block extra_css %}{% include 'partials/parcours_styles.html' %}{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'css/dossier-recap.css' %}?v=20261201-2">{% endblock %}
+{% block content %}
+<div class="dossier-recap">
+  <header class="dr-hero">
+    <span class="dr-hero-icon"><i class="bi bi-folder2-open"></i></span>
+    <div class="dr-hero-main">
+      <p class="dr-hero-kicker">Dossier commercial</p>
+      <h1 class="dr-hero-title">{{ dossier.intitule }}</h1>
+      <p class="dr-hero-sub"><b>{{ dossier.reference }}</b>{% if dossier.client_lie %} · {{ dossier.client_lie }}{% endif %}</p>
+    </div>
+    <span class="dr-chip-status"><i class="bi bi-signpost-split"></i>{{ progression.etape }}</span>
+  </header>
+
+  <section class="dr-kpis" aria-label="Résumé du dossier">
+    <div class="dr-kpi"><span class="dr-kpi-icon"><i class="bi bi-calendar-check"></i></span><div><span class="dr-kpi-label">Réservations</span><span class="dr-kpi-value">{{ progression.reservations|length }}</span></div></div>
+    <div class="dr-kpi"><span class="dr-kpi-icon"><i class="bi bi-megaphone"></i></span><div><span class="dr-kpi-label">Campagnes</span><span class="dr-kpi-value">{{ progression.campagnes|length }}</span></div></div>
+    <div class="dr-kpi"><span class="dr-kpi-icon"><i class="bi bi-calendar-range"></i></span><div><span class="dr-kpi-label">Période</span><span class="dr-kpi-value">{% if dossier.demande %}{{ dossier.demande.date_debut_souhaitee|date:"d/m/Y" }} → {{ dossier.demande.date_fin_souhaitee|date:"d/m/Y" }}{% else %}—{% endif %}</span></div></div>
+    <div class="dr-kpi"><span class="dr-kpi-icon"><i class="bi bi-person-badge"></i></span><div><span class="dr-kpi-label">Responsable</span><span class="dr-kpi-value">{{ dossier.demande.traite_par|default:dossier.responsable|default:"Non renseigné" }}</span></div></div>
+  </section>
+
+  <section class="dr-steps" aria-label="Parcours du dossier">
+    <div class="dr-steps-head">
+      <span class="dr-steps-icon"><i class="bi bi-signpost-split"></i></span>
+      <h2>Parcours du dossier</h2>
+    </div>
+    <ol class="dr-steps-list">
+      {% for jalon in jalons %}
+        <li class="dr-step dr-step-{{ jalon.etat }}" {% if jalon.etat == 'actif' %}aria-current="step"{% endif %}>
+          <span class="dr-step-number" aria-hidden="true">
+            {% if jalon.etat == 'termine' %}<i class="bi bi-check-lg"></i>{% else %}{{ forloop.counter }}{% endif %}
+          </span>
+          <div class="dr-step-content">
+            <strong>{{ jalon.label }}</strong>
+            {% if jalon.etat == 'termine' %}<small>Terminé</small>
+            {% elif jalon.etat == 'actif' %}<small>En cours</small>
+            {% elif jalon.etat == 'ignore' %}<small>Non requis</small>
+            {% else %}<small>À venir</small>{% endif %}
+          </div>
+        </li>
+      {% endfor %}
+    </ol>
+    {% if progression.action %}
+      <div class="dr-step-action">
+        {% if progression.lien %}
+          <a class="dr-btn dr-btn-submit" href="{{ progression.lien }}">{{ progression.action }} <i class="bi bi-arrow-right"></i></a>
+        {% else %}
+          <p>{{ progression.action }}</p>
+        {% endif %}
+      </div>
+    {% endif %}
+  </section>
+
+  <div class="dr-grid">
+    <div>
+      <section class="dr-panel" id="reservations">
+        <div class="dr-panel-head"><div class="dr-panel-heading"><span class="dr-panel-icon"><i class="bi bi-calendar-check"></i></span><div><h2 class="dr-panel-title">Réservations</h2><p class="dr-panel-caption">Réservations rattachées au dossier</p></div></div><span class="dr-pill is-brand">{{ progression.reservations|length }} réservation{{ progression.reservations|length|pluralize }}</span></div>
+        <div class="dr-panel-body p-0">
+        {% if progression.reservations %}
+        <div class="table-responsive">
+          <table class="cld-dashboard-table">
+            <thead><tr><th>Réf. & Nom</th><th>Période</th><th class="text-center">Statut</th><th class="text-end pe-3">Actions</th></tr></thead>
+            <tbody>
+              {% for reservation, action in progression.reservations %}{% include 'campaigns/includes/dossier_reservation.html' %}{% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <div class="dr-empty m-3">Aucune réservation.</div>
+        {% endif %}
+        </div>
+      </section>
+
+      <section class="dr-panel" id="campagnes">
+        <div class="dr-panel-head"><div class="dr-panel-heading"><span class="dr-panel-icon"><i class="bi bi-megaphone"></i></span><div><h2 class="dr-panel-title">Campagnes</h2><p class="dr-panel-caption">Impression, pose et piges</p></div></div><span class="dr-pill is-brand">{{ progression.campagnes|length }} campagne{{ progression.campagnes|length|pluralize }}</span></div>
+        <div class="dr-panel-body p-0">
+        {% if progression.campagnes %}
+        <div class="table-responsive">
+          <table class="cld-dashboard-table">
+            <thead><tr><th>Réf. & Nom</th><th>Période</th><th class="text-center">Statut</th><th class="text-end pe-3">Actions</th></tr></thead>
+            <tbody>
+              {% for campagne, action in progression.campagnes %}
+              <tr>
+                <td>
+                  <a href="{% url 'campagne_detail' campagne.pk %}" class="text-decoration-none fw-bold text-dark d-block">{{ campagne.nom }}</a>
+                  <span class="cld-muted cld-mono" style="font-size:0.7rem;">{{ campagne.reference }}</span>
+                  {% if action %}<div class="small fw-bold mt-1" style="color:#932e2b;"><i class="bi bi-arrow-right-circle me-1"></i>{{ action }}</div>{% endif %}
+                </td>
+                <td class="cld-mono" style="font-size:0.72rem; white-space:nowrap;"><div>{{ campagne.date_debut|date:"d/m/Y" }}</div><div class="text-muted">→ {{ campagne.date_fin|date:"d/m/Y" }}</div></td>
+                <td class="text-center">{% include 'partials/parcours_statut.html' with code=campagne.statut label=campagne.get_statut_display %}</td>
+                <td class="text-end pe-3 text-nowrap">
+                  <div class="d-inline-flex gap-1">
+                    <a href="{% url 'campagne_suivi' campagne.pk %}" class="btn btn-sm btn-primary py-1 px-2" style="border-radius:8px; font-size:0.72rem; font-weight:600;" title="Impression, pose et piges"><i class="bi bi-printer me-1"></i>Suivi</a>
+                    <a href="{% url 'campagne_detail' campagne.pk %}" class="btn btn-sm btn-outline-primary py-1 px-1.5" style="border-radius:8px; font-size:0.75rem;" title="Voir la campagne"><i class="bi bi-eye"></i></a>
+                  </div>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <div class="dr-empty m-3">Aucune campagne.</div>
+        {% endif %}
+        </div>
+      </section>
+    </div>
+
+    <aside>
+      <section class="dr-action-card" id="suivi-commercial">
+        <h2 class="dr-action-title">Suivi commercial</h2>
+        <p class="dr-action-copy">Informations liées au dossier et à sa demande.</p>
+        <div class="dr-line"><span><i class="bi bi-inbox"></i>Demande</span><strong>{% if dossier.demande %}<a href="{% url 'demande_detail' dossier.demande.uuid %}" class="text-decoration-none">{{ dossier.demande.reference }}</a>{% else %}—{% endif %}</strong></div>
+        <div class="dr-line"><span><i class="bi bi-file-earmark-check"></i>Bon client</span><strong>{{ dossier.get_statut_bc_client_display }}{% if dossier.reference_bc_client %}<br>{{ dossier.reference_bc_client }}{% endif %}</strong></div>
+        {% if dossier.nom_bc_client %}<a href="{% url 'dossier_bc_client' dossier.pk %}" class="dr-btn dr-btn-back mt-3"><i class="bi bi-file-earmark-pdf"></i>Télécharger le bon client</a>{% endif %}
+      </section>
+
+      <details class="dr-panel"{% if bon_client_form.errors %} open{% endif %}>
+        <summary class="dr-panel-head fw-bold"><span><i class="bi bi-file-earmark-plus me-2" style="color:var(--dr-brand)"></i>Renseigner le bon client</span></summary>
+        <form method="post" enctype="multipart/form-data" class="dr-panel-body">
+          {% csrf_token %}{{ bon_client_form.non_field_errors }}
+          {% for champ in bon_client_form %}
+            <div class="mb-3"><div class="fw-bold small mb-1">{{ champ.label_tag }}</div>{{ champ }}{% for erreur in champ.errors %}<div class="text-danger small">{{ erreur }}</div>{% endfor %}</div>
+          {% endfor %}
+          <button class="dr-btn dr-btn-submit"><i class="bi bi-check-lg"></i>Enregistrer le bon client</button>
+        </form>
+      </details>
+
+      {% if dossier.notes %}
+      <section class="dr-panel">
+        <div class="dr-panel-head"><div class="dr-panel-heading"><span class="dr-panel-icon" style="background:#fef3c7;color:#d97706"><i class="bi bi-sticky"></i></span><div><h2 class="dr-panel-title">Notes internes</h2></div></div></div>
+        <div class="dr-panel-body"><p class="mb-0" style="white-space:pre-wrap">{{ dossier.notes|linebreaksbr }}</p></div>
+      </section>
+      {% endif %}
+
+      <section class="dr-panel" id="historique">
+        <div class="dr-panel-head"><div class="dr-panel-heading"><span class="dr-panel-icon"><i class="bi bi-clock-history"></i></span><div><h2 class="dr-panel-title">Historique</h2></div></div></div>
+        <div class="dr-panel-body">
+          {% for evenement in historique %}
+            <div class="dr-line"><span><i class="bi bi-dot"></i>{{ evenement.description }}</span><strong>{{ evenement.cree_le|date:"d/m/Y H:i" }}{% if evenement.auteur %}<br><small>{{ evenement.auteur }}</small>{% endif %}</strong></div>
+          {% empty %}<div class="dr-empty">Aucun événement.</div>{% endfor %}
+        </div>
+      </section>
+    </aside>
+  </div>
+</div>
+{% endblock %}

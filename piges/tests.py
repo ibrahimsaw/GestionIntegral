@@ -641,58 +641,15 @@ class PigesUploadViewTests(PigesFixturesMixin, TestCase):
             'https://drive.google.com/drive/folders/example',
         )
 
-    def test_staff_can_associate_a_campaign_to_a_followup_request(self):
+    def test_demande_refuse_le_rattachement_manuel_d_une_campagne_existante(self):
         demande = self.create_demande()
         self.client.force_login(self.staff_user)
+        url = reverse('demande_detail', args=[demande.uuid])
 
-        response = self.client.post(
-            reverse('demande_associer_campagne', args=[demande.uuid]),
-            {'campagne': str(self.campagne.pk)},
-        )
+        self.assertNotContains(self.client.get(url), 'Enregistrer l’association')
+        response = self.client.post(f'{url}campagne/', {'campagne': self.campagne.pk})
 
-        self.assertEqual(response.status_code, 302)
-        demande.refresh_from_db()
-        self.assertEqual(demande.campagne, self.campagne)
-
-    def test_staff_cannot_associate_a_campaign_from_another_client(self):
-        demande = self.create_demande()
-        other_client = CampaignClient.objects.create(
-            nom='Autre client',
-            telephone='71000000',
-            email='autre@example.test',
-        )
-        other_campaign = Campagne.objects.create(
-            nom='Campagne autre client',
-            client=other_client,
-            date_debut=self.campagne.date_debut,
-            date_fin=self.campagne.date_fin,
-        )
-        self.client.force_login(self.staff_user)
-
-        response = self.client.post(
-            reverse('demande_associer_campagne', args=[demande.uuid]),
-            {'campagne': str(other_campaign.pk)},
-        )
-
-        self.assertEqual(response.status_code, 302)
-        demande.refresh_from_db()
-        self.assertIsNone(demande.campagne)
-
-    def test_only_staff_can_associate_a_campaign(self):
-        demande = self.create_demande()
-        technician = User.objects.create_user(
-            username='technicien-association',
-            password='password',
-            role=User.ROLE_TECHNICIEN,
-        )
-        self.client.force_login(technician)
-
-        response = self.client.post(
-            reverse('demande_associer_campagne', args=[demande.uuid]),
-            {'campagne': str(self.campagne.pk)},
-        )
-
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 404)
         demande.refresh_from_db()
         self.assertIsNone(demande.campagne)
 

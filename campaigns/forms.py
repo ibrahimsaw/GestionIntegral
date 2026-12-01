@@ -921,33 +921,6 @@ class PreuveDiffusionForm(forms.ModelForm):
             self.add_error('ligne', "Choisissez un support rattaché à cette campagne.")
         return cleaned_data
 
-class DemandeCampagneForm(forms.Form):
-    campagne = forms.ModelChoiceField(
-        queryset=Campagne.objects.none(),
-        required=False,
-        empty_label="— Aucune campagne associée —",
-        label="Campagne du suivi",
-        widget=forms.Select(attrs={'class': 'form-select'}),
-    )
-
-    def __init__(self, *args, demande, **kwargs):
-        super().__init__(*args, **kwargs)
-        client_id = demande.client_id
-        if not client_id and demande.reservation_id:
-            client_id = demande.reservation.client_id
-
-        campagnes = (
-            Campagne.objects.filter(client_id=client_id)
-            if client_id
-            else Campagne.objects.none()
-        )
-        if demande.campagne_id:
-            campagnes = campagnes | Campagne.objects.filter(pk=demande.campagne_id)
-        self.fields['campagne'].queryset = campagnes.order_by('nom', 'pk')
-        if not self.is_bound:
-            self.initial['campagne'] = demande.campagne_id
-
-
 class FraisDiffusionForm(forms.Form):
     prix_affichage = forms.DecimalField(label="Affichage par face (FCFA)", required=False, min_value=0, max_digits=14, decimal_places=2)
     prix_impression = forms.DecimalField(label="Impression par face (FCFA)", required=False, min_value=0, max_digits=14, decimal_places=2)

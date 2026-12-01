@@ -1,0 +1,121 @@
+<div class="screen-operations">
+  {% if reading_due %}<p class="screen-operations-alert"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> Le relevé du compteur électrique de ce mois est à saisir.</p>{% endif %}
+
+  <section class="sdp-card">
+    <header class="sdp-card-head">
+      <h2><i class="bi bi-tools" aria-hidden="true"></i>{% if selected_equipment %}Fiche équipement{% else %}Équipements{% endif %}</h2>
+      {% if embedded %}
+      <a href="{% url 'screen_operations_dashboard' %}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-grid me-1" aria-hidden="true"></i>Tous les écrans</a>
+      {% endif %}
+    </header>
+    <ul class="screen-equipment-list">
+      {% for row in equipment %}
+        {% with item=row.item %}
+        <li class="screen-equipment{% if row.is_child %} screen-equipment-child{% endif %}">
+          <div class="screen-equipment-info">
+            <span class="screen-equipment-icon">
+              <i class="bi {% if row.is_child %}bi-arrow-return-right{% elif item.kind == 'ordinateur' %}bi-pc-display{% elif item.kind == 'groupe' %}bi-fuel-pump{% elif item.kind == 'climatisation' %}bi-snow{% elif item.kind == 'ecran_led' %}bi-display{% elif item.kind == 'materiel_electrique' %}bi-lightning-charge{% else %}bi-gear{% endif %}" aria-hidden="true"></i>
+            </span>
+            <div class="screen-equipment-text">
+              <h3>{{ item.get_kind_display }}{% if item.name %} · {{ item.name }}{% endif %}</h3>
+              {% if item.reference %}<div class="small text-muted">{{ item.reference }}</div>{% endif %}
+              {% if item.notes %}<div class="small">{{ item.notes|linebreaksbr }}</div>{% endif %}
+              <div class="screen-equipment-status">
+                <span class="screen-status screen-status-{{ item.presence }}">{{ item.get_presence_display }}</span>
+                {% if row.failures %}<span class="screen-status screen-status-manquant">{% if row.repairing %}En cours de réparation{% else %}En panne{% endif %} ({{ row.failures|length }})</span>{% endif %}
+                {% if row.to_monitor and not row.failures %}<span class="screen-status screen-status-warning">Signal · À surveiller</span>{% endif %}
+                {% if row.due %}<span class="screen-status screen-status-warning">Entretien à faire</span>{% endif %}
+              </div>
+              {% if row.service.next_service %}<div class="small">Prochain entretien le {{ row.service.next_service|date:"d/m/Y" }}</div>{% endif %}
+              {% if row.service.next_service_hours != None %}<div class="small">Échéance à {{ row.service.next_service_hours }} h</div>{% endif %}
+            </div>
+          </div>
+          <div class="screen-equipment-actions">
+              {% if item.pk %}
+              <a class="btn btn-sm btn-outline-primary" href="{% url 'screen_equipment_detail' screen.uuid item.pk %}"> <i class="bi bi-eye"></i></a>
+              <a class="btn btn-sm btn-outline-secondary" href="{% url 'screen_equipment_edit' screen.uuid item.pk %}"> <i class="bi bi-pencil"></i></a>
+              {% else %}
+              <a class="btn btn-sm btn-outline-secondary" href="{% url 'screen_equipment_kind' screen.uuid item.kind %}"> <i class="bi bi-plus"></i> Renseigner</a>
+              {% endif %}
+              {% include 'inventory/includes/screen_equipment_actions.html' %}
+          </div>
+        </li>
+        {% endwith %}
+      {% endfor %}
+    </ul>
+  </section>
+
+  <section class="sdp-card">
+    <header class="sdp-card-head"><h2><i class="bi bi-wallet2" aria-hidden="true"></i>Dépenses</h2></header>
+    <div class="sdp-card-body">
+  {% if period_error %}<p class="screen-operations-alert">{{ period_error }}</p>{% endif %}
+  <form method="get" class="screen-expense-filter">
+    {% if embedded %}<input type="hidden" name="onglet" value="exploitation">{% endif %}
+    <div><label class="form-label" for="du">Du</label><input class="form-control" id="du" type="date" name="du" value="{{ start|date:'Y-m-d' }}"></div>
+    <div><label class="form-label" for="au">Au</label><input class="form-control" id="au" type="date" name="au" value="{{ end|date:'Y-m-d' }}"></div>
+    <button class="btn btn-primary" type="submit">Filtrer les dépenses</button>
+  </form>
+  <dl class="screen-expense-grid">
+    <div><dt>Réparations</dt><dd>{{ costs.panne|floatformat:2 }} <small>FCFA</small></dd></div>
+    <div><dt>Entretiens</dt><dd>{{ costs.entretien|floatformat:2 }} <small>FCFA</small></dd></div>
+    <div><dt>Carburant</dt><dd>{{ costs.carburant|floatformat:2 }} <small>FCFA</small></dd></div>
+    <div><dt>Électricité</dt><dd>{{ costs.electricite|floatformat:2 }} <small>FCFA</small></dd></div>
+    <div class="screen-expense-total"><dt>Total</dt><dd>{{ total_cost|floatformat:2 }} <small>FCFA</small></dd></div>
+  </dl>
+    </div>
+  </section>
+
+  <section class="sdp-card">
+    <header class="sdp-card-head"><h2><i class="bi bi-clock-history" aria-hidden="true"></i>Historique</h2></header>
+    {% if history %}
+    <div class="table-responsive" tabindex="0" role="region" aria-label="Historique d’exploitation">
+    <table class="table table-hover align-middle mb-0 screen-history">
+      <thead><tr><th>Date</th><th>Équipement</th><th>Événement</th><th>Bon de commande</th><th>Montant final</th><th></th></tr></thead>
+      <tbody>
+      {% for event in history %}
+        <tr>
+          <td>{{ event.date|date:"d/m/Y" }}</td>
+          <td>{{ event.equipment }}</td>
+          <td>
+            <strong>{{ event.get_kind_display }}</strong>
+            {% if event.kind == 'panne' %}
+              {% if event.maintenance.etat_apres == 'a_maintenir' %}<div>Signal · À surveiller</div>
+              {% elif event.restored %}<div>Remis en service le {{ event.restored|date:"d/m/Y" }}</div>
+              {% elif event.repair_started %}<div>En réparation depuis le {{ event.repair_started|date:"d/m/Y" }}</div>
+              {% else %}<div>Panne ouverte</div>{% endif %}
+              {% if event.affects_broadcast %}<div>Diffusion touchée</div>{% endif %}
+            {% endif %}
+            {% if event.notes %}<div>{{ event.notes|linebreaksbr }}</div>{% endif %}
+            {% if event.liters != None %}<div>{{ event.liters }} L</div>{% endif %}
+            {% if event.hours != None %}<div>{{ event.hours }} h au compteur</div>{% endif %}
+            {% if event.kind == 'electricite' %}
+              <div>Index {{ event.meter_index }} kWh</div>
+              {% if event.kwh != None %}<div>{{ event.kwh }} kWh depuis le précédent relevé</div>
+              {% else %}<div>Index de départ</div>{% endif %}
+            {% endif %}
+          </td>
+          <td>
+            {% if event.order_filename %}
+            <a href="{% url 'screen_order_download' screen.uuid event.pk %}">Télécharger {{ event.order_reference|default:"le bon de commande" }}</a>
+            {% else %}—{% endif %}
+            {% if event.supplier %}<div>{{ event.supplier }}</div>{% endif %}
+            {% if event.ordered_amount != None %}<div>{{ event.ordered_amount|floatformat:2 }} FCFA</div>{% endif %}
+          </td>
+          <td>{% if event.cost != None %}{{ event.cost|floatformat:2 }} FCFA{% else %}—{% endif %}</td>
+          <td>
+            {% if event.maintenance_id %}
+            <a class="btn btn-sm btn-outline-secondary" href="{% url 'maintenance_detail' event.maintenance_id %}"><i class="bi bi-eye"></i></a>
+            {% else %}
+            <a class="btn btn-sm btn-outline-secondary" href="{% url 'screen_operation_edit' screen.uuid event.pk %}"><i class="bi bi-pencil"></i></a>
+            {% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% else %}
+    <p class="sdp-card-body text-muted mb-0">Aucun événement enregistré.</p>
+    {% endif %}
+  </section>
+</div>

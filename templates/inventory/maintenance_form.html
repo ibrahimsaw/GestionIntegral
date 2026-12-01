@@ -128,6 +128,10 @@
                 </div>
               </div>
 
+              <div class="col-12" id="maintenance-equipment" hidden>
+                <label class="form-label" for="{{ form.equipment.id_for_label }}">Équipement</label>
+                {{ form.equipment }}{{ form.equipment.errors }}
+              </div>
               {% if not form.instance.pk %}
               <div class="col-12" id="bloc-faces" style="display:none;">
                 <div class="p-3" style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;">
@@ -242,6 +246,19 @@
               </div>
 
               {# État après travaux (Radio Cards) #}
+              <div class="col-12" id="maintenance-equipment-fields" hidden>
+                <div class="row g-3">
+                  <div class="col-md-6">{{ form.equipment_kind.label_tag }}{{ form.equipment_kind }}{{ form.equipment_kind.errors }}</div>
+                  <div class="col-12" data-equipment-kind="panne">{{ form.affects_broadcast }} {{ form.affects_broadcast.label_tag }}{{ form.affects_broadcast.errors }}</div>
+                  {% if form.instance.pk %}
+                  <div class="col-md-6" data-equipment-kind="panne">{{ form.repair_started.label_tag }}{{ form.repair_started }}{{ form.repair_started.errors }}</div>
+                  <div class="col-md-6" data-equipment-kind="panne" id="equipment-restored">{{ form.restored.label_tag }}{{ form.restored }}{{ form.restored.errors }}</div>
+                  <div class="col-md-6">{{ form.cost.label_tag }}{{ form.cost }}{{ form.cost.errors }}</div>
+                  {% endif %}
+                  <div class="col-md-6" data-equipment-kind="entretien">{{ form.next_service.label_tag }}{{ form.next_service }}{{ form.next_service.errors }}</div>
+                  <div class="col-md-6" data-equipment-kind="entretien" data-generator-only>{{ form.next_service_hours.label_tag }}{{ form.next_service_hours }}{{ form.next_service_hours.errors }}</div>
+                </div>
+              </div>
               <div class="col-12" id="bloc-etat-global">
                 <label class="form-label mb-2" style="font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.4px;color:#475569;">
                   État après intervention <span class="text-danger">*</span>
@@ -286,8 +303,8 @@
                 {% if form.etat_apres.errors %}
                   <div class="text-danger small mt-2 fw-semibold">{{ form.etat_apres.errors }}</div>
                 {% endif %}
-                <div class="form-text text-muted mt-2" style="font-size:0.75rem;">
-                  <i class="bi bi-info-circle me-1"></i>L'état du panneau sera instantanément synchronisé sur la carte et dans l'inventaire.
+                <div class="form-text text-muted mt-2" id="maintenance-state-help" style="font-size:0.75rem;">
+                  <i class="bi bi-info-circle me-1"></i><span>L’état du support sera synchronisé sur la carte et dans l’inventaire.</span>
                 </div>
               </div>
 
@@ -424,6 +441,7 @@
 {% endblock %}
 
 {% block extra_js %}
+{{ maintenance_equipment_options|json_script:"maintenance-equipment-options" }}
 <script>
   const supportTypes = {{ support_types_json|safe }};
 
@@ -525,6 +543,50 @@
     const supportRepairAction = document.getElementById('support-repair-action');
 
     if (!supportSelect) return;
+    const equipmentSelect = document.getElementById('id_equipment');
+    const equipmentKind = document.getElementById('id_equipment_kind');
+    const equipmentBlock = document.getElementById('maintenance-equipment');
+    const equipmentFields = document.getElementById('maintenance-equipment-fields');
+    const equipmentOptions = JSON.parse(document.getElementById('maintenance-equipment-options').textContent);
+    const restoredField = document.getElementById('equipment-restored');
+    const stateRadios = [...blocEtatGlobal.querySelectorAll('input[type="radio"]')];
+
+    function updateEquipmentFields() {
+      const selected = supportTypes[supportSelect.value] === 'ecran' && Boolean(equipmentSelect.value);
+      equipmentFields.hidden = !selected;
+      equipmentFields.querySelectorAll('[data-equipment-kind]').forEach(field => {
+        const item = (equipmentOptions[supportSelect.value] || []).find(option => String(option.id) === equipmentSelect.value);
+        field.hidden = field.dataset.equipmentKind !== equipmentKind.value
+          || (field.hasAttribute('data-generator-only') && item?.kind !== 'groupe' && !isEditing);
+      });
+      if (supportTypes[supportSelect.value] === 'ecran') {
+        blocEtatGlobal.style.display = selected && equipmentKind.value !== 'panne' ? 'none' : '';
+        document.querySelector('#maintenance-state-help span').textContent = selected
+          ? 'L’état choisi concerne cet équipement.'
+          : 'L’état du support sera synchronisé sur la carte et dans l’inventaire.';
+        if (restoredField) {
+          const state = stateRadios.find(radio => radio.checked)?.value;
+          restoredField.hidden = !selected || equipmentKind.value !== 'panne' || !state || state === 'panne';
+        }
+        const status = supportStates[supportSelect.value];
+        const blocked = !isEditing && !selected && ['panne', 'a_maintenir'].includes(status?.state);
+        setSubmissionBlocked(blocked);
+        showSupportRepairAction(blocked ? status.state : null, status?.repair_id);
+      }
+    }
+
+    if (equipmentSelect) equipmentSelect.addEventListener('change', updateEquipmentFields);
+    if (equipmentKind) equipmentKind.addEventListener('change', () => {
+      if (!isEditing && equipmentKind.value === 'panne') {
+        const failureState = stateRadios.find(radio => radio.value === 'panne');
+        if (failureState) {
+          failureState.checked = true;
+          failureState.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      }
+      updateEquipmentFields();
+    });
+    stateRadios.forEach(radio => radio.addEventListener('change', updateEquipmentFields));
 
     function setSubmissionBlocked(blocked) {
       [reportBlock, evidenceBlock, submitFooter].forEach(element => {
@@ -678,6 +740,14 @@
     function onSupportChange(changed = false, faceSelectionnee = null) {
       const supportId = supportSelect.value;
       const type = supportTypes[supportId];
+      if (equipmentBlock) {
+        equipmentBlock.hidden = type !== 'ecran';
+        if (changed && !isEditing) {
+          equipmentSelect.replaceChildren(new Option('Support entier', ''));
+          (equipmentOptions[supportId] || []).forEach(item => equipmentSelect.add(new Option(item.label, item.id)));
+        }
+        equipmentFields.hidden = true;
+      }
       const selectedState = supportStates[supportId];
       const blockedSupportState = selectedState && ['a_maintenir', 'panne'].includes(selectedState.state)
         ? selectedState.state
@@ -709,8 +779,7 @@
         if (blocEtatGlobal) blocEtatGlobal.style.display = '';
         if (blocFace) blocFace.style.display = 'none';
         if (faceSelect) faceSelect.innerHTML = '<option value="">---------</option>';
-        setSubmissionBlocked(Boolean(blockedSupportState));
-        showSupportRepairAction(blockedSupportState, selectedState && selectedState.repair_id);
+        if (equipmentSelect) updateEquipmentFields();
       } else {
         if (blocFaces) blocFaces.style.display = 'none';
         if (blocEtatGlobal) blocEtatGlobal.style.display = '';

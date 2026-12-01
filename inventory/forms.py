@@ -393,6 +393,20 @@ from inventory.models import Maintenance, Support, FacePanneau
 
 
 class MaintenanceForm(forms.ModelForm):
+    equipment = forms.ModelChoiceField(
+        queryset=ScreenEquipment.objects.none(), required=False, label='Équipement',
+        empty_label='Support entier', widget=forms.Select(attrs={'class': 'form-select'}),
+    )
+    equipment_kind = forms.ChoiceField(
+        choices=[('panne', 'Panne'), ('entretien', 'Entretien')], required=False,
+        label='Type d’intervention', widget=forms.Select(attrs={'class': 'form-select'}),
+    )
+    affects_broadcast = forms.BooleanField(required=False, label='Diffusion touchée')
+    restored = forms.DateField(required=False, label='Remise en service', widget=forms.DateInput(attrs={'type': 'date'}))
+    repair_started = forms.DateField(required=False, label='Début de réparation', widget=forms.DateInput(attrs={'type': 'date'}))
+    next_service = forms.DateField(required=False, label='Prochain entretien', widget=forms.DateInput(attrs={'type': 'date'}))
+    next_service_hours = forms.DecimalField(required=False, min_value=0, max_digits=12, decimal_places=2, label='Prochain entretien au compteur horaire')
+    cost = forms.DecimalField(required=False, min_value=0, max_digits=14, decimal_places=2, label='Coût final')
     ETAT_CHOICES = tuple(
         (
             state,
@@ -408,7 +422,7 @@ class MaintenanceForm(forms.ModelForm):
 
     class Meta:
         model  = Maintenance
-        fields = ['support', 'face', 'effectue_par', 'date_intervention', 'etat_apres', 'description', 'photo']
+        fields = ['support', 'face', 'equipment', 'effectue_par', 'date_intervention', 'etat_apres', 'description', 'photo']
         widgets = {
             'support'           : forms.Select(attrs={'class': 'form-select', 'id': 'id_support'}),
             'effectue_par'      : forms.Select(attrs={'class': 'form-select'}),
@@ -439,9 +453,13 @@ class MaintenanceForm(forms.ModelForm):
         # ── État enregistré après intervention ────────────────────────────
         self.fields['etat_apres'].choices = list(self.ETAT_CHOICES)
         self.fields['etat_apres'].initial = Maintenance.ETAT_BON
+        if not self.instance.pk and self.initial.get('equipment_kind') == 'panne':
+            self.initial['etat_apres'] = Maintenance.ETAT_PANNE
 
         if self.instance.pk and self.instance.date_intervention:
-            self.initial['date_intervention'] = self.instance.date_intervention.strftime('%Y-%m-%dT%H:%M')
+            self.initial['date_intervention'] = timezone.localtime(self.instance.date_intervention).strftime('%Y-%m-%dT%H:%M')
+        else:
+            self.initial.setdefault('date_intervention', timezone.localtime().replace(second=0, microsecond=0))
 
         # ── Support : queryset + regroupement par ville/quartier ──────────
         supports_qs = Support.objects.filter(actif=True).order_by('ville', 'quartier', 'code')
@@ -528,6 +546,22 @@ class MaintenanceForm(forms.ModelForm):
         # reste strictement liée à la face de l'intervention existante.
         if self.instance.pk:
             del self.fields['face']
+        self.fields['equipment'].queryset = ScreenEquipment.objects.filter(
+            screen_id=active_support_id, presence=ScreenEquipment.Presence.PRESENT,
+        )
+        if user and not (user.is_staff_regie_role or user.is_technicien_role):
+            self.fields['equipment'].queryset = ScreenEquipment.objects.none()
+        if self.instance.pk:
+            self.fields['equipment'].queryset = ScreenEquipment.objects.filter(pk=self.instance.equipment_id)
+            self.fields['equipment'].disabled = True
+            if self.instance.equipment_id:
+                self.fields['support'].disabled = True
+                self.fields['etat_apres'].required = False
+                operation = self.instance.equipment_operation
+                self.initial['equipment_kind'] = operation.kind
+                self.fields['equipment_kind'].disabled = True
+                for field in ('affects_broadcast', 'restored', 'repair_started', 'next_service', 'next_service_hours', 'cost'):
+                    self.initial[field] = getattr(operation, field)
 
     @property
     def face_rows(self):
@@ -559,8 +593,42 @@ class MaintenanceForm(forms.ModelForm):
                     cleaned_data['support'] = support
                     self.instance.support_id = support.pk
 
+        equipment = cleaned_data.get('equipment')
+        if equipment:
+            if not support or support.pk != equipment.screen_id or support.type_support != Support.TYPE_ECRAN:
+                self.add_error('equipment', 'Choisissez un équipement du support sélectionné.')
+            kind = cleaned_data.get('equipment_kind')
+            if not kind:
+                self.add_error('equipment_kind', 'Choisissez une panne ou un entretien.')
+            if kind == 'panne' and not cleaned_data.get('description'):
+                self.add_error('description', 'Décrivez la panne constatée.')
+            date = cleaned_data.get('date_intervention')
+            state = cleaned_data.get('etat_apres')
+            if kind == 'panne':
+                if not state:
+                    self.add_error('etat_apres', 'Choisissez l’état de l’équipement après intervention.')
+                elif state == Maintenance.ETAT_PANNE:
+                    cleaned_data['restored'] = None
+                elif date and not cleaned_data.get('restored'):
+                    intervention_day = timezone.localtime(date).date()
+                    cleaned_data['restored'] = max(
+                        timezone.localdate() if self.instance.pk else intervention_day,
+                        intervention_day,
+                        cleaned_data.get('repair_started') or intervention_day,
+                    )
+            elif kind == 'entretien':
+                cleaned_data['etat_apres'] = Maintenance.ETAT_BON
+            if date:
+                for field in ('restored', 'repair_started') if kind == 'panne' else ('next_service',):
+                    if cleaned_data.get(field) and cleaned_data[field] < timezone.localtime(date).date():
+                        self.add_error(field, 'Cette date doit être postérieure ou égale à la date d’intervention.')
+            restored, started = cleaned_data.get('restored'), cleaned_data.get('repair_started')
+            if kind == 'panne' and restored and started and restored < started:
+                self.add_error('restored', 'La remise en service précède le début de la réparation.')
+
         if (
             not self.instance.pk
+            and not equipment
             and support
             and (
                 support.type_support != Support.TYPE_PANNEAU
@@ -610,7 +678,7 @@ class MaintenanceForm(forms.ModelForm):
                 'Choisissez un état uniquement pour la face à enregistrer.',
             )
 
-        if support and support.type_support == Support.TYPE_ECRAN and not cleaned_data.get('etat_apres'):
+        if support and support.type_support == Support.TYPE_ECRAN and not cleaned_data.get('etat_apres') and not equipment:
             self.add_error('etat_apres', 'Sélectionnez l’état de l’écran après intervention.')
 
         if (
@@ -627,5 +695,30 @@ class MaintenanceForm(forms.ModelForm):
                 self.add_error('face', "La face doit appartenir au support sélectionné.")
 
         return cleaned_data
-            
+
+    def save_equipment_operation(self, maintenance):
+        if not maintenance.equipment_id:
+            return
+        data = self.cleaned_data
+        kind = data['equipment_kind']
+        defaults = {
+            'equipment': maintenance.equipment, 'kind': kind,
+            'date': timezone.localtime(maintenance.date_intervention).date(),
+            'notes': maintenance.description, 'cost': data.get('cost'),
+        }
+        fields = ('affects_broadcast', 'restored', 'repair_started') if kind == 'panne' else ('next_service', 'next_service_hours')
+        defaults.update({field: data.get(field) for field in fields})
+        impacted = ScreenOperation.objects.filter(
+            equipment__screen_id=maintenance.support_id, kind='panne',
+            affects_broadcast=True, restored__isnull=True,
+        )
+        was_impacted = impacted.exists()
+        ScreenOperation.objects.update_or_create(maintenance=maintenance, defaults=defaults)
+        if impacted.exists():
+            Support.objects.filter(pk=maintenance.support_id).update(etat=Support.ETAT_PANNE)
+        elif was_impacted:
+            last = Maintenance.objects.filter(
+                support_id=maintenance.support_id, equipment__isnull=True,
+            ).order_by('-date_intervention', '-pk').first()
+            Support.objects.filter(pk=maintenance.support_id).update(etat=last.etat_apres if last else Support.ETAT_BON)
             

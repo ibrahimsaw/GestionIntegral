@@ -5,6 +5,7 @@ from .views import PigeFichierDeleteView, PigeFichierUpdateView, PigesUploadView
 app_name = 'piges'
 
 urlpatterns = [
+    path('campagnes/<int:campagne_pk>/poses/<int:pose_pk>/photos/', PigesUploadView.as_view(), name='upload_pose'),
     path(
         'campagnes/<int:campagne_pk>/ajouter/',
         PigesUploadView.as_view(),

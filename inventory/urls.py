@@ -1,6 +1,7 @@
 from django.urls import path
 from .views import *
 from . import confrere_views
+from . import screen_operations_views as operations
 
 urlpatterns = [
     path('confreres/dossiers/<int:pk>/', confrere_views.DossierConfrereView.as_view(), name='confrere_dossier'),
@@ -27,6 +28,15 @@ urlpatterns = [
 
     # CRUD
     path('', SupportListView.as_view(), name='support_list'),
+    path('exploitation-ecrans/', operations.ScreenOperationsDashboard.as_view(), name='screen_operations_dashboard'),
+    path('<uuid:uuid>/exploitation/', operations.ScreenOperationsDetail.as_view(), name='screen_operations_detail'),
+    path('<uuid:uuid>/exploitation/type/<str:kind>/', operations.ScreenOperationsForm.as_view(), name='screen_equipment_kind'),
+    path('<uuid:uuid>/exploitation/equipement/<int:equipment_pk>/detail/', operations.ScreenOperationsDetail.as_view(), name='screen_equipment_detail'),
+    path('<uuid:uuid>/exploitation/equipement/<int:equipment_pk>/', operations.ScreenOperationsForm.as_view(), name='screen_equipment_edit'),
+    path('<uuid:uuid>/exploitation/equipement/<int:equipment_pk>/<str:operation_kind>/', operations.ScreenOperationsForm.as_view(), name='screen_operation_create'),
+    path('<uuid:uuid>/exploitation/operation/<int:operation_pk>/', operations.ScreenOperationsForm.as_view(), name='screen_operation_edit'),
+    path('<uuid:uuid>/exploitation/operation/<int:operation_pk>/bon-de-commande/', operations.ScreenOrderDownload.as_view(), name='screen_order_download'),
+    path('<uuid:uuid>/exploitation/operation/<int:operation_pk>/bon-de-commande/generer/', operations.ScreenOrderCreate.as_view(), name='screen_order_create'),
     path('ajouter/', SupportCreateView.as_view(), name='support_create'),
     path('suppressions/en-attente/', SupportDeletionRequestsView.as_view(), name='support_deletion_requests'),
     path('<uuid:uuid>/objectifs-annuels/', EcranObjectifsAnnuelsView.as_view(), name='ecran_objectifs_annuels'),

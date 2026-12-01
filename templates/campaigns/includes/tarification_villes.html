@@ -27,10 +27,21 @@
   {% if tarification.frais_lignes %}
     <div class="table-responsive">
       <table class="table table-sm align-middle mb-0">
-        <thead class="table-light"><tr><th scope="col">Format et ville</th><th scope="col">Faces</th><th scope="col">Affichage / face</th><th scope="col">Impression / face</th></tr></thead>
+        <thead class="table-light"><tr><th scope="col">Format et ville</th><th scope="col">Faces</th><th scope="col">Pose / face</th><th scope="col">Impression</th></tr></thead>
         <tbody>
           {% for ligne in tarification.frais_lignes %}
-            <tr><th scope="row">{{ ligne.label }}</th><td>{{ ligne.quantite }}</td><td>{{ ligne.affichage|floatformat:"-2g" }} FCFA</td><td>{{ ligne.impression|floatformat:"-2g" }} FCFA</td></tr>
+            <tr>
+              <th scope="row">{{ ligne.label }}</th>
+              <td>{{ ligne.quantite }}</td>
+              <td>{{ ligne.affichage|floatformat:"-2g" }} FCFA</td>
+              <td>
+                {% for article in ligne.impressions %}
+                  <div>{{ article.label }} · {{ article.quantite }} × {{ article.prix|floatformat:"-2g" }} FCFA = {{ article.total|floatformat:"-2g" }} FCFA</div>
+                {% empty %}
+                  {% if ligne.impression %}{{ ligne.impression|floatformat:"-2g" }} FCFA / face{% else %}—{% endif %}
+                {% endfor %}
+              </td>
+            </tr>
           {% endfor %}
         </tbody>
       </table>

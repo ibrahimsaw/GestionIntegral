@@ -1,5 +1,8 @@
 {% extends 'base.html' %}
 {% load static %}
+{% block extra_css %}
+  {% if screen_operations %}<link rel="stylesheet" href="{% static 'css/screen-operations.css' %}">{% endif %}
+{% endblock %}
 {% block title %}{{ support.code }} — {{ support.nom }} — Integral{% endblock %}
 
 {% block topbar_title %}
@@ -201,7 +204,7 @@
        NAVIGATION PAR ONGLETS (BORDER-RADIUS: 8PX)
        ═══════════════════════════════════════════════════════ -->
   <div class="sdp-tabs">
-    <button class="sdp-tab active" onclick="sdpTab('overview', this)">
+    <button class="sdp-tab{% if not screen_operations %} active{% endif %}" onclick="sdpTab('overview', this)">
       <i class="bi bi-grid-fill"></i>
       <span>{% if support.type_support == 'panneau' %}Faces & Visuels{% else %}Diffusion DOOH LED{% endif %}</span>
     </button>
@@ -223,12 +226,23 @@
       <span>Maintenance & Photos</span>
       {% if maintenances %}<span class="sdp-tab-badge">{{ maintenances|length }}</span>{% endif %}
     </button>
+    {% if can_view_screen_operations %}
+      {% if screen_operations %}
+      <button type="button" class="sdp-tab active" onclick="sdpTab('exploitation', this)">
+        <i class="bi bi-gear" aria-hidden="true"></i><span>Exploitation</span>
+      </button>
+      {% else %}
+      <a class="sdp-tab text-decoration-none" href="?onglet=exploitation" aria-label="Exploitation">
+        <i class="bi bi-gear" aria-hidden="true"></i><span>Exploitation</span>
+      </a>
+      {% endif %}
+    {% endif %}
   </div>
 
   <!-- ═══════════════════════════════════════════════════════
        ONGLET 1 : VUE D'ENSEMBLE (FACES / DOOH TELEMETRY)
        ═══════════════════════════════════════════════════════ -->
-  <div id="sdp-overview" class="sdp-section active">
+  <div id="sdp-overview" class="sdp-section{% if not screen_operations %} active{% endif %}">
     <div class="row g-4">
 
       <!-- Colonne principale -->
@@ -747,11 +761,25 @@
                   </span>
                   <span class="sdp-tl-date">{{ m.date_intervention|date:"d/m/Y H:i" }}</span>
                 </div>
+                {% if support.type_support == 'ecran' %}
+                <div class="small text-muted d-flex flex-wrap align-items-center gap-2 mt-2">
+                  {% if m.equipment_id %}
+                  <a href="{% url 'screen_equipment_detail' support.uuid m.equipment_id %}" class="fw-semibold">
+                    <i class="bi bi-gear me-1" aria-hidden="true"></i>{{ m.equipment.get_kind_display }}{% if m.equipment.name %} · {{ m.equipment.name }}{% endif %}
+                  </a>
+                  <span>{{ m.equipment_operation.get_kind_display }}</span>
+                  {% else %}
+                  <span><i class="bi bi-display me-1" aria-hidden="true"></i>Écran entier</span>
+                  {% endif %}
+                </div>
+                {% endif %}
                 <div style="font-size:0.86rem; font-weight:600; color:#1e293b; margin:6px 0 4px;">
                   {{ m.description|default:"Intervention technique de routine" }}
                 </div>
                 <div class="d-flex justify-content-between align-items-center mt-2" style="font-size:0.75rem; color:#64748b;">
-                  <span><i class="bi bi-person me-1"></i>{{ m.effectue_par.get_full_name|default:m.effectue_par.username }}</span>
+                  {% if m.effectue_par %}
+                  <span><i class="bi bi-person me-1" aria-hidden="true"></i>{{ m.effectue_par.get_full_name|default:m.effectue_par.username }}</span>
+                  {% endif %}
                   {% if m.photo %}
                   <a href="javascript:void(0)" onclick="sdpLightbox('{{ m.photo.url }}')" class="fw-semibold text-primary">
                     <i class="bi bi-image me-1"></i>Voir photo
@@ -799,6 +827,14 @@
       </div>
     </div>
   </div>
+
+  {% if screen_operations %}
+  <section id="sdp-exploitation" class="sdp-section active">
+    {% with screen=screen_operations.screen equipment=screen_operations.equipment history=screen_operations.history reading_due=screen_operations.reading_due costs=screen_operations.costs total_cost=screen_operations.total_cost start=screen_operations.start end=screen_operations.end period_error=screen_operations.period_error %}
+      {% include 'inventory/includes/screen_operations_content.html' with embedded=True %}
+    {% endwith %}
+  </section>
+  {% endif %}
 
   <!-- Lightbox Modal -->
   <div id="sdp-lb" class="sdp-lb" onclick="sdpLbClose(event)">

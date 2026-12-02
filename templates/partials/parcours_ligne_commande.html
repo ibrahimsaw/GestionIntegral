@@ -1,59 +1,102 @@
-<fieldset class="card cld-contract-card card-body mb-3" data-ligne>
-  <legend class="float-none w-auto px-2 fs-6 fw-semibold mb-0">
-    {% if nature == 'impression' %}{{ ligne.initial.type_display|default:"Impression" }} · {{ ligne.initial.format_display|default:"Format à préciser" }}{% else %}Article{% endif %}
-  </legend>
-  <div data-contenu-ligne>
+{% if nature == 'impression' %}
+<fieldset class="commande-ligne mb-3" data-ligne
+  data-surface="{{ ligne.initial.surface_unitaire|default:'' }}"
+  data-tarif-prix="{{ ligne.initial.tarif_prix|default:'' }}"
+  data-tarif-unite="{{ ligne.initial.tarif_unite|default:'' }}"
+  data-tarifs-par-type="{% for type, tarif in ligne.initial.tarifs_par_type.items %}{{ type }}:{{ tarif }}{% if not forloop.last %},{% endif %}{% endfor %}">
+  <div hidden>
+    {{ ligne.DELETE }}{{ ligne.tarif }}{{ ligne.visuel }}{% if ligne.type_impression.is_hidden %}{{ ligne.type_impression }}{% endif %}
+    {{ ligne.format_support }}{{ ligne.ville }}{{ ligne.surface_unitaire }}
+  </div>
+  <div class="commande-ligne-entete">
+    <span{% if not ligne.initial.visuel_apercu %} hidden{% endif %}>
+      <img src="{{ ligne.initial.visuel_url }}" alt="" class="gp-apercu rounded border">
+    </span>
+    <div class="flex-grow-1">
+      <h3 class="commande-ligne-titre">{{ ligne.initial.visuel_libelle|default:"Affiche" }}</h3>
+      <div class="d-flex flex-wrap gap-2">
+        {% if ligne.type_impression.is_hidden %}<span class="badge bg-light text-dark border">{{ ligne.initial.type_display }}</span>{% endif %}
+        <span class="badge bg-light text-dark border">{{ ligne.initial.format_display|default:"Format" }}</span>
+        {% if ligne.initial.ville %}<span class="badge bg-light text-dark border">{{ ligne.initial.ville }}</span>{% endif %}
+      </div>
+    </div>
+    <output class="dr-order-total" data-total-ligne aria-live="polite"></output>
+  </div>
+  <div class="commande-ligne-corps">
     {{ ligne.non_field_errors }}
-    {% if nature == 'impression' and ligne.initial.format_id and ligne.initial.surface_unitaire %}
-      <div hidden>{{ ligne.DELETE }}{{ ligne.type_impression }}{{ ligne.format_support }}{{ ligne.ville }}{{ ligne.lieux }}{{ ligne.surface_unitaire }}</div>
-      {% if ligne.initial.lieux_display %}<div class="dr-order-facts mb-3"><span><i class="bi bi-geo-alt"></i>{{ ligne.initial.lieux_display|linebreaksbr }}</span></div>{% endif %}
-      <div class="row g-3">
-        <div class="col-12">
-          {{ ligne.tarif.label_tag }}{{ ligne.tarif }}
-          {% for erreur in ligne.tarif.errors %}<div class="small text-danger" role="alert">{{ erreur }}</div>{% endfor %}
-          <div class="form-text">Le tarif correspondant au prestataire, au type d’impression et au format est proposé automatiquement.</div>
+    {% for champ in ligne.hidden_fields %}
+      {% for erreur in champ.errors %}<div class="small text-danger" role="alert">{{ erreur }}</div>{% endfor %}
+    {% endfor %}
+    <div class="commande-ligne-grille">
+      {% if not ligne.type_impression.is_hidden %}
+        <div>{% include 'partials/parcours_champ.html' with champ=ligne.type_impression only %}</div>
+      {% endif %}
+      <div>{% include 'partials/parcours_champ.html' with champ=ligne.quantite only %}</div>
+      <dl class="commande-ligne-mesures">
+        <div><dt>Tarif unitaire</dt><dd data-prix-unitaire>{% if ligne.initial.tarif_prix %}{{ ligne.initial.tarif_prix }} FCFA / {{ ligne.initial.tarif_unite }}{% else %}&mdash;{% endif %}</dd></div>
+      </dl>
+    </div>
+    <div class="commande-ligne-option" data-mode-tarif{% if ligne.tarif.value %} hidden{% endif %}>
+      {% include 'partials/parcours_champ.html' with champ=ligne.mode_tarif only %}
+    </div>
+    <div class="row g-3 mt-0" data-prix-manuel{% if ligne.mode_tarif.value != 'manuel' %} hidden{% endif %}>
+      <div class="col-12 col-md-4">{% include 'partials/parcours_champ.html' with champ=ligne.prix_manuel only %}</div>
+      <div class="col-12 col-md-4">{% include 'partials/parcours_champ.html' with champ=ligne.unite_manuel only %}</div>
+      <div class="col-12 col-md-4">{% include 'partials/parcours_champ.html' with champ=ligne.motif_manuel only %}</div>
+    </div>
+    <details class="dr-order-extra mt-3" data-prix-exceptionnel{% if not ligne.tarif.value %} hidden{% endif %}{% if ligne.prix_exceptionnel.errors or ligne.motif_prix.errors %} open{% endif %}>
+      <summary>Prix exceptionnel</summary>
+      <div class="row g-3 pt-3">
+        <div class="col-12 col-md-6">
+          {{ ligne.prix_exceptionnel.label_tag }}{{ ligne.prix_exceptionnel }}
+          {% for erreur in ligne.prix_exceptionnel.errors %}<div class="small text-danger" role="alert">{{ erreur }}</div>{% endfor %}
         </div>
-        <div class="col-md-4">
-          {{ ligne.quantite.label_tag }}{{ ligne.quantite }}
-          {% if ligne.quantite.help_text %}<div class="form-text">{{ ligne.quantite.help_text }}</div>{% endif %}
-          {% for erreur in ligne.quantite.errors %}<div class="small text-danger" role="alert">{{ erreur }}</div>{% endfor %}
-        </div>
-        <div class="col-md-8 d-flex align-items-end">
-          <output class="dr-order-total w-100" data-total-ligne aria-live="polite"></output>
+        <div class="col-12 col-md-6">
+          {{ ligne.motif_prix.label_tag }}{{ ligne.motif_prix }}
+          {% for erreur in ligne.motif_prix.errors %}<div class="small text-danger" role="alert">{{ erreur }}</div>{% endfor %}
         </div>
       </div>
-      <details class="dr-order-extra mt-3">
-        <summary>Prix exceptionnel et précisions (facultatifs)</summary>
-        <div class="row g-3 pt-3">
-          <div class="col-md-6">
-            {{ ligne.prix_exceptionnel.label_tag }}{{ ligne.prix_exceptionnel }}
-            {% for erreur in ligne.prix_exceptionnel.errors %}<div class="small text-danger" role="alert">{{ erreur }}</div>{% endfor %}
-          </div>
-          <div class="col-md-6">
-            {{ ligne.motif_prix.label_tag }}{{ ligne.motif_prix }}
-            {% for erreur in ligne.motif_prix.errors %}<div class="small text-danger" role="alert">{{ erreur }}</div>{% endfor %}
-          </div>
-          <div class="col-12">
-            {{ ligne.complement.label_tag }}{{ ligne.complement }}
-            {% for erreur in ligne.complement.errors %}<div class="small text-danger" role="alert">{{ erreur }}</div>{% endfor %}
-          </div>
-        </div>
-      </details>
-    {% else %}
+    </details>
+  </div>
+</fieldset>
+{% else %}
+<fieldset class="commande-ligne commande-ligne-corps mb-3" data-ligne>
+  <legend class="float-none w-auto px-2 fs-6 fw-semibold mb-0">Ligne de pose</legend>
+  <div data-contenu-ligne>
+    {{ ligne.non_field_errors }}
+    <div hidden>{{ ligne.DELETE }}</div>
     <div class="row g-3">
-      {% for champ in ligne %}
-        {% if champ.name == 'DELETE' %}<div hidden>{{ champ }}</div>
-        {% else %}<div class="{% if champ.name == 'tarif' or champ.name == 'poses' %}col-12{% else %}col-md-6{% endif %}">
-          {% include 'partials/parcours_champ.html' %}
-        </div>{% endif %}
-      {% endfor %}
+      <div class="col-12 col-md-8">{% include 'partials/parcours_champ.html' with champ=ligne.tarif only %}</div>
+      <div class="col-12 col-md-4 align-self-end"><span class="small text-body-secondary">Nombre de faces</span><output class="d-block fw-semibold" data-nombre-poses aria-live="polite">0</output></div>
+      <fieldset class="col-12">
+        <legend class="fs-6 fw-semibold">Faces et affiches à poser</legend>
+        {% regroup ligne.poses by data.value.instance.face.support as supports %}
+        <div class="commande-choix-poses">
+          {% for support in supports %}
+            <fieldset class="commande-support-pose">
+              <legend class="fs-6 fw-semibold mb-2">
+                {% if support.grouper %}{{ support.grouper.code }} · {{ support.grouper.nom }}{% if support.grouper.ville %}<small class="d-block text-body-secondary">{{ support.grouper.ville }}</small>{% endif %}
+                {% else %}Emplacements confrères{% endif %}
+              </legend>
+              {% for option in support.list %}<label class="commande-choix-pose">{{ option.tag }}<span>{{ option.choice_label }}</span></label>{% endfor %}
+            </fieldset>
+          {% empty %}<div class="dr-empty">Aucune pose disponible. <a href="{% url 'campagne_suivi' campagne.pk %}#poses">Préparer les poses dans le suivi de campagne</a></div>{% endfor %}
+        </div>
+        {% for erreur in ligne.poses.errors %}<div class="small text-danger" role="alert">{{ erreur }}</div>{% endfor %}
+      </fieldset>
+      <div class="col-12">{% include 'partials/parcours_champ.html' with champ=ligne.complement only %}</div>
     </div>
-    <div class="d-flex align-items-center flex-wrap gap-2 mt-3">
-      <output class="small text-muted" data-total-ligne></output>
-    </div>
-    {% endif %}
+    <details class="dr-order-extra mt-3"{% if ligne.prix_exceptionnel.errors or ligne.motif_prix.errors or ligne.prix_exceptionnel.value %} open{% endif %}>
+      <summary>Prix exceptionnel</summary>
+      <div class="row g-3 pt-3">
+        <div class="col-12 col-md-6">{% include 'partials/parcours_champ.html' with champ=ligne.prix_exceptionnel only %}</div>
+        <div class="col-12 col-md-6">{% include 'partials/parcours_champ.html' with champ=ligne.motif_prix only %}</div>
+      </div>
+    </details>
+    <output class="dr-order-total mt-3" data-total-ligne aria-live="polite"></output>
   </div>
   <div class="mt-2">
     <button type="button" class="btn btn-outline-secondary btn-sm" data-retirer aria-pressed="false">Retirer la ligne</button>
   </div>
 </fieldset>
+{% endif %}

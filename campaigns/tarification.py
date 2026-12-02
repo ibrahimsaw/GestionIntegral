@@ -1,8 +1,18 @@
 import json
+from calendar import monthrange
+from datetime import timedelta
 from decimal import Decimal
 
 
 TYPES_IMPRESSION = {'dos_bleu': 'Dos bleu', 'vinyle': 'Vinyle', 'bache': 'Bâche'}
+
+
+def coefficient_tarif_mensuel(debut, fin):
+    jours = (fin - debut).days + 1
+    limite = fin + timedelta(days=1)
+    mois = (limite.year - debut.year) * 12 + limite.month - debut.month
+    anniversaire = limite.replace(day=min(debut.day, monthrange(limite.year, limite.month)[1]))
+    return Decimal(min((jours + 29) // 30, mois + (anniversaire < limite)))
 
 
 def lignes_impression(frais, ville, code):

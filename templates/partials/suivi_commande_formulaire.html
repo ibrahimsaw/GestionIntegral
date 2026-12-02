@@ -1,0 +1,68 @@
+<div class="exploitation-recap commande-form">
+  <header class="dr-hero">
+    <span class="dr-hero-icon"><i class="bi bi-clipboard-check" aria-hidden="true"></i></span>
+    <div class="dr-hero-main">
+      <h1 class="dr-hero-title">Dates et quantités réalisées</h1>
+      <p class="dr-hero-sub"><strong>{{ commande.reference }}</strong> · {{ campagne.nom }} · {{ commande.prestataire }}</p>
+    </div>
+    <span class="dr-chip-status">{{ commande.get_nature_display }}</span>
+  </header>
+
+  <form method="post" class="d-flex flex-column gap-3">
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    <section class="dr-panel mb-0" aria-labelledby="suivi-dates-titre">
+      <div class="dr-panel-head"><div class="dr-panel-heading">
+        <span class="dr-panel-icon"><i class="bi bi-calendar-event" aria-hidden="true"></i></span>
+        <h2 class="dr-panel-title" id="suivi-dates-titre">Dates de la prestation</h2>
+      </div></div>
+      <div class="dr-panel-body"><div class="row g-3">
+        {% for champ in form %}
+          {% if champ.name == 'envoye_le' or champ.name == 'bat_valide_le' or champ.name == 'lance_le' or champ.name == 'termine_le' %}
+            <div class="col-12 col-sm-6 col-lg-3">{% include 'partials/parcours_champ.html' %}</div>
+          {% endif %}
+        {% endfor %}
+      </div></div>
+    </section>
+
+    <section class="dr-panel mb-0" aria-labelledby="suivi-quantites-titre">
+      <div class="dr-panel-head"><div class="dr-panel-heading">
+        <span class="dr-panel-icon"><i class="bi bi-list-check" aria-hidden="true"></i></span>
+        <h2 class="dr-panel-title" id="suivi-quantites-titre">{% if commande.nature == 'impression' %}Affiches reçues{% else %}Quantités réalisées{% endif %}</h2>
+      </div></div>
+      <div class="dr-panel-body">
+        <ul class="list-unstyled vstack gap-2 mb-0">
+          {% for ligne, champ in quantites %}
+            <li class="commande-formats">
+              <div class="row g-3 align-items-center">
+                <div class="col-12 col-md d-flex flex-wrap align-items-center gap-2">
+                  {% if ligne.visuel %}{% include 'partials/parcours_affiche.html' with visuel=ligne.visuel %}{% endif %}
+                  <div><strong>{{ ligne.description }}</strong>{% if ligne.format_libelle %}<div class="small text-body-secondary">{{ ligne.format_libelle }}</div>{% endif %}</div>
+                </div>
+                <div class="col-6 col-md-2"><span class="small text-body-secondary d-block">Commandé</span><strong>{{ ligne.quantite }}</strong></div>
+                <div class="col-6 col-md-3">
+                  <label for="{{ champ.id_for_label }}">{% if commande.nature == 'impression' %}Reçues{% else %}Réalisées{% endif %}<span class="visually-hidden"> · {{ champ.label }}</span></label>
+                  {{ champ }}
+                  {% for erreur in champ.errors %}<div class="small text-danger" role="alert">{{ erreur }}</div>{% endfor %}
+                </div>
+              </div>
+            </li>
+          {% empty %}<li class="dr-empty">Aucune ligne sur ce bon.</li>{% endfor %}
+        </ul>
+      </div>
+    </section>
+
+    <section class="dr-panel mb-0" aria-labelledby="suivi-reception-titre">
+      <div class="dr-panel-head"><div class="dr-panel-heading">
+        <span class="dr-panel-icon"><i class="bi bi-card-text" aria-hidden="true"></i></span>
+        <h2 class="dr-panel-title" id="suivi-reception-titre">Observations</h2>
+      </div></div>
+      <div class="dr-panel-body">{% include 'partials/parcours_champ.html' with champ=form.reception %}</div>
+    </section>
+
+    <div class="dr-action-card commande-actions justify-content-end mb-0">
+      <a href="{{ retour }}" class="btn btn-outline-secondary">Annuler</a>
+      <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg me-1" aria-hidden="true"></i>Enregistrer le suivi</button>
+    </div>
+  </form>
+</div>

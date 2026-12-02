@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load static %}
 {% block title %}{{ demande.reference }} — Integral{% endblock %}
 {% block topbar_title %}
   <i class="bi bi-file-earmark-text-fill me-2" style="color:var(--color-primary)"></i>
@@ -44,16 +45,15 @@
     </form>
     {% endif %}
   {% endif %}
-  {% if user.is_staff_regie_role and demande.dossier %}
-    <div class="container-fluid pt-3">
-      <a class="btn btn-outline-primary btn-sm" href="{% url 'dossier_detail' demande.dossier.pk %}">
-        Voir le dossier
-      </a>
-    </div>
+  {% if user.is_staff_regie_role and demande.exploitation %}
+    <a class="btn btn-outline-primary btn-sm" href="{% url 'exploitation_detail' demande.exploitation.pk %}">
+      Voir le exploitation
+    </a>
   {% endif %}
 {% endblock contentbouton %}
 
 {% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/demande-emplacements.css' %}">
 <style>
   .demande-recap {
     --dr-brand: var(--color-primary, #932e2b);
@@ -182,38 +182,6 @@
   .dr-empty i { display: block; margin-bottom: 6px; font-size: 1.5rem; opacity: .6; }
 
   /* ── Emplacements ── */
-  .dr-table-head, .dr-place {
-    display: grid; grid-template-columns: minmax(120px, 170px) minmax(0, 1fr) 150px; align-items: center; gap: 14px;
-  }
-  .dr-table-head {
-    padding: 9px 16px; background: var(--dr-soft); border: 1px solid var(--dr-line); border-bottom: 0;
-    border-radius: var(--dr-radius) var(--dr-radius) 0 0;
-    color: var(--dr-muted); font-size: .64rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase;
-  }
-  .dr-place-list { max-height: 600px; overflow-y: auto; border: 1px solid var(--dr-line); border-radius: 0 0 var(--dr-radius) var(--dr-radius); }
-  .dr-place { padding: 11px 16px; border-bottom: 1px solid #eff1ed; background: #fff; transition: background .15s; }
-  .dr-place:nth-child(even) { background: #fbfcfa; }
-  .dr-place:hover { background: var(--dr-brand-soft); }
-  .dr-place:last-child { border-bottom: 0; }
-  .dr-place-id { display: flex; align-items: center; gap: 9px; min-width: 0; }
-  .dr-place-icon {
-    display: grid; place-items: center; width: 32px; height: 32px; flex: 0 0 32px;
-    border-radius: 8px; background: var(--dr-brand-soft); color: var(--dr-brand); font-size: .9rem;
-  }
-  .dr-place-icon.is-screen { background: #ede9fe; color: #5b21b6; }
-  .dr-place-code { display: block; color: var(--dr-ink); font-size: .84rem; font-weight: 800; letter-spacing: .01em; }
-  .dr-face-chip {
-    display: inline-block; margin-top: 2px; padding: 1px 8px; border-radius: 999px;
-    background: var(--dr-brand); color: #fff; font-size: .64rem; font-weight: 800; letter-spacing: .04em;
-  }
-  .dr-place-name { overflow-wrap: anywhere; color: #2a322e; font-size: .8rem; font-weight: 650; line-height: 1.35; }
-  .dr-place-loc { display: flex; align-items: center; gap: 5px; margin-top: 3px; color: var(--dr-muted); font-size: .72rem; }
-  .dr-place-loc i { color: var(--dr-brand); opacity: .8; }
-  .dr-place-format { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 4px; }
-  .dr-chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 6px; background: #f1f3f0; color: #4a544e; font-size: .68rem; font-weight: 700; }
-  .dr-chip.is-cat { background: #eaf0f7; color: #38577d; }
-  .dr-chip.is-screen { background: #ede9fe; color: #5b21b6; }
-
   /* ── Lignes d'information (période, historique, blocage) ── */
   .dr-line {
     display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -310,9 +278,6 @@
     .dr-steps { grid-template-columns: 1fr; }
     .dr-step + .dr-step { border-left: 0; border-top: 1px solid var(--dr-line); }
     .dr-panel-body { padding: 14px; }
-    .dr-table-head { display: none; }
-    .dr-place-list { border-radius: var(--dr-radius); }
-    .dr-place { grid-template-columns: 1fr; gap: 8px; }
   }
   @media (max-width: 575.98px) { .dr-kpis { grid-template-columns: 1fr; } }
 </style>
@@ -389,72 +354,7 @@
     {# ═════════ Colonne principale ═════════ #}
     <div>
 
-      <section class="dr-panel">
-        <div class="dr-panel-head">
-          <div class="dr-panel-heading">
-            <span class="dr-panel-icon"><i class="bi bi-geo-alt"></i></span>
-            <div>
-              <h2 class="dr-panel-title">Emplacements demandés</h2>
-              <p class="dr-panel-caption">Faces et écrans souhaités par le client</p>
-            </div>
-          </div>
-          <span class="dr-pill is-brand">{{ demande.nb_emplacements }} emplacement{{ demande.nb_emplacements|pluralize }}</span>
-        </div>
-        <div class="dr-panel-body">
-          {% if demande.nb_emplacements == 0 %}
-            <div class="dr-empty"><i class="bi bi-inbox"></i>Aucun emplacement enregistré.</div>
-          {% else %}
-          <div class="dr-table-head" aria-hidden="true">
-            <span>Code</span><span>Support &amp; lieu</span><span>Type</span>
-          </div>
-          <div class="dr-place-list">
-            {% for face in demande.faces_souhaitees.all %}
-            <div class="dr-place">
-              <div class="dr-place-id">
-                <span class="dr-place-icon"><i class="bi bi-signpost-2"></i></span>
-                <div>
-                  <span class="dr-place-code">{{ face.support.code }}</span>
-                  <span class="dr-face-chip">Face {{ face.label }}</span>
-                </div>
-              </div>
-              <div>
-                <div class="dr-place-name">{{ face.support.nom }}</div>
-                {% if face.support.quartier or face.support.ville %}
-                  <div class="dr-place-loc"><i class="bi bi-geo-alt-fill"></i>{{ face.support.quartier }}{% if face.support.quartier and face.support.ville %} · {% endif %}{{ face.support.ville }}</div>
-                {% endif %}
-              </div>
-              <div><span class="dr-chip is-cat"><i class="bi bi-signpost-2"></i> Panneau</span></div>
-            </div>
-            {% endfor %}
-            {% for support in demande.supports_souhaites.all %}
-            <div class="dr-place">
-              <div class="dr-place-id">
-                <span class="dr-place-icon is-screen"><i class="bi bi-display"></i></span>
-                <div>
-                  <span class="dr-place-code">{{ support.code }}</span>
-                </div>
-              </div>
-              <div>
-                <div class="dr-place-name">{{ support.nom }}</div>
-                {% if support.quartier or support.ville %}
-                  <div class="dr-place-loc"><i class="bi bi-geo-alt-fill"></i>{{ support.quartier }}{% if support.quartier and support.ville %} · {% endif %}{{ support.ville }}</div>
-                {% endif %}
-              </div>
-              <div><span class="dr-chip is-screen"><i class="bi bi-display"></i> Écran numérique</span></div>
-            </div>
-            {% endfor %}
-            {% include "campaigns/includes/demande_emplacements_confreres.html" %}
-          </div>
-          {% endif %}
-          {% if user.is_staff_regie_role %}
-            {% for dossier in demande.dossiers_confreres.all %}
-              <a class="btn btn-sm btn-outline-secondary mt-2" href="{% url 'confrere_dossier' dossier.pk %}">
-                <i class="bi bi-folder2-open" aria-hidden="true"></i> Dossier {{ dossier.confrere.nom }}{% if not dossier.actif %} (retiré){% endif %}
-              </a>
-            {% endfor %}
-          {% endif %}
-        </div>
-      </section>
+      {% include "partials/demande_emplacements.html" %}
 
       <section class="dr-panel">
         <div class="dr-panel-head">

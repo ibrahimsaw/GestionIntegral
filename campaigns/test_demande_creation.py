@@ -11,7 +11,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from campaigns.forms import DemandeGestionContactForm
-from campaigns.tarification import cle_tarif_ville
+from campaigns.tarification import cle_tarif_ville, coefficient_tarif_mensuel
 from campaigns.models import (
     Campagne,
     Client,
@@ -321,6 +321,31 @@ class DemandeCreationViewTests(TestCase):
     def complete_step_two(self):
         return self.client.post(reverse('demande_creation_etape2'), {})
 
+    def test_tarif_de_quinze_jours_applique_uniquement_la_remise_saisie(self):
+        format_support = FormatSupport.objects.create(code='QUINZAINE-12', dimensions='4 m × 3 m')
+        self.panel.format = format_support.code
+        self.panel.save(update_fields=['format'])
+        periode = {
+            'date_fin': (self.start + datetime.timedelta(days=14)).isoformat(),
+            'tarifs_faces_par_format': json.dumps({self.panel.format: '10000'}),
+        }
+        recap_url = reverse('demande_creation_etape2')
+        self.assertRedirects(self.complete_step_one(**periode), recap_url)
+        self.assertEqual(self.client.get(recap_url).context['total_faces'], 10000)
+        self.assertRedirects(self.complete_step_one(
+            **periode, remises_faces_par_format=json.dumps({self.panel.format: {'unite': 'pourcentage', 'valeur': '35'}}),
+        ), recap_url)
+        recap = self.client.get(reverse('demande_creation_etape2'))
+        self.assertEqual(recap.context['total_faces'], 6500)
+        self.assertEqual(self.complete_step_two().status_code, 302)
+        demande = DemandeReservation.objects.get()
+        self.assertEqual(demande.prix_faces_par_format[self.panel.format], '10000')
+        self.assertEqual(self.client.post(reverse('demande_valider', args=[demande.uuid])).status_code, 302)
+        self.assertEqual(Reservation.objects.get().montant_total(), 6500)
+
+    def test_trois_mois_calendaires_sont_factures_trois_mois(self):
+        self.assertEqual(coefficient_tarif_mensuel(datetime.date(2027, 3, 1), datetime.date(2027, 5, 31)), 3)
+
     def test_impression_par_type_et_quantite_sur_une_demande(self):
         format_support = FormatSupport.objects.create(
             code='IMPRESSION-12M2', categorie='Standard', dimensions='12 m²',
@@ -358,16 +383,16 @@ class DemandeCreationViewTests(TestCase):
         self.assertEqual(self.complete_step_two().status_code, 302)
         demande = DemandeReservation.objects.get()
         self.assertEqual(demande.frais_faces_par_format[cle]['impressions'], impressions)
-        dossier = demande.dossier
-        self.assertEqual(dossier.responsable, self.staff)
+        exploitation = demande.exploitation
+        self.assertEqual(exploitation.responsable, self.staff)
         self.assertContains(
             self.client.get(reverse('demande_detail', args=[demande.uuid])),
-            reverse('dossier_detail', args=[dossier.pk]),
+            reverse('exploitation_detail', args=[exploitation.pk]),
         )
         self.assertEqual(self.client.post(reverse('demande_valider', args=[demande.uuid])).status_code, 302)
         reservation = Reservation.objects.get()
-        dossier.refresh_from_db()
-        self.assertEqual(reservation.dossier_id, dossier.pk)
+        exploitation.refresh_from_db()
+        self.assertEqual(reservation.exploitation_id, exploitation.pk)
         self.assertEqual(reservation.montant_total(), 46000)
         response = self.client.post(reverse('campagne_create'), {
             'reservation_reference': reservation.reference,
@@ -713,10 +738,10 @@ class DemandeCreationViewTests(TestCase):
         )
         self.assertRedirects(response, reverse('demande_creation_etape2'))
         recap = self.client.get(reverse('demande_creation_etape2'))
-        self.assertEqual(recap.context['total_faces'], 30250)
+        self.assertEqual(recap.context['total_faces'], 60500)
         self.assertEqual(recap.context['total_affichage'], 4000)
         self.assertEqual(recap.context['total_impression'], 5500)
-        self.assertEqual(recap.context['total_estimatif'], 39750)
+        self.assertEqual(recap.context['total_estimatif'], 70000)
         self.assertRedirects(
             self.complete_step_two(),
             reverse(
@@ -733,7 +758,7 @@ class DemandeCreationViewTests(TestCase):
         self.assertIsNone(campagne_form.context['form'].initial['prix'])
         self.assertEqual(
             {ligne['prix'] for ligne in campagne_form.context['tarifs_demande_par_format']},
-            {11250, 19000},
+            {22500, 38000},
         )
 
         response = self.client.post(
@@ -745,12 +770,12 @@ class DemandeCreationViewTests(TestCase):
         )
         reservation = Reservation.objects.get()
         self.assertEqual(reservation.prix_faces_par_format, {
-            standard.code: '11250.00',
-            geant.code: '19000.00',
+            standard.code: '22500.00',
+            geant.code: '38000.00',
         })
         self.assertEqual(reservation.nombre_mois_factures(), 2)
         self.assertTrue(reservation.tarif_faces_par_periode)
-        self.assertEqual(reservation.montant_total(), 39750)
+        self.assertEqual(reservation.montant_total(), 70000)
         self.assertEqual(reservation.frais_faces_par_format, frais)
         detail_response = self.client.get(
             reverse(
@@ -1670,7 +1695,7 @@ class DemandeCreationViewTests(TestCase):
         self.assertEqual(demande.statut, DemandeReservation.STATUT_VALIDEE)
         reservation = demande.reservation
         self.assertEqual(reservation.nb_faces(), 1)
-        self.assertEqual(reservation.montant_total(), 107500)
+        self.assertEqual(reservation.montant_total(), 207500)
         self.assertFalse(reservation.lignes.exists())
         self.assertEqual(reservation.panneaux_confreres_reserves, dossier.lignes)
         occupations = self.client.get(disponibilite_url, dates).json()['faces_confreres']
@@ -1683,7 +1708,7 @@ class DemandeCreationViewTests(TestCase):
         self.assertContains(self.client.get(detail_url), campaign_url)
         formulaire = self.client.get(campaign_url)
         self.assertEqual(formulaire.status_code, 200)
-        self.assertEqual(formulaire.context['form'].initial['prix'], 100000)
+        self.assertEqual(formulaire.context['form'].initial['prix'], 200000)
         self.assertEqual(formulaire.context['form'].initial['prix_affichage'], 5000)
         self.assertEqual(formulaire.context['form'].initial['prix_impression'], 2500)
         response = self.client.post(campaign_url, {
@@ -1700,7 +1725,7 @@ class DemandeCreationViewTests(TestCase):
         demande.refresh_from_db()
         self.assertEqual(demande.reservation_id, reservation.pk)
         self.assertEqual(demande.campagne.panneaux_confreres, dossier.lignes)
-        self.assertEqual(demande.campagne.montant_total(), 100000)
+        self.assertEqual(demande.campagne.montant_total(), 200000)
         occupations = self.client.get(disponibilite_url, dates).json()['faces_confreres']
         self.assertIn(demande.campagne.reference, occupations[face_key]['info'])
         self.assertContains(self.client.get(response.url), support.reference)

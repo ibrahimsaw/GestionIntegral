@@ -35,7 +35,7 @@ from inventory.confrere_catalogue import (
     catalogue_confreres, ligne_support_confrere, lignes_recap_confreres, statut_validation_confreres, synchroniser_dossiers_confreres,
     verifier_supports_confreres,
 )
-from campaigns.tarification import TYPES_IMPRESSION, cle_tarif_ville, lignes_impression, tarif_par_ville
+from campaigns.tarification import TYPES_IMPRESSION, cle_tarif_ville, coefficient_tarif_mensuel, lignes_impression, tarif_par_ville
 from campaigns.confrere_disponibilite import occupations_confreres, verifier_disponibilite_confreres
 from inventory.models import SupportConfrere
 from .models import *
@@ -4645,7 +4645,7 @@ class CampagneDetailView(ClientStaffRequiredMixin, DetailView):
         campagne = self.object
 
         if self.request.user.is_staff_regie_role:
-            from .dossier_progression import campagnes_avec_progression, parcours_campagne
+            from .exploitation_progression import campagnes_avec_progression, parcours_campagne
 
             contexte_parcours = campagnes_avec_progression(Campagne.objects.filter(pk=campagne.pk)).get()
             context['parcours_prestations'] = parcours_campagne(contexte_parcours)
@@ -4881,10 +4881,10 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
             groupe = (ligne.get('ville'), cle, cle, categorie, f"{ligne['format']} · Réseau Confrère")
             groupes_tarifes[groupe] = groupes_tarifes.get(groupe, 0) + ligne['nombre_faces']
 
-        tarifs = demande.prix_nets_faces_par_format
+        tarifs = demande.tarifs_pour_transfert
         lignes = []
         totaux_categories = {}
-        multiplicateur = 1 if demande.tarif_faces_par_periode else max(1, (demande.duree_jours + 29) // 30)
+        multiplicateur = 1 if demande.tarif_mensuel_demande else demande.coefficient_tarification
         groupes_impression = set()
         for (ville, code, cle, categorie, libelle), quantite in groupes_tarifes.items():
             tarif = tarif_par_ville(tarifs, ville, code)
@@ -4996,8 +4996,8 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
     def form_valid(self, form):
         is_create = self.object is None
         demande = self.get_source_demande()
-        if demande and form.reservation_source and form.reservation_source.dossier_id not in (None, demande.dossier.pk):
-            form.add_error('reservation_reference', 'Cette réservation appartient à un autre dossier.')
+        if demande and form.reservation_source and form.reservation_source.exploitation_id not in (None, demande.exploitation.pk):
+            form.add_error('reservation_reference', 'Cette réservation appartient à une autre exploitation.')
             return self.form_invalid(form)
         if demande and demande.panneau_confrere:
             demande = DemandeReservation.objects.select_for_update().get(pk=demande.pk)
@@ -5087,7 +5087,7 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
             form.instance.reservation_origine_id = reservation_id
         self.object = form.save()
         if demande:
-            self.object.prix_faces_par_format = demande.prix_nets_faces_par_format
+            self.object.prix_faces_par_format = demande.tarifs_pour_transfert
             self.object.frais_faces_par_format = demande.frais_faces_par_format
             self.object.panneaux_confreres = demande.panneaux_confreres
             self.object.tarif_faces_par_periode = demande.tarif_faces_par_periode
@@ -5107,8 +5107,8 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
                 'prix_faces_par_format', 'frais_faces_par_format', 'tarif_faces_par_periode', 'panneaux_confreres',
             ])
         if demande or form.reservation_source:
-            from .dossier_views import associer_campagne_dossier
-            associer_campagne_dossier(self.object, demande, form.reservation_source, self.request.user)
+            from .exploitation_views import associer_campagne_exploitation
+            associer_campagne_exploitation(self.object, demande, form.reservation_source, self.request.user)
         transaction.on_commit(lambda: cache.delete('dashboard_alertes'))
 
         faces_importees = 0
@@ -5384,7 +5384,7 @@ class VisuelDeleteView(StaffRequiredMixin, View):
     def post(self, request, pk):
         visuel = get_object_or_404(CampagneVisuel, pk=pk)
         campagne_pk = visuel.campagne.pk
-        if visuel.lignecommandedossier_set.exists() or visuel.posedossier_set.exists():
+        if visuel.lignecommandeexploitation_set.exists() or visuel.poseexploitation_set.exists():
             messages.error(request, "Ce visuel est utilisé par un bon de commande ou une pose.")
             return redirect('campagne_detail', pk=campagne_pk)
         visuel.fichier.delete(save=False)
@@ -7436,6 +7436,7 @@ class StaffDemandeWizardBase(StaffRequiredMixin, View):
     session_project_key = 'gestion_demande_projet'
     session_contact_key = 'gestion_demande_contact'
     session_edit_key = 'gestion_demande_edit_uuid'
+    session_tarif_mensuel_key = 'gestion_demande_tarif_mensuel_avec_quinzaine'
 
     def get_selections(self, request):
         face_ids = request.session.get(self.session_faces_key, [])
@@ -7474,6 +7475,7 @@ class StaffDemandeWizardBase(StaffRequiredMixin, View):
             self.session_project_key,
             self.session_contact_key,
             self.session_edit_key,
+            self.session_tarif_mensuel_key,
         ):
             request.session.pop(key, None)
 
@@ -7494,6 +7496,7 @@ class StaffDemandeWizardBase(StaffRequiredMixin, View):
                 else reverse('demandes_liste')
             ),
             'editing_request': bool(request.session.get(self.session_edit_key)),
+            'tarif_mensuel_demande': request.session.get(self.session_tarif_mensuel_key, True),
             'state': {'nom_campagne': camp},
             'nom_campagne': camp,
             'message': project.get('message', ''),
@@ -8110,11 +8113,16 @@ class DemandeCreationEtape2View(StaffDemandeWizardBase):
             )
         }
         frais = request.session.get(self.session_frais_key, {})
+        coefficient = 1
+        if request.session.get(self.session_tarif_mensuel_key, True):
+            coefficient = coefficient_tarif_mensuel(
+                date.fromisoformat(periode['date_debut']), date.fromisoformat(periode['date_fin']),
+            )
         tarification = recap_tarification_faces(
             [face.support for face in faces], panneaux_confreres, tarifs, remises,
             request.session.get(self.session_frais_format_key, {}),
             Decimal(frais.get('prix_affichage', '0')), Decimal(frais.get('prix_impression', '0')),
-            formats=formats,
+            formats=formats, multiplicateur=coefficient,
         )
         return self.step_context(
             request,
@@ -8251,6 +8259,7 @@ class DemandeCreationEtape2View(StaffDemandeWizardBase):
                     self.session_prices_key, {}
                 )
                 demande.tarif_faces_par_periode = True
+                demande.tarif_mensuel_demande = request.session.get(self.session_tarif_mensuel_key, True)
                 demande.remises_faces_par_format = request.session.get(
                     self.session_discounts_key, {}
                 )
@@ -8316,12 +8325,12 @@ class DemandeDetailView(LoginRequiredMixin, View):
         context = {
             'demande': demande,
             'statut_validation_confreres': statut_validation_confreres(demande),
-            'confreres_lignes': lignes_recap_confreres(demande.panneaux_confreres, demande.prix_nets_faces_par_format),
+            'confreres_lignes': lignes_recap_confreres(demande.panneaux_confreres, demande.tarifs_pour_transfert),
             'tarification': recap_tarification_faces(
                 [face.support for face in demande.faces_souhaitees.all()],
                 demande.panneaux_confreres, demande.prix_faces_par_format, demande.remises_faces_par_format,
                 demande.frais_faces_par_format, demande.prix_affichage, demande.prix_impression,
-                multiplicateur=1 if demande.tarif_faces_par_periode else max(1, (demande.duree_jours + 29) // 30),
+                multiplicateur=demande.coefficient_tarification,
             ),
         }
         client_reservations = (
@@ -8422,6 +8431,7 @@ class DemandeModifierView(StaffRequiredMixin, View):
             )
             return redirect('demande_detail', uuid=uuid)
         request.session[StaffDemandeWizardBase.session_edit_key] = str(demande.uuid)
+        request.session[StaffDemandeWizardBase.session_tarif_mensuel_key] = demande.tarif_mensuel_demande
         request.session[StaffDemandeWizardBase.session_faces_key] = list(
             demande.faces_souhaitees.values_list('pk', flat=True)
         )
@@ -8600,7 +8610,7 @@ class DemandeValiderView(LoginRequiredMixin, View):
                     client=client,
                     date_debut=date_debut_dt,
                     date_fin=date_fin_dt,
-                    prix_faces_par_format=demande.prix_nets_faces_par_format,
+                    prix_faces_par_format=demande.tarifs_pour_transfert,
                     tarif_faces_par_periode=demande.tarif_faces_par_periode,
                     prix_affichage=demande.prix_affichage,
                     prix_impression=demande.prix_impression,

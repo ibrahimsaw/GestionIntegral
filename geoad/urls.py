@@ -14,7 +14,15 @@ urlpatterns = [
     path('gestion/accounts/', include('accounts.urls')),
     path('gestion/inventory/', include('inventory.urls')),
     path('gestion/campaigns/', include('campaigns.urls')),
-    path('gestion/dossiers/', include('campaigns.dossier_urls')),
+    path('gestion/exploitations/', include('campaigns.exploitation_urls')),
+    path(
+        'gestion/dossiers/',
+        RedirectView.as_view(url='/gestion/exploitations/', permanent=True, query_string=True),
+    ),
+    path(
+        'gestion/dossiers/<path:remaining>',
+        RedirectView.as_view(url='/gestion/exploitations/%(remaining)s', permanent=True, query_string=True),
+    ),
     path('gestion/piges/', include('piges.urls')),
     path('gestion/planning/', include('planning.urls')),
     path('gestion/reports/', include('reports.urls')),

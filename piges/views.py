@@ -5,7 +5,7 @@ from django.urls import reverse
 from django.views import View
 
 from accounts.decorators import StaffRequiredMixin
-from campaigns.models import Campagne, EvenementDossier, PoseDossier
+from campaigns.models import Campagne, EvenementExploitation, PoseExploitation
 
 from .drive_piges import (
     DrivePigesError,
@@ -34,8 +34,8 @@ class PigesUploadView(StaffRequiredMixin, View):
         if pose_pk is None:
             return None
         return get_object_or_404(
-            PoseDossier.objects.select_related('face__support'),
-            pk=pose_pk, campagne=campagne, etat=PoseDossier.Etat.POSEE, date_pose__isnull=False,
+            PoseExploitation.objects.select_related('face__support'),
+            pk=pose_pk, campagne=campagne, etat=PoseExploitation.Etat.POSEE, date_pose__isnull=False,
         )
 
     def get(self, request, campagne_pk, pose_pk=None):
@@ -126,7 +126,7 @@ class PigesUploadView(StaffRequiredMixin, View):
                         nom_fichier=filename, drive_file_id=drive_file_id, ajoute_par=request.user,
                     )
                     if pose:
-                        PoseDossier.objects.filter(pk=pose.pk).update(pige=PoseDossier.Pige.RECUE)
+                        PoseExploitation.objects.filter(pk=pose.pk).update(pige=PoseExploitation.Pige.RECUE)
                         Campagne.objects.filter(pk=campagne.pk, piges_remises_le__isnull=False).update(piges_remises_le=None)
                 uploaded_count += 1
             except DrivePigesError as exc:
@@ -138,7 +138,7 @@ class PigesUploadView(StaffRequiredMixin, View):
             campagne.save(update_fields=['lien_piges'])
 
         if pose and uploaded_count:
-            EvenementDossier.objects.create(
+            EvenementExploitation.objects.create(
                 campagne=campagne, auteur=request.user, description=f'{pose.emplacement} · Photos de pige déposées sur Drive',
             )
         destination = (
@@ -171,7 +171,7 @@ class PigesUploadView(StaffRequiredMixin, View):
     def pige_par_pose(campagne, pose_pk):
         return pose_pk is None and not campagne.est_mere and bool(
             campagne.poses.exists() or (
-                campagne.dossier_id and (campagne.panneaux_confreres or campagne.lignes.filter(face__isnull=False).exists())
+                campagne.exploitation_id and (campagne.panneaux_confreres or campagne.lignes.filter(face__isnull=False).exists())
             )
         )
 
@@ -241,9 +241,9 @@ class PigeFichierDeleteView(StaffRequiredMixin, View):
         with transaction.atomic():
             pige.delete()
             if pige.pose_id:
-                pose = PoseDossier.objects.select_for_update().only('nom_photo').get(pk=pige.pose_id)
+                pose = PoseExploitation.objects.select_for_update().only('nom_photo').get(pk=pige.pose_id)
                 if not pose.nom_photo and not pose.photos_drive.exists():
-                    PoseDossier.objects.filter(pk=pose.pk).update(pige=PoseDossier.Pige.ATTENDUE)
+                    PoseExploitation.objects.filter(pk=pose.pk).update(pige=PoseExploitation.Pige.ATTENDUE)
                     Campagne.objects.filter(pk=campagne_id).update(piges_remises_le=None)
         messages.success(request, "La photo a été supprimée de Google Drive et des piges de la campagne.")
         return redirect(f"{reverse('campagne_detail', kwargs={'pk': campagne_id})}#piges")

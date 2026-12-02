@@ -10,7 +10,7 @@ from django.db.models import Q
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
-from campaigns.tarification import lignes_impression, tarif_par_ville
+from campaigns.tarification import coefficient_tarif_mensuel, lignes_impression, tarif_par_ville
 
 from inventory.models import (
     FormatSupport,
@@ -494,8 +494,8 @@ def frais_unitaires_format(frais, cle, prix_affichage=0, prix_impression=0, *, v
 
 
 class Reservation(models.Model):
-    dossier = models.ForeignKey(
-        'Dossier', on_delete=models.SET_NULL, related_name='reservations', null=True, blank=True,
+    exploitation = models.ForeignKey(
+        'Exploitation', on_delete=models.SET_NULL, related_name='reservations', null=True, blank=True,
     )
     """Groupe de réservation globale pour un client."""
     uuid = models.UUIDField(
@@ -879,6 +879,7 @@ class DemandeReservation(models.Model):
     )
     panneau_confrere = models.JSONField(default=dict, blank=True)
     tarif_faces_par_periode = models.BooleanField(default=False)
+    tarif_mensuel_demande = models.BooleanField(default=False)
     prix_affichage = models.DecimalField(max_digits=14, decimal_places=2, default=0, blank=True)
     prix_impression = models.DecimalField(max_digits=14, decimal_places=2, default=0, blank=True)
     frais_faces_par_format = models.JSONField(default=dict, blank=True)
@@ -898,6 +899,20 @@ class DemandeReservation(models.Model):
             if code in self.remises_faces_par_format else prix
             for code, prix in self.prix_faces_par_format.items()
         }
+
+    @property
+    def coefficient_tarification(self):
+        if self.tarif_mensuel_demande:
+            return coefficient_tarif_mensuel(self.date_debut_souhaitee, self.date_fin_souhaitee)
+        return 1 if self.tarif_faces_par_periode else max(1, (self.duree_jours + 29) // 30)
+
+    @property
+    def tarifs_pour_transfert(self):
+        tarifs = self.prix_nets_faces_par_format
+        if not self.tarif_mensuel_demande:
+            return tarifs
+        coefficient = self.coefficient_tarification
+        return {code: str(Decimal(str(prix)) * coefficient) for code, prix in tarifs.items()}
 
     # ── Type de client (NOUVEAU) ─────────────────────────────────────────────
     type_client = models.CharField(
@@ -1096,7 +1111,7 @@ class DemandeReservation(models.Model):
         using = kwargs.get('using') or router.db_for_write(type(self), instance=self)
         with transaction.atomic(using=using):
             super().save(*args, **kwargs)
-            dossier, cree = Dossier.objects.using(using).get_or_create(
+            exploitation, cree = Exploitation.objects.using(using).get_or_create(
                 demande=self,
                 defaults={
                     'titre': (self.nom_campagne or f'Demande {self.reference}')[:180],
@@ -1104,14 +1119,14 @@ class DemandeReservation(models.Model):
                 },
             )
             if cree:
-                EvenementDossier.objects.using(using).create(
-                    dossier=dossier, auteur_id=self.traite_par_id,
-                    description='Dossier ouvert automatiquement à la création de la demande',
+                EvenementExploitation.objects.using(using).create(
+                    exploitation=exploitation, auteur_id=self.traite_par_id,
+                    description='Exploitation ouverte automatiquement à la création de la demande',
                 )
             if self.reservation_id and (champs is None or {'reservation', 'reservation_id'}.intersection(champs)):
-                Reservation.objects.using(using).filter(pk=self.reservation_id, dossier__isnull=True).update(dossier=dossier)
+                Reservation.objects.using(using).filter(pk=self.reservation_id, exploitation__isnull=True).update(exploitation=exploitation)
             if self.campagne_id and (champs is None or {'campagne', 'campagne_id'}.intersection(champs)):
-                Campagne.objects.using(using).filter(pk=self.campagne_id, dossier__isnull=True).update(dossier=dossier)
+                Campagne.objects.using(using).filter(pk=self.campagne_id, exploitation__isnull=True).update(exploitation=exploitation)
 
     # ── Validation ────────────────────────────────────────────────────────────
 
@@ -1332,16 +1347,26 @@ class DemandeReservation(models.Model):
 class Campagne(models.Model):
     """Campagne publicitaire globale."""
 
-    dossier = models.ForeignKey(
-        'Dossier', on_delete=models.SET_NULL, related_name='campagnes', null=True, blank=True,
+    exploitation = models.ForeignKey(
+        'Exploitation', on_delete=models.SET_NULL, related_name='campagnes', null=True, blank=True,
     )
     reservation_origine = models.ForeignKey(
         'Reservation', on_delete=models.SET_NULL, related_name='campagnes_issues', null=True, blank=True,
     )
     piges_remises_le = models.DateField('Piges remises au client le', blank=True, null=True)
+    impression_par_client = models.BooleanField('Le client imprime ses affiches', default=False)
     affiches_client_recues_le = models.DateField('Affiches fournies par le client reçues le', blank=True, null=True)
     panneaux_confreres = models.JSONField(default=list, blank=True)
     tarif_faces_par_periode = models.BooleanField(default=False)
+
+    @property
+    def affiches_fournies_par_client(self):
+        return self.impression_par_client or self.affiches_client_recues_le is not None
+
+    @property
+    def affiches_client_disponibles(self):
+        return bool(self.affiches_client_recues_le and self.affiches_client_recues_le <= timezone.localdate())
+
     STATUT_BROUILLON = STATUT_BROUILLON
     STATUT_A_VENIR   = STATUT_A_VENIR
     STATUT_EN_COURS  = STATUT_EN_COURS
@@ -2052,7 +2077,7 @@ class PreuveDiffusion(models.Model):
                 })
 
 # Modèles du suivi commercial et opérationnel.
-from .dossier_models import (
-    CommandeDossier, Dossier, EvenementDossier, FacturePrestataire,
-    LigneCommandeDossier, PoseDossier, Prestataire, TarifPrestataire,
+from .exploitation_models import (
+    CommandeExploitation, Exploitation, EvenementExploitation, FacturePrestataire,
+    LigneCommandeExploitation, PoseExploitation, Prestataire, TarifPrestataire,
 )

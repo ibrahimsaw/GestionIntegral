@@ -1,8 +1,10 @@
 import calendar
+import logging
 import re
 import json
 import uuid
 from datetime import date, datetime, time, timedelta
+from datetime import date as date_type, datetime as datetime_type
 from pathlib import Path
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib import messages
@@ -5932,420 +5934,6 @@ from django.core.exceptions import ValidationError
 
 
 
-def _parse_aware_datetime(value: str):
-    """
-    Parse une chaîne ISO (ex: "2025-08-01T08:00") en datetime aware.
-    Gère les cas naive et already-aware (avec offset).
-    Lève ValueError si le format est invalide.
-    """
-    dt = timezone.datetime.fromisoformat(value)
-    return dt if timezone.is_aware(dt) else timezone.make_aware(dt)
-
-
-def _parse_dates(date_debut_str: str, date_fin_str: str):
-    """
-    Valide et convertit les deux chaînes de date.
-    Retourne (date_debut, date_fin) ou lève ValidationError.
-    """
-    if not date_debut_str or not date_fin_str:
-        raise ValidationError("Les dates de début et de fin sont obligatoires.")
-    try:
-        date_debut = _parse_aware_datetime(date_debut_str)
-        date_fin   = _parse_aware_datetime(date_fin_str)
-    except ValueError:
-        raise ValidationError("Format de date invalide. Attendu : YYYY-MM-DDTHH:MM.")
-    if date_fin <= date_debut:
-        raise ValidationError("La date de fin doit être strictement postérieure à la date de début.")
-    if (date_fin - date_debut).days > 366:
-        raise ValidationError("La période de réservation ne peut pas dépasser 1 an.")
-    return date_debut, date_fin
-
-
-def _get_supports():
-    """Retourne les panneaux en bon état avec leurs faces."""
-    return (
-        Support.objects
-        .filter(type_support='panneau', etat__in=Support.ETATS_OPERATIONNELS)
-        .prefetch_related('faces')
-        .order_by('code')
-    )
-
-
-# ── Vue Création ──────────────────────────────────────────────────────────────
-
-class ReservationCreateView(StaffRequiredMixin, View):
-    """
-    Crée une nouvelle réservation (Reservation + ReservationLigne) pour un client.
-
-    URL : /clients/<client_pk>/reservations/create/
-    Name: reservation_create
-    """
-    template_name = 'campaigns/reservations_add_bulk_final.html'
-
-    def get_client(self, client_pk):
-        return get_object_or_404(
-            Client,
-            pk=client_pk,
-            type_entite=Client.TYPE_CLIENT,
-        )
-
-    def get(self, request, client_pk):
-        client   = self.get_client(client_pk)
-        now      = timezone.now()
-        supports = _get_supports()
-
-        # Formats présents parmi les supports disponibles uniquement
-        format_choices_map = dict(FormatSupport.objects.values_list('code', 'dimensions'))
-        codes_uniques = (
-            Support.objects
-            .exclude(format__isnull=True)
-            .exclude(format='')
-            .values_list('format', flat=True)
-            .distinct()
-        )
-        type_panneau_choices = list(dict.fromkeys(
-            (code, format_choices_map[code])
-            for code in codes_uniques
-            if code in format_choices_map
-        ))
-        format_sort_map = {
-            format_support.code: format_support
-            for format_support in FormatSupport.objects.filter(
-                code__in=[code for code, _ in type_panneau_choices]
-            )
-        }
-        type_panneau_choices.sort(
-            key=lambda choice: format_sort_key(
-                format_sort_map.get(choice[0]) or choice[0]
-            )
-        )
-        print("type_panneau_choices:", type_panneau_choices)
-
-        return render(request, self.template_name, {
-            'client':               client,
-            'supports':             supports,
-            'selectionnes':         [],
-            'clt':                  Client.objects.none(),
-            'mode_title':           'Créer une réservation',
-            'is_modification':      False,
-            'date_debut':           '',
-            'date_fin':             '',
-            'today_iso':            now.strftime('%Y-%m-%dT%H:%M'),
-            'type_panneau_choices': type_panneau_choices,
-        })
-
-    def post(self, request, client_pk):
-        client = self.get_client(client_pk)
-
-        # ── Lecture des données formulaire ────────────────────────────────────
-        face_ids        = [int(fid) for fid in request.POST.getlist('faces') if fid.isdigit()]
-        date_debut_str  = request.POST.get('date_debut', '').strip()
-        date_fin_str    = request.POST.get('date_fin',   '').strip()
-        nom_reservation = request.POST.get('nom_reservation', '').strip() or \
-                          f"Réservation {timezone.now():%d/%m/%Y}"
-
-        # ── Validation ────────────────────────────────────────────────────────
-        try:
-            date_debut, date_fin = _parse_dates(date_debut_str, date_fin_str)
-        except ValidationError as e:
-            messages.error(request, e.message)
-            return redirect(request.path)
-
-        if not face_ids:
-            messages.error(request, "Veuillez sélectionner au moins une face.")
-            return redirect(request.path)
-
-        # ── Validation de toutes les faces AVANT toute écriture ───────────────
-        # NOTE : on ne peut pas appeler full_clean() sur ReservationLigne avec une
-        # Reservation non sauvegardée (le clean() fait un .exclude(reservation=self.reservation)
-        # qui échoue si l'objet n'a pas de PK). On duplique donc la logique ici.
-        faces_objects = (
-            FacePanneau.objects
-            .filter(id__in=face_ids)
-            .select_related('support')
-        )
-        nouvelles_lignes = []
-        erreurs = []
-
-        for face in faces_objects:
-            # 1. Type de support
-            if face.support.type_support != 'panneau':
-                erreurs.append(
-                    f"Panneau {face.support.code} — Face {face.label} : "
-                    f"les réservations sont uniquement applicables aux panneaux statiques."
-                )
-                continue
-
-            # 2. Cohérence face / support
-            if face.support_id != face.support.pk:
-                erreurs.append(
-                    f"Panneau {face.support.code} — Face {face.label} : "
-                    f"la face n'appartient pas au support choisi."
-                )
-                continue
-
-            # 3. Chevauchement avec une réservation existante
-            conflit_resa = (
-                ReservationLigne.objects.filter(
-                    face=face,
-                    reservation__date_debut__lt=date_fin,
-                    reservation__date_fin__gt=date_debut,
-                    reservation__statut__in=[STATUT_EN_ATTENTE, STATUT_CONFIRMEE],
-                )
-                .select_related('reservation__client')
-                .first()
-            )
-            if conflit_resa:
-                r = conflit_resa.reservation
-                erreurs.append(
-                    f"Panneau {face.support.code} — Face {face.label} : "
-                    f"déjà réservée du {r.date_debut:%d/%m/%Y} au {r.date_fin:%d/%m/%Y} "
-                    f"(client : {r.client.nom})."
-                )
-                continue
-
-            # 4. Chevauchement avec une campagne active
-            from campaigns.models import LigneCampagne
-            conflit_camp = (
-                LigneCampagne.objects.filter(
-                    face=face,
-                    campagne__date_debut__lte=date_fin.date(),
-                    campagne__date_fin__gte=date_debut.date(),
-                )
-                .select_related('campagne__client')
-                .first()
-            )
-            if conflit_camp:
-                c = conflit_camp.campagne
-                erreurs.append(
-                    f"Panneau {face.support.code} — Face {face.label} : "
-                    f"occupée par la campagne « {c.nom} » "
-                    f"(client : {c.client.nom})."
-                )
-                continue
-
-            nouvelles_lignes.append(ReservationLigne(
-                support = face.support,
-                face    = face,
-                # reservation sera assignée après création en BDD
-            ))
-
-        if erreurs:
-            for err in erreurs:
-                messages.error(request, err)
-            return redirect(request.path)
-
-        # ── Écriture atomique ─────────────────────────────────────────────────
-        try:
-            with transaction.atomic():
-                reservation = Reservation.objects.create(
-                    client     = client,
-                    nom        = nom_reservation,
-                    date_debut = date_debut,
-                    date_fin   = date_fin,
-                    statut     = STATUT_EN_ATTENTE,
-                    created_by = request.user if request.user.is_authenticated else None,
-                )
-                for ligne in nouvelles_lignes:
-                    ligne.reservation = reservation
-
-                ReservationLigne.objects.bulk_create(nouvelles_lignes)
-
-        except Exception as e:
-            messages.error(request, f"Erreur lors de la création : {str(e)}")
-            return redirect(request.path)
-
-        messages.success(
-            request,
-            f"Réservation « {nom_reservation} » créée avec {len(nouvelles_lignes)} face(s)."
-        )
-        return redirect('client_detail', pk=client_pk)
-
-
-# ── Vue Modification ──────────────────────────────────────────────────────────
-
-class ReservationUpdateView(StaffRequiredMixin, View):
-    """
-    Modifie une réservation existante (dates + faces sélectionnées).
-
-    URL : /clients/<client_pk>/reservations/<resa_pk>/update/
-    Name: reservation_update
-    """
-    template_name = 'campaigns/reservations_add_bulk_final.html'
-
-    def get_client(self, client_pk):
-        return get_object_or_404(
-            Client,
-            pk=client_pk,
-            type_entite=Client.TYPE_CLIENT,
-        )
-
-    def get_reservation(self, client, resa_pk):
-        return get_object_or_404(
-            Reservation,
-            pk     = resa_pk,
-            client = client,
-            statut__in = [STATUT_EN_ATTENTE, STATUT_CONFIRMEE],
-        )
-
-    def get(self, request, client_pk, resa_pk):
-        client      = self.get_client(client_pk)
-        reservation = self.get_reservation(client, resa_pk)
-        now         = timezone.now()
-        supports    = _get_supports()
-        # Formats présents parmi les supports disponibles uniquement
-        format_choices_map = dict(FormatSupport.objects.values_list('code', 'dimensions'))
-        codes_uniques = (
-            Support.objects
-            .exclude(format__isnull=True)
-            .exclude(format='')
-            .values_list('format', flat=True)
-            .distinct()
-        )
-        type_panneau_choices = list(dict.fromkeys(
-            (code, format_choices_map[code])
-            for code in codes_uniques
-            if code in format_choices_map
-        ))
-        format_sort_map = {
-            format_support.code: format_support
-            for format_support in FormatSupport.objects.filter(
-                code__in=[code for code, _ in type_panneau_choices]
-            )
-        }
-        type_panneau_choices.sort(
-            key=lambda choice: format_sort_key(
-                format_sort_map.get(choice[0]) or choice[0]
-            )
-        )
-        print("type_panneau_choices:", type_panneau_choices)
-        # Faces déjà dans cette réservation
-        selectionnes = list(
-            reservation.lignes.values_list('face_id', flat=True)
-        )
-
-        # Clients avec des faces qui chevauchent
-        clt = Client.objects.filter(
-            type_entite=Client.TYPE_CLIENT,
-            reservations_globales__lignes__face_id__in=selectionnes,
-            reservations_globales__statut__in=[STATUT_EN_ATTENTE, STATUT_CONFIRMEE],
-        ).exclude(pk=client.pk).distinct()
-
-        return render(request, self.template_name, {
-            'client':          client,
-            'reservation':     reservation,
-            'supports':        supports,
-            'selectionnes':    selectionnes,
-            'clt':             clt,
-            'mode_title':      f'Modifier — {reservation.nom}',
-            'is_modification': True,
-            'date_debut':      reservation.date_debut.strftime('%Y-%m-%dT%H:%M'),
-            'date_fin':        reservation.date_fin.strftime('%Y-%m-%dT%H:%M'),
-            'today_iso':       now.strftime('%Y-%m-%dT%H:%M'),
-            'type_panneau_choices': type_panneau_choices,
-        })
-
-    def post(self, request, client_pk, resa_pk):
-        client      = self.get_client(client_pk)
-        reservation = self.get_reservation(client, resa_pk)
-
-        # ── Lecture des données formulaire ────────────────────────────────────
-        face_ids       = [int(fid) for fid in request.POST.getlist('faces') if fid.isdigit()]
-        date_debut_str = request.POST.get('date_debut', '').strip()
-        date_fin_str   = request.POST.get('date_fin',   '').strip()
-
-        # ── Validation des dates ──────────────────────────────────────────────
-        try:
-            date_debut, date_fin = _parse_dates(date_debut_str, date_fin_str)
-        except ValidationError as e:
-            messages.error(request, e.message)
-            return redirect(request.path)
-
-        if not face_ids and not reservation.panneaux_confreres_reserves:
-            messages.error(request, "Veuillez sélectionner au moins une face.")
-            return redirect(request.path)
-
-        # ── Calcul des différences ────────────────────────────────────────────
-        faces_actuelles = set(reservation.lignes.values_list('face_id', flat=True))
-        faces_selectionnees = set(face_ids)
-        faces_a_ajouter  = faces_selectionnees - faces_actuelles
-        faces_a_supprimer = faces_actuelles - faces_selectionnees
-
-        # ── Validation des nouvelles faces AVANT toute écriture ───────────────
-        nouvelles_lignes = []
-        erreurs = []
-
-        if faces_a_ajouter:
-            faces_objects = (
-                FacePanneau.objects
-                .filter(id__in=faces_a_ajouter)
-                .select_related('support')
-            )
-            for face in faces_objects:
-                ligne = ReservationLigne(
-                    reservation = reservation,
-                    support     = face.support,
-                    face        = face,
-                )
-                try:
-                    ligne.full_clean()
-                    nouvelles_lignes.append(ligne)
-                except ValidationError as e:
-                    erreurs.append(
-                        f"Panneau {face.support.code} — Face {face.label} : {e.messages[0]}"
-                    )
-
-        if erreurs:
-            for err in erreurs:
-                messages.error(request, err)
-            return redirect(request.path)
-
-        # ── Écriture atomique ─────────────────────────────────────────────────
-        try:
-            with transaction.atomic():
-                # Mise à jour des dates de la réservation
-                verifier_disponibilite_confreres(
-                    reservation.panneaux_confreres_reserves, date_debut.date(), date_fin.date(),
-                    reservation_id=reservation.pk,
-                    campagne_id=reservation.demande_origine.exclude(campagne_id=None)
-                    .values_list('campagne_id', flat=True).first(),
-                )
-                reservation.date_debut = date_debut
-                reservation.date_fin   = date_fin
-                reservation.save(update_fields=['date_debut', 'date_fin', 'updated_at'])
-
-                # Suppression des faces décochées
-                nb_supprimees = 0
-                if faces_a_supprimer:
-                    deleted, _ = reservation.lignes.filter(
-                        face_id__in=faces_a_supprimer
-                    ).delete()
-                    nb_supprimees = deleted
-
-                # Ajout des nouvelles faces
-                if nouvelles_lignes:
-                    ReservationLigne.objects.bulk_create(nouvelles_lignes)
-
-        except Exception as e:
-            messages.error(request, f"Erreur lors de la mise à jour : {str(e)}")
-            return redirect(request.path)
-
-        # ── Message récapitulatif ─────────────────────────────────────────────
-        parties = []
-        if nouvelles_lignes:
-            parties.append(f"{len(nouvelles_lignes)} ajoutée(s)")
-        if nb_supprimees:
-            parties.append(f"{nb_supprimees} supprimée(s)")
-        if not parties:
-            parties.append("dates mises à jour")
-
-        messages.success(
-            request,
-            f"Réservation « {reservation.nom} » modifiée — {' · '.join(parties)}."
-        )
-        return redirect('client_detail', pk=client_pk)
-
-
 class ReservationDeleteView(StaffRequiredMixin, DeleteView):
     model = Reservation
     pk_url_kwarg = 'resa_pk'
@@ -6386,8 +5974,23 @@ class ReservationDetailView(ClientStaffRequiredMixin, DetailView):
         context = super().get_context_data(**kwargs)
         reservation = self.object
         context['page_title'] = f'Détail réservation — {reservation.nom}'
-        context['can_edit'] = self.request.user.is_staff_regie_role
         context['can_delete'] = self.request.user.is_staff_regie_role
+        if self.request.user.is_staff_regie_role:
+            from .exploitation_progression import action_reservation
+
+            demande_origine = reservation.demande_origine.order_by('pk').first()
+            if demande_origine is None and reservation.exploitation_id:
+                demande_origine = reservation.exploitation.demande
+            campagnes = list(reservation.campagnes_issues.exclude(statut=Campagne.STATUT_ANNULEE).order_by('date_debut', 'pk'))
+            reservation.a_une_campagne = bool(campagnes)
+            prochaine_action, libelle_action = action_reservation(reservation, timezone.localdate())
+            context.update({
+                'demande_origine': demande_origine,
+                'campagnes_issues': campagnes,
+                'prochaine_action_reservation': prochaine_action,
+                'libelle_action_reservation': libelle_action,
+                'afficher_parcours_reservation': bool(demande_origine or reservation.exploitation_id or prochaine_action or campagnes),
+            })
         context['tarification'] = recap_tarification_faces(
             [ligne.support for ligne in reservation.lignes.all()],
             reservation.panneaux_confreres_reserves, reservation.prix_faces_par_format, {},
@@ -6395,40 +5998,6 @@ class ReservationDetailView(ClientStaffRequiredMixin, DetailView):
             multiplicateur=reservation.multiplicateur_tarif_faces(),
         )
         return context
-
-
-
-# ══════════════════════════════════════════════════════════════════════════════
-# Vue unique : Valider OU Annuler une réservation, sur le même écran.
-# Remplace ReservationValiderView + ReservationAnnulerView.
-# ══════════════════════════════════════════════════════════════════════════════
-
-class ReservationTraiterView(ClientStaffRequiredMixin, View):
-    """
-    Écran unique pour traiter une réservation : Valider (EN_ATTENTE → CONFIRMEE)
-    ou Annuler (EN_ATTENTE/CONFIRMEE → ANNULEE).
-
-    Règles :
-      - Valider : uniquement depuis EN_ATTENTE, et request.user doit être
-        différent de reservation.created_by (double contrôle).
-      - Annuler : depuis EN_ATTENTE ou CONFIRMEE, sans restriction d'auteur.
-
-    GET  : affiche le récapitulatif + les deux actions possibles (grisées
-           si non autorisées, avec le motif du blocage).
-    POST : `action=valider` ou `action=annuler` dans le POST détermine
-           quelle opération est exécutée.
-
-    URL : /clients/<client_pk>/reservations/<resa_pk>/traiter/
-    Name: reservation_traiter
-    """
-    template_name = 'campaigns/reservation_traiter.html'
-
-    def get_reservation(self, client_pk, resa_pk):
-        return get_object_or_404(
-            Reservation.objects.select_related('client', 'created_by'),
-            pk=resa_pk,
-            client_id=client_pk,
-        )
 
     def _check_valider(self, request, reservation):
         """Retourne un message d'erreur si la validation est refusée, sinon None."""
@@ -6453,29 +6022,10 @@ class ReservationTraiterView(ClientStaffRequiredMixin, View):
             )
         return None
 
-    # ── GET ──────────────────────────────────────────────────────────────────
-    def get(self, request, client_pk, resa_pk):
-        reservation = self.get_reservation(client_pk, resa_pk)
-
-        erreur_valider = self._check_valider(request, reservation)
-        erreur_annuler = self._check_annuler(reservation)
-
-        if erreur_valider and erreur_annuler:
-            messages.error(request, "Cette réservation ne peut plus être ni validée ni annulée.")
-            return redirect('reservation_detail', client_pk=client_pk, resa_pk=resa_pk)
-
-        return render(request, self.template_name, {
-            'reservation':     reservation,
-            'client':          reservation.client,
-            'peut_valider':    erreur_valider is None,
-            'erreur_valider':  erreur_valider,
-            'peut_annuler':    erreur_annuler is None,
-            'erreur_annuler':  erreur_annuler,
-        })
-
-    # ── POST ─────────────────────────────────────────────────────────────────
     def post(self, request, client_pk, resa_pk):
-        reservation = self.get_reservation(client_pk, resa_pk)
+        if not request.user.is_staff_regie_role:
+            return redirect('reservation_detail', client_pk=client_pk, resa_pk=resa_pk)
+        reservation = self.get_object()
         action = request.POST.get('action')
 
         if action == 'valider':
@@ -6652,43 +6202,6 @@ class ReservationTraiterView(ClientStaffRequiredMixin, View):
             )
         except Exception as exc:
             logger.error("Email staff (annulation résa) échoué pour %s : %s", reservation.reference, exc)
-    
-    
-# ══════════════════════════════════════════════════════════════════════════════
-# Câblage urls.py — remplace les deux routes reservation_valider/reservation_annuler
-# ══════════════════════════════════════════════════════════════════════════════
-#
-# path(
-#     'clients/<int:client_pk>/reservations/<int:resa_pk>/traiter/',
-#     ReservationTraiterView.as_view(),
-#     name='reservation_traiter',
-# ),
-#
-# ══════════════════════════════════════════════════════════════════════════════
-# Mise à jour suggérée de ReservationDetailView.get_context_data
-# ══════════════════════════════════════════════════════════════════════════════
-#
-# def get_context_data(self, **kwargs):
-#     context = super().get_context_data(**kwargs)
-#     reservation = self.object
-#     context['page_title']  = f'Détail réservation — {reservation.nom}'
-#     context['can_edit']    = self.request.user.is_staff_regie_role
-#     context['can_delete']  = self.request.user.is_staff_regie_role
-#     context['can_traiter'] = (
-#         self.request.user.is_staff_regie_role
-#         and reservation.statut in (STATUT_EN_ATTENTE, STATUT_CONFIRMEE)
-#     )
-#     return context
-#
-# Dans reservation_detail.html, un seul bouton suffit alors :
-# {% if can_traiter %}
-#   <a href="{% url 'reservation_traiter' reservation.client.pk reservation.pk %}" class="btn btn-primary">
-#     <i class="bi bi-check-circle me-1"></i>Valider / Annuler
-#   </a>
-# {% endif %}
-
-
-
 
 
 from django.contrib.auth.mixins import LoginRequiredMixin
@@ -6787,35 +6300,6 @@ class ReservationListView(StaffRequiredMixin, ClientSidePaginationMixin, Sortabl
         return context
 
 
-class ReservationSelectClientView(StaffRequiredMixin, View):
-    """
-    Petite vue pour sélectionner un client (utilisée dans un modal).
-    GET: rend un fragment contenant un formulaire de sélection de client.
-    POST: redirige vers la création de réservation pour le client choisi.
-    URL: /reservations/select-client/
-    Name: reservation_select_client
-    """
-    template_name = 'campaigns/reservation_select_client.html'
-
-    def get(self, request):
-        clients = Client.objects.filter(
-            actif=False,
-            type_entite=Client.TYPE_CLIENT,
-        ).order_by('nom')
-        print(clients)
-        return render(request, self.template_name, {'clients': clients})
-
-    def post(self, request):
-        client_pk = request.POST.get('client_pk')
-        if not client_pk:
-            messages.error(request, 'Veuillez sélectionner un client.')
-            return redirect('reservation_select_client')
-        return redirect('reservation_create', client_pk=client_pk)
-
-
-
-
-
 from django.http import JsonResponse
 from django.utils.dateparse import parse_datetime
 from django.utils import timezone
@@ -6823,7 +6307,7 @@ from django.utils import timezone
 def __str__(self):
     return f"Réservation de {self.support} pour {self.client}"  # self.panneau → self.support
 
-# 2. Passer client_pk à l'API de dispo
+
 def verifier_dispo_faces_api(request, client_pk=None):
     date_debut_str = request.GET.get('date_debut')
     date_fin_str   = request.GET.get('date_fin')
@@ -7080,18 +6564,6 @@ def _parse_aware_datetime(value: str):
     return dt if timezone.is_aware(dt) else timezone.make_aware(dt)
 
 
-# staff/views.py
-"""
-Vues du back-office staff pour traiter les demandes de réservation.
-Accès réservé au staff (LoginRequired + UserPassesTestMixin).
-"""
-
-import logging
-from datetime import datetime as datetime_type, date as date_type
-from decimal import Decimal
-
-from django.conf import settings
-from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.core.mail import send_mail
 from django.db import transaction
@@ -7713,6 +7185,18 @@ class DemandeCreationView(StaffDemandeWizardBase):
     def get(self, request):
         if request.session.get(self.session_edit_key) and request.GET.get('edit') != '1':
             self.clear_wizard_session(request)
+        client_pk = request.GET.get('client', '')
+        if client_pk.isascii() and client_pk.isdecimal() and len(client_pk) <= 18 and request.GET.get('edit') != '1':
+            client = Client.objects.filter(pk=int(client_pk), actif=True, type_entite=Client.TYPE_CLIENT).first()
+            if not client:
+                messages.warning(request, 'Ce client ne peut pas être présélectionné. Choisissez un client dans la demande.')
+                return redirect('demande_creation')
+            self.clear_wizard_session(request)
+            request.session[self.session_contact_key] = {
+                'client': str(client.pk), 'societe': client.nom, 'contact': client.contact_nom,
+                'telephone': client.telephone, 'email': client.email,
+            }
+            return redirect('demande_creation')
         periode = request.session.get(self.session_period_key, {})
         edit_uuid = request.session.get(self.session_edit_key)
         edit_demande_id = None
@@ -8324,6 +7808,7 @@ class DemandeDetailView(LoginRequiredMixin, View):
 
         context = {
             'demande': demande,
+            'faces_indisponibles': demande.ids_faces_indisponibles(),
             'statut_validation_confreres': statut_validation_confreres(demande),
             'confreres_lignes': lignes_recap_confreres(demande.panneaux_confreres, demande.tarifs_pour_transfert),
             'tarification': recap_tarification_faces(
@@ -8534,6 +8019,15 @@ class DemandeValiderView(LoginRequiredMixin, View):
     problème (conflit de disponibilité détecté par ReservationLigne.clean()),
     rien n'est créé.
     """
+
+    def get(self, request, uuid):
+        if not request.user.is_staff_regie_role:
+            return redirect('demande_detail', uuid=uuid)
+        demande = get_object_or_404(DemandeReservation, uuid=uuid)
+        if not demande.peut_etre_traitee:
+            messages.error(request, 'Cette demande a déjà été traitée.')
+            return redirect('demande_detail', uuid=uuid)
+        return render(request, 'campaigns/demande_reservation_confirmation.html', {'demande': demande})
 
     def post(self, request, uuid):
         try:
@@ -8760,349 +8254,16 @@ class DemandeRefuserView(LoginRequiredMixin, View):
             logger.error("Email staff (refus) échoué pour demande %s : %s", demande.reference, exc)
 
 
-# ══════════════════════════════════════════════════════════════════════════════
-# WIZARD STAFF — Création de réservation en 2 étapes
-# (Étape 1 : Client, période et faces · Étape 2 : Vérification & validation)
-#
-# À COLLER DANS campaigns/views.py, à la suite des vues Reservation existantes.
-# Réutilise : StaffRequiredMixin, Client, Support, FacePanneau, FormatSupport,
-# Reservation, ReservationLigne, STATUT_EN_ATTENTE, STATUT_CONFIRMEE,
-# _get_supports(), _parse_dates()  — déjà présents dans ton fichier.
-#
-# NÉCESSITE : import json  (en haut de campaigns/views.py, s'il n'y est pas déjà)
-# ══════════════════════════════════════════════════════════════════════════════
-
-import json
-
-SESSION_CLIENT   = 'resa_wizard_client_pk'
-SESSION_DATES    = 'resa_wizard_dates'      # {'date_debut': iso, 'date_fin': iso}
-SESSION_FACES    = 'resa_wizard_faces'      # [id, id, ...]
-SESSION_NOM      = 'resa_wizard_nom'
-
-
-def _wizard_reset(request):
-    for key in (SESSION_CLIENT, SESSION_DATES, SESSION_FACES, SESSION_NOM):
-        request.session.pop(key, None)
-
-
-# ── Première étape — Client, période et faces ─────────────────────────────────
-
-class ReservationWizardEtape1View(StaffRequiredMixin, View):
-    """
-    Début de l'étape 1 — Sélectionner un client existant OU en créer un nouveau.
-
-    URL  : /reservations/nouvelle/etape1/
-           /clients/<client_pk>/reservations/nouvelle/etape1/  (client connu → ouvre le choix des faces)
-    Name : reservation_wizard_etape1
-    """
+class AncienneCreationReservationView(StaffRequiredMixin, View):
     def get(self, request, client_pk=None):
-        if client_pk is not None:
-            client = get_object_or_404(
-                Client,
-                pk=client_pk,
-                type_entite=Client.TYPE_CLIENT,
-            )
-            request.session[SESSION_CLIENT] = client.pk
-        return redirect('reservation_wizard_etape2')
+        client_pk = client_pk or request.POST.get('client_pk') or request.session.pop('resa_wizard_client_pk', None)
+        query = {'client': client_pk} if client_pk else None
+        return redirect(reverse('demande_creation', query=query))
 
-    def post(self, request, client_pk=None):
-        action = request.POST.get('action')
-
-        # ── Sélection d'un client existant ──────────────────────────────────
-        if action == 'selectionner':
-            client_pk = request.POST.get('client_pk')
-            client = get_object_or_404(
-                Client,
-                pk=client_pk,
-                type_entite=Client.TYPE_CLIENT,
-            )
-            request.session[SESSION_CLIENT] = client.pk
-            return redirect('reservation_wizard_etape2')
-
-        # ── Création d'un nouveau client ────────────────────────────────────
-        if action == 'creer':
-            nom       = request.POST.get('nom', '').strip()
-            email     = request.POST.get('email', '').strip()
-            telephone = request.POST.get('telephone', '').strip()
-
-            if not nom:
-                messages.error(request, "Le nom du client est obligatoire.")
-                return redirect('reservation_wizard_etape1')
-
-            client = Client.objects.create(
-                nom=nom, email=email, telephone=telephone,
-            )
-            request.session[SESSION_CLIENT] = client.pk
-            messages.success(request, f"Client « {client.nom} » créé.")
-            return redirect('reservation_wizard_etape2')
-
-        messages.error(request, "Action invalide.")
-        return redirect('reservation_wizard_etape1')
+    post = get
 
 
-# ── Première étape — Sélection de la période et des faces ─────────────────────
-
-class ReservationWizardEtape2View(StaffRequiredMixin, View):
-    """
-    Étape 2 — Choix de la période et des faces via une interface carte/liste
-    interactive (identique à celle du wizard public), avec panier persistant.
-
-    URL  : /reservations/nouvelle/etape2/
-    Name : reservation_wizard_etape2
-    """
-    template_name = 'campaigns/reservation_wizard_etape2_faces.html'
-
-    def _get_client(self, request):
-        client_pk = request.session.get(SESSION_CLIENT)
-        if not client_pk:
-            return None
-        return Client.objects.filter(
-            pk=client_pk,
-            type_entite=Client.TYPE_CLIENT,
-        ).first()
-
+class AncienneAnnulationReservationView(StaffRequiredMixin, View):
     def get(self, request):
-        client = self._get_client(request)
-
-        dates        = request.session.get(SESSION_DATES, {})
-        selectionnes = request.session.get(SESSION_FACES, [])
-        q = request.GET.get('q', '').strip()
-        clients = Client.objects.filter(
-            type_entite=Client.TYPE_CLIENT,
-        ).order_by('nom')
-        if q:
-            clients = clients.filter(Q(nom__icontains=q) | Q(email__icontains=q))
-
-        # Pré-remplissage du panier JS à partir des faces déjà en session.
-        panier_faces = (
-            FacePanneau.objects.filter(
-                id__in=selectionnes,
-                support__actif=True,
-            )
-            .select_related('support')
-        )
-
-        return render(request, self.template_name, {
-            'client':          client,
-            'panier_faces':    panier_faces,
-            'mode_title':      'Nouvelle réservation — Étape 1/2',
-            'date_debut':      dates.get('date_debut', ''),
-            'date_fin':        dates.get('date_fin', ''),
-            'nom_reservation': request.session.get(SESSION_NOM, ''),
-            'clients': clients,
-            'client_search': q,
-        })
-
-    def post(self, request):
-        action = request.POST.get('action')
-        if action == 'selectionner':
-            client = get_object_or_404(
-                Client,
-                pk=request.POST.get('client_pk'),
-                type_entite=Client.TYPE_CLIENT,
-            )
-            request.session[SESSION_CLIENT] = client.pk
-            return redirect('reservation_wizard_etape2')
-
-        if action == 'creer':
-            nom = request.POST.get('nom', '').strip()
-            if not nom:
-                messages.error(request, "Le nom du client est obligatoire.")
-                return redirect('reservation_wizard_etape2')
-            client = Client.objects.create(
-                nom=nom,
-                email=request.POST.get('email', '').strip(),
-                telephone=request.POST.get('telephone', '').strip(),
-            )
-            request.session[SESSION_CLIENT] = client.pk
-            messages.success(request, f"Client « {client.nom} » créé.")
-            return redirect('reservation_wizard_etape2')
-
-        client = self._get_client(request)
-        if not client:
-            messages.warning(request, "Veuillez d'abord sélectionner un client.")
-            return redirect('reservation_wizard_etape2')
-
-        try:
-            face_ids = [int(fid) for fid in json.loads(request.POST.get('faces_selectionnees', '[]'))]
-        except (ValueError, TypeError):
-            face_ids = []
-
-        date_debut_str  = request.POST.get('date_debut', '').strip()
-        date_fin_str    = request.POST.get('date_fin', '').strip()
-        nom_reservation = request.POST.get('nom_reservation', '').strip()
-
-        try:
-            _parse_dates(date_debut_str, date_fin_str)
-        except ValidationError as e:
-            messages.error(request, e.message)
-            return redirect('reservation_wizard_etape2')
-
-        if not face_ids:
-            messages.error(request, "Veuillez sélectionner au moins une face.")
-            return redirect('reservation_wizard_etape2')
-
-        request.session[SESSION_DATES] = {
-            'date_debut': date_debut_str,
-            'date_fin':   date_fin_str,
-        }
-        request.session[SESSION_FACES] = face_ids
-        request.session[SESSION_NOM]   = nom_reservation
-
-        return redirect('reservation_wizard_etape3')
-
-
-# ── Deuxième étape — Vérification & validation ────────────────────────────────
-
-class ReservationWizardEtape3View(StaffRequiredMixin, View):
-    """
-    Étape 2 — Récapitulatif complet, détection des conflits, et création
-    atomique de la Reservation + ses ReservationLigne.
-
-    URL  : /reservations/nouvelle/etape3/
-    Name : reservation_wizard_etape3
-    """
-    template_name = 'campaigns/reservation_wizard_etape3_verification.html'
-
-    def _check_session(self, request):
-        return bool(
-            request.session.get(SESSION_CLIENT)
-            and request.session.get(SESSION_DATES, {}).get('date_debut')
-            and request.session.get(SESSION_FACES)
-        )
-
-    def _get_context(self, request):
-        client      = get_object_or_404(
-            Client,
-            pk=request.session[SESSION_CLIENT],
-            type_entite=Client.TYPE_CLIENT,
-        )
-        dates       = request.session[SESSION_DATES]
-        face_ids    = request.session[SESSION_FACES]
-        nom         = request.session.get(SESSION_NOM, '') or f"Réservation {timezone.now():%d/%m/%Y}"
-
-        date_debut, date_fin = _parse_dates(dates['date_debut'], dates['date_fin'])
-        faces = (
-            FacePanneau.objects.filter(
-                id__in=face_ids,
-                support__actif=True,
-            )
-            .select_related('support')
-            .order_by('support__code', 'label')
-        )
-        duree_jours = (date_fin.date() - date_debut.date()).days + 1
-
-        return {
-            'client':      client,
-            'faces':       faces,
-            'date_debut':  date_debut,
-            'date_fin':    date_fin,
-            'duree_jours': duree_jours,
-            'nom_reservation': nom,
-            'mode_title':  'Nouvelle réservation — Étape 2/2',
-        }
-
-    def get(self, request):
-        if not self._check_session(request):
-            messages.warning(request, "Veuillez compléter les étapes précédentes.")
-            return redirect('reservation_wizard_etape1')
-
-        context = self._get_context(request)
-        return render(request, self.template_name, context)
-
-    def post(self, request):
-        if not self._check_session(request):
-            return redirect('reservation_wizard_etape1')
-
-        context     = self._get_context(request)
-        client      = context['client']
-        faces       = context['faces']
-        date_debut  = context['date_debut']
-        date_fin    = context['date_fin']
-        nom_reservation = context['nom_reservation']
-
-        # ── Revalidation des conflits juste avant écriture (les dispos ont pu
-        #    changer depuis l'étape 2) ────────────────────────────────────────
-        nouvelles_lignes = []
-        erreurs = []
-
-        for face in faces:
-            if face.support.type_support != 'panneau':
-                erreurs.append(f"Panneau {face.support.code} — Face {face.label} : type de support invalide.")
-                continue
-
-            conflit_resa = (
-                ReservationLigne.objects.filter(
-                    face=face,
-                    reservation__date_debut__lt=date_fin,
-                    reservation__date_fin__gt=date_debut,
-                    reservation__statut__in=[STATUT_EN_ATTENTE, STATUT_CONFIRMEE],
-                )
-                .select_related('reservation__client')
-                .first()
-            )
-            if conflit_resa:
-                r = conflit_resa.reservation
-                erreurs.append(
-                    f"Panneau {face.support.code} — Face {face.label} : déjà réservée "
-                    f"du {r.date_debut:%d/%m/%Y} au {r.date_fin:%d/%m/%Y} (client : {r.client.nom})."
-                )
-                continue
-
-            from campaigns.models import LigneCampagne
-            conflit_camp = (
-                LigneCampagne.objects.filter(
-                    face=face,
-                    campagne__date_debut__lte=date_fin.date(),
-                    campagne__date_fin__gte=date_debut.date(),
-                )
-                .select_related('campagne__client')
-                .first()
-            )
-            if conflit_camp:
-                c = conflit_camp.campagne
-                erreurs.append(
-                    f"Panneau {face.support.code} — Face {face.label} : occupée par la "
-                    f"campagne « {c.nom} » (client : {c.client.nom})."
-                )
-                continue
-
-            nouvelles_lignes.append(ReservationLigne(support=face.support, face=face))
-
-        if erreurs:
-            for err in erreurs:
-                messages.error(request, err)
-            # On revient à l'étape 3 avec le récap (l'utilisateur peut retourner
-            # à l'étape 2 pour ajuster la sélection).
-            return render(request, self.template_name, {**context, 'erreurs': erreurs})
-
-        try:
-            with transaction.atomic():
-                reservation = Reservation.objects.create(
-                    client=client,
-                    nom=nom_reservation,
-                    date_debut=date_debut,
-                    date_fin=date_fin,
-                    statut=STATUT_EN_ATTENTE,
-                    created_by=request.user if request.user.is_authenticated else None,
-                )
-                for ligne in nouvelles_lignes:
-                    ligne.reservation = reservation
-                ReservationLigne.objects.bulk_create(nouvelles_lignes)
-        except Exception as e:
-            messages.error(request, f"Erreur lors de la création : {str(e)}")
-            return render(request, self.template_name, {**context, 'erreurs': [str(e)]})
-
-        _wizard_reset(request)
-        messages.success(
-            request,
-            f"Réservation « {nom_reservation} » créée avec {len(nouvelles_lignes)} face(s)."
-        )
-        return redirect('reservation_detail', client_pk=client.pk, resa_pk=reservation.pk)
-
-
-class ReservationWizardCancelView(StaffRequiredMixin, View):
-    """Annule le wizard en cours et vide la session."""
-    def get(self, request):
-        _wizard_reset(request)
+        request.session.pop('resa_wizard_client_pk', None)
         return redirect('reservation_list')

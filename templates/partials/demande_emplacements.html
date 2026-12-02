@@ -1,16 +1,16 @@
-{% with total_emplacements=demande.nb_emplacements %}
-<section class="dr-panel" id="emplacements-demandes" aria-labelledby="emplacements-demandes-titre">
+{% with total_emplacements=demande.nb_emplacements lignes=reservation_emplacements.lignes.all %}
+<section class="dr-panel" id="{% if reservation_emplacements %}faces-reservees{% else %}emplacements-demandes{% endif %}" aria-labelledby="emplacements-titre">
   <div class="dr-panel-head flex-wrap">
     <div class="dr-panel-heading">
       <span class="dr-panel-icon"><i class="bi bi-geo-alt"></i></span>
       <div>
-        <h2 class="dr-panel-title" id="emplacements-demandes-titre">Emplacements demandés</h2>
-        <p class="dr-panel-caption">Faces et écrans souhaités par le client</p>
+        <h2 class="dr-panel-title" id="emplacements-titre">{% if reservation_emplacements %}Faces réservées du Parc Integral{% else %}Emplacements demandés{% endif %}</h2>
+        {% if not reservation_emplacements %}<p class="dr-panel-caption">Faces et écrans souhaités par le client</p>{% endif %}
       </div>
     </div>
     <div class="d-flex flex-wrap align-items-center gap-2">
-      <span class="dr-pill is-brand">{{ total_emplacements }} emplacement{{ total_emplacements|pluralize }}</span>
-      {% if afficher_actions_demande %}
+      <span class="dr-pill is-brand">{% if reservation_emplacements %}{{ lignes|length }} face{{ lignes|length|pluralize }}{% else %}{{ total_emplacements }} emplacement{{ total_emplacements|pluralize }}{% endif %}</span>
+      {% if afficher_actions_demande and not reservation_emplacements %}
         <a class="btn btn-outline-secondary btn-sm" href="{% url 'demande_detail' demande.uuid %}"><i class="bi bi-eye me-1" aria-hidden="true"></i>Voir la demande</a>
         {% if user.is_staff_regie_role and demande.peut_etre_traitee %}
           <a class="btn btn-outline-primary btn-sm" href="{% url 'demande_modifier' demande.uuid %}"><i class="bi bi-pencil-square me-1" aria-hidden="true"></i>Modifier les emplacements</a>
@@ -19,30 +19,18 @@
     </div>
   </div>
   <div class="dr-panel-body">
-    {% if total_emplacements == 0 %}
-      <div class="dr-empty"><i class="bi bi-inbox"></i>Aucun emplacement enregistré.</div>
-    {% else %}
+    {% if lignes or not reservation_emplacements and total_emplacements %}
     <div class="dr-table-head" aria-hidden="true">
-      <span>Code</span><span>Support &amp; lieu</span><span>Type</span>
+      <span>Code</span><span>Support &amp; lieu</span><span>{% if reservation_emplacements %}Type et format{% else %}Type{% endif %}</span>
     </div>
     <div class="dr-place-list">
+      {% if reservation_emplacements %}
+        {% for ligne in lignes %}
+          {% include 'partials/emplacement_face.html' with face=ligne.face support=ligne.support ligne_reservation=ligne localisation=ligne.support.quartier|default:ligne.support.adresse only %}
+        {% endfor %}
+      {% else %}
       {% for face in demande.faces_souhaitees.all %}
-      <div class="dr-place">
-        <div class="dr-place-id">
-          <span class="dr-place-icon"><i class="bi bi-signpost-2"></i></span>
-          <div>
-            <span class="dr-place-code">{{ face.support.code }}</span>
-            <span class="dr-face-chip">Face {{ face.label }}</span>
-          </div>
-        </div>
-        <div>
-          <div class="dr-place-name">{{ face.support.nom }}</div>
-          {% if face.support.quartier or face.support.ville %}
-            <div class="dr-place-loc"><i class="bi bi-geo-alt-fill"></i>{{ face.support.quartier }}{% if face.support.quartier and face.support.ville %} · {% endif %}{{ face.support.ville }}</div>
-          {% endif %}
-        </div>
-        <div><span class="dr-chip is-cat"><i class="bi bi-signpost-2"></i> Panneau</span></div>
-      </div>
+        {% include 'partials/emplacement_face.html' with support=face.support %}
       {% endfor %}
       {% for support in demande.supports_souhaites.all %}
       <div class="dr-place">
@@ -62,9 +50,12 @@
       </div>
       {% endfor %}
       {% include "campaigns/includes/demande_emplacements_confreres.html" %}
+      {% endif %}
     </div>
+    {% else %}
+      <div class="dr-empty"><i class="bi bi-inbox" aria-hidden="true"></i> {% if reservation_emplacements %}Aucune face du Parc Integral dans cette réservation.{% else %}Aucun emplacement enregistré.{% endif %}</div>
     {% endif %}
-    {% if user.is_staff_regie_role %}
+    {% if not reservation_emplacements and user.is_staff_regie_role %}
       {% for dossier in demande.dossiers_confreres.all %}
         <a class="btn btn-sm btn-outline-secondary mt-2" href="{% url 'confrere_dossier' dossier.pk %}">
           <i class="bi bi-folder2-open" aria-hidden="true"></i> Dossier {{ dossier.confrere.nom }}{% if not dossier.actif %} (retiré){% endif %}

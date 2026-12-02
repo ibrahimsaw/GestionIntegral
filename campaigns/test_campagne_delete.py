@@ -88,6 +88,10 @@ class CampagneDeleteTests(TransactionTestCase):
 
         detail_url = reverse("client_detail", args=[self.agency.pk])
         detail_response = self.client.get(detail_url)
+        self.assertTemplateUsed(detail_response, 'partials/client_intro_identite.html')
+        for name in ('client_list', 'client_create'):
+            response = self.client.get(reverse(name))
+            self.assertTemplateUsed(response, 'partials/client_intro_identite.html')
         self.assertContains(detail_response, 'id="client-campaign-select-all"')
         self.assertContains(detail_response, 'value="archiver"')
 

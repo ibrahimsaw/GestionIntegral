@@ -354,14 +354,16 @@ class MarcheDetailView(LoginRequiredMixin, DetailView):
         context['title'] = self.object.nom
 
         # ── Campagnes actives et historique ───────────────────────────────
-        lignes_actives = LigneCampagne.objects.filter(
-            support=self.object,
+        lignes_du_marche = LigneCampagne.objects.filter(
+            Q(emplacement__marche=self.object)
+            | Q(support__emplacement__marche=self.object)
+        ).distinct()
+        lignes_actives = lignes_du_marche.filter(
             campagne__date_debut__lte=timezone.localdate(),
             campagne__date_fin__gte=timezone.localdate(),
         ).select_related('campagne__client', 'face')
 
-        historique = LigneCampagne.objects.filter(
-            support=self.object,
+        historique = lignes_du_marche.filter(
             campagne__date_fin__lt=timezone.localdate(),
         ).select_related('campagne__client').order_by('-campagne__date_fin')[:10]
 

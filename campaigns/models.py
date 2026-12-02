@@ -1190,6 +1190,14 @@ class DemandeReservation(models.Model):
         """True si la demande peut encore être validée ou refusée."""
         return self.statut in (self.STATUT_NOUVELLE, self.STATUT_EN_COURS)
 
+    def ids_faces_indisponibles(self):
+        if not self.peut_etre_traitee:
+            return set()
+        return {
+            face.pk for face in self.faces_souhaitees.all()
+            if not face.is_disponibles(self.date_debut_souhaitee, self.date_fin_souhaitee, exclude_demande_id=self.pk)
+        }
+
     @property
     def client_resolu_automatiquement(self) -> bool:
         """

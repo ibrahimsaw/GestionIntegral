@@ -16,9 +16,9 @@
         <i class="bi bi-plus-lg me-1"></i>
         <span>Nouvelle Campagne</span>
       </a>
-      <a href="{% url 'reservation_wizard_etape1' client.pk %}" class="btn btn-outline-primary btn-sm shadow-sm" style="border-radius: 8px; font-weight: 600;">
+      <a href="{% url 'demande_creation' %}?client={{ client.pk }}" class="btn btn-outline-primary btn-sm shadow-sm" style="border-radius: 8px; font-weight: 600;">
         <i class="bi bi-calendar-plus me-1"></i>
-        <span class="d-none d-md-inline ms-1">Réserver</span>
+        <span class="d-none d-md-inline ms-1">Nouvelle demande</span>
       </a>
       <a href="{% url 'contrat_create_for_client' client.pk %}" class="btn btn-outline-dark btn-sm shadow-sm" style="border-radius: 8px; font-weight: 600;">
         <i class="bi bi-file-earmark-plus me-1"></i>
@@ -48,72 +48,16 @@
 
 
 {% block extra_head %}
-<link rel="stylesheet" href="{% static 'css/client-detail.css' %}?v=20261120">
+{% include 'partials/fiche_demande_reservation_styles.html' %}
+<link rel="stylesheet" href="{% static 'css/gestion-listes.css' %}?v=20261202-client-icon">
+<link rel="stylesheet" href="{% static 'css/client-detail.css' %}?v=20261202">
 {% endblock %}
 
 {% block content %}
-<div class="client-detail-page">
-  {# ═══════════════════════════════════════════ #}
-  {# ── BANNIÈRE HÉRO DU CLIENT ── #}
-  {# ═══════════════════════════════════════════ #}
-  <header class="cld-hero">
-    <div class="cld-identity">
-      <div class="cld-identity-content">
-        {# Logo / Avatar #}
-        <div class="cld-hero-avatar">
-          {% if client.logo %}
-            <img src="{{ client.logo.url }}" alt="{{ client.nom }}">
-          {% else %}
-            <div class="cld-initials">
-              {{ client.nom|slice:":2"|upper }}
-            </div>
-          {% endif %}
-        </div>
-
-        {# Informations principales #}
-        <div>
-          <div class="d-flex align-items-center gap-2 flex-wrap">
-            <h1 class="cld-hero-title mb-0">{{ client.nom }}</h1>
-            <span class="cld-hero-ref">{{ client.reference }}</span>
-            <span class="cld-hero-badge">{{ client.get_type_entite_display }}</span>
-            {% if client.actif %}
-              <span class="cld-hero-badge cld-badge-actif">
-                <span class="cld-status-dot-active" style="background:#22c55e;"></span> Compte Actif
-              </span>
-            {% else %}
-              <span class="cld-hero-badge cld-badge-inactif">
-                <i class="bi bi-circle-fill" style="font-size:5px;"></i> Compte Inactif
-              </span>
-            {% endif %}
-          </div>
-
-          {# Coordonnées rapides #}
-          <div class="d-flex align-items-center gap-2 flex-wrap mt-2">
-            {% if client.contact_nom %}
-              <span class="cld-hero-chip">
-                <i class="bi bi-person-fill"></i>{{ client.contact_nom }}
-              </span>
-            {% endif %}
-            {% if client.telephone %}
-              <a href="tel:{{ client.telephone }}" class="cld-hero-chip text-decoration-none">
-                <i class="bi bi-telephone-fill"></i>{{ client.telephone }}
-              </a>
-            {% endif %}
-            {% if client.email %}
-              <a href="mailto:{{ client.email }}" class="cld-hero-chip text-decoration-none">
-                <i class="bi bi-envelope-fill"></i>{{ client.email }}
-              </a>
-            {% endif %}
-            {% if client.adresse %}
-              <span class="cld-hero-chip">
-                <i class="bi bi-geo-alt-fill"></i>{{ client.adresse|truncatechars:45 }}
-              </span>
-            {% endif %}
-          </div>
-        </div>
-      </div>
-
-    </div>
+<div class="client-detail-page demande-recap dl">
+  <header class="dl-intro dl-intro-client">
+    {% include 'partials/client_intro_identite.html' with rubrique=client.get_type_entite_display titre=client.nom compte=client only %}
+    <span class="badge {% if client.actif %}text-bg-success{% else %}text-bg-secondary{% endif %}">{% if client.actif %}Compte actif{% else %}Compte inactif{% endif %}</span>
   </header>
 
   <nav class="cld-section-nav" aria-label="Sections de la fiche">
@@ -127,43 +71,13 @@
   {# ═══════════════════════════════════════════ #}
   {# ── STATISTIQUES KPI CRM DU CLIENT ── #}
   {# ═══════════════════════════════════════════ #}
-  <div class="cld-dashboard-stats">
-    <div>
-      <div class="cld-stat cld-stat-accent">
-        <div class="cld-stat-label"><i class="bi bi-megaphone-fill text-danger"></i> Campagnes Actives</div>
-        <div class="cld-stat-value">{{ client.campagnes_stats.total|default:0 }}</div>
-        <div class="cld-stat-sub">En cours d'exécution</div>
-      </div>
-    </div>
-    <div>
-      <div class="cld-stat">
-        <div class="cld-stat-label"><i class="bi bi-file-earmark-text-fill text-success"></i> Contrats Cadres</div>
-        <div class="cld-stat-value" style="color:#166534;">{{ contrats_enrichis|length }}</div>
-        <div class="cld-stat-sub">{{ contrats_enrichis|length }} contrat{{ contrats_enrichis|length|pluralize }} souscrit{{ contrats_enrichis|length|pluralize }}</div>
-      </div>
-    </div>
-    <div>
-      <div class="cld-stat">
-        <div class="cld-stat-label"><i class="bi bi-display-fill text-primary"></i> Diffusion</div>
-        <div class="cld-stat-value" style="color:#2563eb;">{{ client.spots_stats.ecran|default:0|floatformat:0 }}</div>
-        <div class="cld-stat-sub">{{ client.campagnes_stats.ecran|default:0 }} campagne{{ client.campagnes_stats.ecran|pluralize }} écrans</div>
-      </div>
-    </div>
-    <div>
-      <div class="cld-stat">
-        <div class="cld-stat-label"><i class="bi bi-grid-fill text-warning"></i> Affichage</div>
-        <div class="cld-stat-value" style="color:#d97706;">{{ client.spots_stats.panneau|default:0|floatformat:0 }}</div>
-        <div class="cld-stat-sub">{{ client.campagnes_stats.panneau|default:0 }} campagne{{ client.campagnes_stats.panneau|pluralize }} panneaux</div>
-      </div>
-    </div>
-    <div>
-      <div class="cld-stat">
-        <div class="cld-stat-label"><i class="bi bi-calendar-check-fill text-info"></i> Réservations</div>
-        <div class="cld-stat-value" style="color:#0284c7;">{{ reservations|length }}</div>
-        <div class="cld-stat-sub">Futures / programmées</div>
-      </div>
-    </div>
-  </div>
+  <section class="dr-kpis dr-kpis-client" aria-label="Indicateurs client">
+    {% include 'partials/fiche_client_indicateur.html' with icone='bi-megaphone' label='Campagnes actives' valeur=client.campagnes_stats.total only %}
+    {% include 'partials/fiche_client_indicateur.html' with icone='bi-file-earmark-text' label='Contrats et bons' valeur=contrats_enrichis|length only %}
+    {% include 'partials/fiche_client_indicateur.html' with icone='bi-display' label='Diffusion' valeur=client.spots_stats.ecran|floatformat:0 campagnes=client.campagnes_stats.ecran support='écran' only %}
+    {% include 'partials/fiche_client_indicateur.html' with icone='bi-grid' label='Affichage' valeur=client.spots_stats.panneau|floatformat:0 campagnes=client.campagnes_stats.panneau support='panneau' only %}
+    {% include 'partials/fiche_client_indicateur.html' with icone='bi-calendar-check' label='Réservations' valeur=reservations|length only %}
+  </section>
 
   {# ═══════════════════════════════════════════════════════════ #}
   {# ── SECTION 1 : GESTION MULTI-CONTRATS DU CLIENT ── #}
@@ -417,8 +331,8 @@
           </div>
           {% if user.is_staff_regie_role %}
           {% if client.type_entite == 'client' %}
-          <a href="{% url 'reservation_wizard_etape1' client.pk %}" class="btn btn-sm btn-primary py-1 px-2" style="font-size:0.72rem; border-radius: 8px; font-weight:600;">
-            <i class="bi bi-plus-lg me-1"></i>Réserver
+          <a href="{% url 'demande_creation' %}?client={{ client.pk }}" class="btn btn-sm btn-primary py-1 px-2" style="font-size:0.72rem; border-radius: 8px; font-weight:600;">
+            <i class="bi bi-plus-lg me-1"></i>Nouvelle demande
           </a>
           {% endif %}
           {% endif %}
@@ -464,9 +378,6 @@
                     <a href="{% url 'reservation_detail' client.pk r.pk %}" class="btn btn-sm btn-outline-primary py-1 px-1.5" style="border-radius: 8px; font-size: 0.75rem;" title="Voir la réservation">
                       <i class="bi bi-eye"></i>
                     </a>
-                    <a href="{% url 'reservation_update' client.pk r.pk %}" class="btn btn-sm btn-outline-secondary py-1 px-1.5" style="border-radius: 8px; font-size: 0.75rem;" title="Modifier">
-                      <i class="bi bi-pencil"></i>
-                    </a>
                     <a href="{% url 'reservation_delete' client.pk r.pk %}" class="btn btn-sm btn-outline-danger py-1 px-1.5" style="border-radius: 8px; font-size: 0.75rem;" title="Supprimer">
                       <i class="bi bi-trash"></i>
                     </a>
@@ -483,8 +394,8 @@
           <i class="bi bi-calendar-x text-muted" style="font-size:2rem;"></i>
           <p class="cld-muted mt-2 mb-2">Aucune réservation programmée pour ce client.</p>
           {% if user.is_staff_regie_role %}
-          <a href="{% url 'reservation_wizard_etape1' client.pk %}" class="btn btn-sm btn-outline-primary mt-1" style="border-radius: 8px; font-weight:600;">
-            <i class="bi bi-plus-lg me-1"></i>Créer une réservation
+          <a href="{% url 'demande_creation' %}?client={{ client.pk }}" class="btn btn-sm btn-outline-primary mt-1" style="border-radius: 8px; font-weight:600;">
+            <i class="bi bi-plus-lg me-1"></i>Créer une demande
           </a>
           {% endif %}
         </div>

@@ -1,14 +1,11 @@
-import datetime
-
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
-from campaigns.models import Client
-from inventory.models import FacePanneau, Support
+from campaigns.models import Client, Reservation
 
 
-class ReservationWizardStepsTests(TestCase):
+class ReservationDepuisDemandeTests(TestCase):
     def setUp(self):
         self.client_obj = Client.objects.create(
             nom='Client réservation étapes',
@@ -22,49 +19,21 @@ class ReservationWizardStepsTests(TestCase):
         )
         self.client.force_login(staff)
 
-    def test_client_and_face_selection_are_presented_as_first_step(self):
-        response = self.client.get(reverse('reservation_wizard_etape1'))
-        self.assertRedirects(response, reverse('reservation_wizard_etape2'))
+    def test_anciennes_urls_ouvrent_une_demande(self):
+        demande = reverse('demande_creation')
+        for nom in ('reservation_wizard_etape1', 'reservation_wizard_etape2',
+                    'reservation_wizard_etape3', 'reservation_select_client'):
+            with self.subTest(nom=nom):
+                self.assertRedirects(self.client.get(reverse(nom)), demande)
+        ancienne_etape = reverse('reservation_wizard_etape3')
+        self.assertRedirects(self.client.post(ancienne_etape, {'action': 'confirmer'}), demande)
+        self.assertFalse(Reservation.objects.exists())
 
-        response = self.client.get(reverse('reservation_wizard_etape2'))
-        self.assertContains(response, 'Étape 1 sur 2')
-        self.assertContains(response, 'Sélectionnez le client de la réservation')
-        self.assertContains(response, 'Période de diffusion')
-        self.assertContains(response, 'Supports disponibles')
-
-        response = self.client.post(
-            reverse('reservation_wizard_etape2'),
-            {'action': 'selectionner', 'client_pk': self.client_obj.pk},
-        )
-        self.assertRedirects(response, reverse('reservation_wizard_etape2'))
-
-        response = self.client.get(reverse('reservation_wizard_etape2'))
-        self.assertContains(response, 'Étape 1 sur 2')
-        self.assertContains(response, 'Supports disponibles')
-        self.assertContains(response, 'Période de diffusion')
-        self.assertContains(response, self.client_obj.nom)
-
-    def test_review_and_confirmation_are_presented_as_second_step(self):
-        support = Support.objects.create(
-            code='RESA-STEP-TEST',
-            nom='Support réservation étapes',
-            type_support=Support.TYPE_PANNEAU,
-            latitude=12.34,
-            longitude=-1.52,
-        )
-        face = FacePanneau.objects.create(support=support, label='A')
-        session = self.client.session
-        session.update({
-            'resa_wizard_client_pk': self.client_obj.pk,
-            'resa_wizard_dates': {
-                'date_debut': '2026-11-11',
-                'date_fin': '2026-11-12',
-            },
-            'resa_wizard_faces': [face.pk],
-        })
-        session.save()
-
-        response = self.client.get(reverse('reservation_wizard_etape3'))
-
-        self.assertContains(response, 'Étape 2 sur 2')
-        self.assertContains(response, 'Confirmer et créer la réservation')
+    def test_anciens_liens_client_preselectionnent_le_client_dans_la_demande(self):
+        for nom in ('reservation_wizard_etape1', 'reservation_create'):
+            with self.subTest(nom=nom):
+                response = self.client.get(reverse(nom, args=[self.client_obj.pk]), follow=True)
+                self.assertEqual(response.status_code, 200)
+                self.assertTemplateUsed(response, 'portail/reserver_etape1.html')
+                self.assertEqual(response.request['PATH_INFO'], reverse('demande_creation'))
+                self.assertEqual(self.client.session['gestion_demande_contact']['client'], str(self.client_obj.pk))

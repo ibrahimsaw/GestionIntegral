@@ -3054,12 +3054,32 @@ class EmplacementBulkActionTests(TestCase):
             longitude=-1.52,
             emplacement=self.first,
         )
+        client = Client.objects.create(nom='Client campagnes marché')
+        campaign = Campagne.objects.create(
+            client=client,
+            nom='Campagne emplacements marché',
+            type_support='panneau',
+            date_debut=timezone.localdate(),
+            date_fin=timezone.localdate(),
+        )
+        emplacement_line = LigneCampagne.objects.create(
+            campagne=campaign,
+            emplacement=self.second,
+        )
+        support_line = LigneCampagne.objects.create(
+            campagne=campaign,
+            support=panel,
+        )
 
         first_page = self.client.get(reverse('marche_detail', args=[self.marche.pk]))
 
         self.assertEqual(first_page.status_code, 200)
         self.assertEqual(first_page.context['paginator'].count, 21)
         self.assertEqual(len(first_page.context['emplacements_page']), 21)
+        self.assertEqual(
+            {line.pk for line in first_page.context['lignes_actives']},
+            {emplacement_line.pk, support_line.pk},
+        )
         self.assertContains(first_page, '<tr data-client-page-item>', count=21)
         self.assertContains(first_page, reverse('support_detail', args=[panel.uuid]))
         self.assertContains(first_page, 'title="Voir le panneau associé"')

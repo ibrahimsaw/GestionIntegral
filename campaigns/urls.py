@@ -11,25 +11,21 @@ urlpatterns = [
     path('clients/<int:pk>/modifier/', views.ClientUpdateView.as_view(), name='client_edit'),
     path('clients/<int:pk>/supprimer/', views.ClientDeleteView.as_view(), name='client_delete'),
 
-    path('reservations/nouvelle/etape1/', views.ReservationWizardEtape1View.as_view(), name='reservation_wizard_etape1'),
-    # Variante utilisée depuis client_detail.html : {% url 'reservation_wizard_etape1' client.pk %}
-    # → pré-sélectionne le client et ouvre la sélection période/faces de l'étape 1.
-    path('clients/<int:client_pk>/reservations/nouvelle/etape1/', views.ReservationWizardEtape1View.as_view(), name='reservation_wizard_etape1'),
-    path('reservations/nouvelle/etape2/', views.ReservationWizardEtape2View.as_view(), name='reservation_wizard_etape2'),
-    path('reservations/nouvelle/etape3/', views.ReservationWizardEtape3View.as_view(), name='reservation_wizard_etape3'),
-    path('reservations/nouvelle/annuler/', views.ReservationWizardCancelView.as_view(), name='reservation_wizard_cancel'),
-    path('clients/<int:client_pk>/reservations/create/',views.ReservationCreateView.as_view(),name='reservation_create'),
+    path('reservations/nouvelle/etape1/', views.AncienneCreationReservationView.as_view(), name='reservation_wizard_etape1'),
+    path('clients/<int:client_pk>/reservations/nouvelle/etape1/', views.AncienneCreationReservationView.as_view(), name='reservation_wizard_etape1'),
+    path('reservations/nouvelle/etape2/', views.AncienneCreationReservationView.as_view(), name='reservation_wizard_etape2'),
+    path('reservations/nouvelle/etape3/', views.AncienneCreationReservationView.as_view(), name='reservation_wizard_etape3'),
+    path('reservations/nouvelle/annuler/', views.AncienneAnnulationReservationView.as_view(), name='reservation_wizard_cancel'),
+    path('clients/<int:client_pk>/reservations/create/',views.AncienneCreationReservationView.as_view(),name='reservation_create'),
 
-    path('clients/<int:client_pk>/reservations/<int:resa_pk>/update/',views.ReservationUpdateView.as_view(),name='reservation_update'),
     path('clients/<int:client_pk>/reservations/<int:resa_pk>/delete/',views.ReservationDeleteView.as_view(),name='reservation_delete'),
     path('clients/<int:client_pk>/reservations/<int:resa_pk>/',views.ReservationDetailView.as_view(),name='reservation_detail'),
     # À ajouter dans campaigns/urls.py, à côté des autres routes 'reservations'
 
     path('reservations/<int:pk>/', views.ReservationRedirectView.as_view(), name='reservation_detail_direct'),
-    path('reservations/select-client/', views.ReservationSelectClientView.as_view(), name='reservation_select_client'),
+    path('reservations/select-client/', views.AncienneCreationReservationView.as_view(), name='reservation_select_client'),
     path('reservations/', views.ReservationListView.as_view(), name='reservation_list'),
 
-    path('clients/<int:client_pk>/reservations/<int:resa_pk>/traiter/',views.ReservationTraiterView.as_view(),name='reservation_traiter',),
     # Avant
     path('api/check-dispos/', views.verifier_dispo_faces_api, name='api_check_dispo'),
     # Après

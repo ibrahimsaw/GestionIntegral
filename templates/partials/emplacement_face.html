@@ -1,0 +1,28 @@
+<div class="dr-place">
+  <div class="dr-place-id">
+    <span class="dr-place-icon"><i class="bi bi-signpost-2"></i></span>
+    <div>
+      {% if ligne_reservation %}<a class="dr-place-code" href="{% url 'support_detail' support.uuid %}">{{ support.code }}</a>{% else %}<span class="dr-place-code">{{ support.code }}</span>{% endif %}
+      <span class="dr-face-chip">{% if face %}Face {{ face.label }}{% else %}Support complet{% endif %}</span>
+    </div>
+  </div>
+  <div>
+    <div class="dr-place-name">{{ support.nom }}</div>
+    {% with lieu=localisation|default:support.quartier %}
+      {% if lieu or support.ville %}
+        <div class="dr-place-loc"><i class="bi bi-geo-alt-fill" aria-hidden="true"></i>{{ lieu }}{% if lieu and support.ville %} · {% endif %}{{ support.ville }}</div>
+      {% endif %}
+    {% endwith %}
+    {% if ligne_reservation %}
+      <div class="small text-body-secondary">
+        {% if ligne_reservation.tarif_mensuel is not None %}Tarif {{ ligne_reservation.tarif_mensuel|floatformat:0 }} FCFA{% endif %}
+        {% if ligne_reservation.montant_total is not None %} · Total {{ ligne_reservation.montant_total|floatformat:0 }} FCFA{% endif %}
+      </div>
+    {% endif %}
+  </div>
+  <div class="dr-place-format">
+    <span class="dr-chip is-cat"><i class="bi bi-signpost-2" aria-hidden="true"></i> Panneau</span>
+    {% if ligne_reservation %}<span class="dr-chip">{{ support.get_format_display|default:support.format|default:'Standard' }}</span>{% endif %}
+    {% if face.pk in faces_indisponibles %}<span class="badge text-bg-danger">Indisponible</span>{% endif %}
+  </div>
+</div>

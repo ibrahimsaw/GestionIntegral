@@ -141,6 +141,7 @@ def _prepare_preuves_diffusion_pdf(preuves):
 
 
 def _prepare_piges_drive_pdf(piges):
+    piges = [pige for pige in piges if not pige.est_video]
     if not piges:
         return []
 

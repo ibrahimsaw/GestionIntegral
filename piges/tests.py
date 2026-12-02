@@ -1,4 +1,5 @@
 import io
+import json
 import os
 from datetime import date, timedelta
 from unittest.mock import Mock, patch
@@ -294,7 +295,7 @@ class PigesUploadFormTests(PigesFixturesMixin, TestCase):
         ])
 
         self.assertFalse(form.is_valid())
-        self.assertIn('maximum 20 photos', str(form.errors))
+        self.assertIn('maximum 20 fichiers', str(form.errors))
 
     def test_rejects_file_with_invalid_image_content(self):
         form = self.form_for([
@@ -350,9 +351,35 @@ class PigesUploadViewTests(PigesFixturesMixin, TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'id="upload-progress"')
-        self.assertContains(response, "Progression de l'envoi des photos", html=False)
-        self.assertContains(response, 'Transfert des photos vers le serveur')
-        self.assertContains(response, 'Google Drive en cours')
+        self.assertContains(response, "Progression de l'envoi des fichiers", html=False)
+        self.assertContains(response, 'Transfert des fichiers vers le serveur')
+        self.assertContains(response, 'Fichiers enregistrés sur Drive')
+
+    def test_drive_progress_ne_compte_que_les_fichiers_enregistres(self):
+        self.client.force_login(self.staff_user)
+        folder = Mock(folder_id='drive-folder-id', web_view_link='https://drive.google.com/drive/folders/drive-folder-id')
+        with (
+            patch('piges.views.get_drive_service'),
+            patch('piges.views.get_or_create_campaign_folder', return_value=folder),
+            patch('piges.views.get_next_photo_number', return_value=1),
+            patch('piges.views.upload_photo', side_effect=['drive-enregistre', DrivePigesError('Drive indisponible')]),
+        ):
+            reponse = self.client.post(
+                reverse('piges:upload', args=[self.campagne.pk]),
+                {'ligne': self.ligne.pk, 'date_prise': '2026-10-19', 'photos': [make_image('avant.png'), make_image('apres.png')]},
+                headers={'Accept': 'application/x-ndjson'},
+            )
+            self.assertTrue(reponse.streaming)
+            flux = iter(reponse.streaming_content)
+            self.assertEqual(json.loads(next(flux)), {'phase': 'drive', 'envoyes': 0, 'total': 2})
+            self.assertEqual(json.loads(next(flux))['fichier'], 'avant.png')
+            self.assertFalse(PigeFichier.objects.exists())
+            self.assertEqual(json.loads(next(flux))['envoyes'], 1)
+            self.assertTrue(PigeFichier.objects.filter(drive_file_id='drive-enregistre').exists())
+            _, fin = map(json.loads, flux)
+            self.assertEqual(fin['phase'], 'fin')
+            self.assertEqual(fin['envoyes'], 1)
+            self.assertIn('Drive indisponible', fin['erreur'])
 
     def create_demande(self, **kwargs):
         today = timezone.localdate()
@@ -613,7 +640,7 @@ class PigesUploadViewTests(PigesFixturesMixin, TestCase):
 
     def test_campaign_detail_shows_drive_link_only_when_it_exists(self):
         self.client.force_login(self.staff_user)
-        PigeFichier.objects.create(
+        pige = PigeFichier.objects.create(
             campagne=self.campagne,
             ligne=self.ligne,
             support=self.support,
@@ -628,7 +655,8 @@ class PigesUploadViewTests(PigesFixturesMixin, TestCase):
 
         self.assertNotContains(response_without_link, 'Voir et télécharger les piges sur Drive')
         self.assertContains(response_without_link, 'preuve-drive.jpg')
-        self.assertContains(response_without_link, 'drive.google.com/thumbnail?id=drive-file-detail-render-test')
+        apercu = reverse('campagne_pige_drive_apercu', args=[self.campagne.pk, pige.pk])
+        self.assertContains(response_without_link, f'{apercu}?apercu=miniature')
 
         self.campagne.lien_piges = 'https://drive.google.com/drive/folders/example'
         self.campagne.save(update_fields=['lien_piges'])

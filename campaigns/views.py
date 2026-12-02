@@ -61,6 +61,7 @@ from .forms import (
     normaliser_categorie_format,
 )
 from piges.models import PigeFichier
+from piges.views import PigesUploadView
 from planning.models import LogDiffusion
 from portail.forms import Etape1Form
 # from .mixins import *
@@ -4683,11 +4684,12 @@ class CampagneDetailView(ClientStaffRequiredMixin, DetailView):
             'campagne', 'ligne__support', 'ligne__face__support',
             'ligne__emplacement__marche', 'cree_par',
         )
+        context['piges_par_pose'] = PigesUploadView.pige_par_pose(campagne, None)
         context['pige_fichiers_drive'] = PigeFichier.objects.filter(
-            campagne_id__in=campagne_ids
+            Q(campagne_id__in=campagne_ids) | Q(campagne__isnull=True, pose__campagne_id__in=campagne_ids)
         ).select_related(
             'campagne', 'ligne__support', 'ligne__face__support',
-            'ligne__emplacement__marche', 'support', 'ajoute_par',
+            'ligne__emplacement__marche', 'support', 'ajoute_par', 'pose__campagne',
         )
 
         if campagne.est_mere:

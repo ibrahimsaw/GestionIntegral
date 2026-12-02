@@ -27,74 +27,85 @@
     </div>
 {% endblock %}
 {% block confrere_content %}
-  <a href="{% url 'confrere_list' %}" class="rc-back"><i class="bi bi-arrow-left" aria-hidden="true"></i> Tous les confrères</a>
-  <header class="rc-banner">
-    <div class="rc-identity">
-      <span class="rc-avatar rc-avatar-large" aria-hidden="true">{{ confrere.nom|slice:":2"|upper }}</span>
-      <div><h1>{{ confrere.nom }}</h1>{% if confrere.archive %}<span class="rc-category">Archivé</span>{% endif %}{% if confrere.ville %}<p>{{ confrere.ville }}</p>{% endif %}</div>
+  <header class="dl-intro" data-rubrique-bandeau="confrere">
+    <div class="dl-intro-main">
+      <span class="dl-intro-icon" aria-hidden="true"><i class="bi bi-diagram-3"></i></span>
+      <div>
+        <h1>{{ confrere.nom }}</h1>
+        {% if confrere.ville %}<p>{{ confrere.ville }}</p>{% endif %}
+      </div>
+    </div>
+    <div class="d-flex flex-wrap gap-2 align-items-center">
+      {% if confrere.archive %}<span class="badge text-bg-secondary">Archivé</span>{% endif %}
+      <a href="{% url 'confrere_list' %}" class="btn btn-outline-light btn-sm"><i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Tous les confrères</a>
     </div>
   </header>
-  <div class="rc-detail">
-  <section class="rc-panel">
-    <div class="rc-panel-head"><h2>Coordonnées</h2></div>
-    <dl class="rc-contacts">
-      <div><dt><i class="bi bi-person" aria-hidden="true"></i> Contact</dt><dd>{{ confrere.nom_complet_contact|default:"—" }}</dd></div>
-      <div><dt><i class="bi bi-telephone" aria-hidden="true"></i> Téléphone</dt><dd>{% if confrere.telephone %}<a href="tel:{{ confrere.telephone }}">{{ confrere.telephone }}</a>{% else %}—{% endif %}</dd></div>
-      <div><dt><i class="bi bi-whatsapp" aria-hidden="true"></i> WhatsApp</dt><dd>{{ confrere.whatsapp|default:"—" }}</dd></div>
-      <div><dt><i class="bi bi-envelope" aria-hidden="true"></i> E-mail</dt><dd>{% if confrere.email %}<a href="mailto:{{ confrere.email }}">{{ confrere.email }}</a>{% else %}—{% endif %}</dd></div>
-    </dl>
-  </section>
-  <section class="rc-panel">
-    <div class="rc-panel-head">
-      <h2>Parc de supports <span class="rc-count">{{ confrere.supports.all|length }}</span></h2>
-    </div>
-    <div class="table-responsive">
-      <table class="rc-table">
-        <thead><tr>
-          <th scope="col">Support</th><th scope="col">Catégorie</th><th scope="col">Ville / emplacement</th><th scope="col">Format</th>
-          <th scope="col" class="text-end">Faces</th><th scope="col" class="text-end">Actions</th>
-        </tr></thead>
-        <tbody>
-          {% for support in confrere.supports.all %}
-            <tr>
-              <td>
-                <a class="fw-bold" href="{% url 'confrere_support_detail' confrere.pk support.pk %}">{{ support.nom|default:support.reference }}</a>
-                {% if support.nom %}<small class="rc-reference">{{ support.reference }}</small>{% endif %}
-                {% if support.archive %}<span class="rc-category">Archivé</span>{% endif %}
-                {% if support.notes %}<details><summary>Notes</summary>{{ support.notes|linebreaksbr }}</details>{% endif %}
-              </td>
-              <td>{% if support.categorie_affichee %}<span class="rc-category">{{ support.categorie_affichee }}</span>{% else %}—{% endif %}</td>
-              <td>
-                {{ support.ville|default_if_none:"" }}
-                {% if support.emplacement %}<small class="d-block">{{ support.emplacement }}</small>{% elif not support.ville %}—{% endif %}
-              </td>
-              <td>
-                {% if support.format %}{{ support.format.dimensions|default:support.format.code }}
-                {% else %}{{ support.format_libre|default:"—" }}{% endif %}
-              </td>
-              <td class="text-end">
-                {% for code in support.codes_faces %}
-                  <span class="rc-face">{{ code }}</span>
+  <div class="row g-3">
+    <div class="col-xl-8">
+      <section class="dl-card" data-client-pagination data-page-size="20" data-pagination-class="flex-wrap">
+          <div class="dl-card-head">
+            <h2 class="h6 mb-0"><i class="bi bi-signpost-2" aria-hidden="true"></i>Parc de supports</h2><span class="dl-count">{{ confrere.supports.all|length }}</span>
+          </div>
+          <div class="table-responsive">
+            <table class="table dl-table rc-network-table table-hover align-middle">
+              <thead><tr>
+                <th scope="col">Support</th><th scope="col">Catégorie</th><th scope="col">Ville / emplacement</th><th scope="col">Format</th>
+                <th scope="col" class="text-end">Faces</th><th scope="col" class="text-end">Actions</th>
+              </tr></thead>
+              <tbody data-client-pagination-group>
+                {% for support in confrere.supports.all %}
+                  <tr data-client-page-item>
+                    <td>
+                      <a class="dl-ref" href="{% url 'confrere_support_detail' confrere.pk support.pk %}">{{ support.nom|default:support.reference }}</a>
+                      {% if support.nom %}<small class="rc-reference">{{ support.reference }}</small>{% endif %}
+                      {% if support.archive %}<span class="rc-category">Archivé</span>{% endif %}
+                      {% if support.notes %}<details><summary>Notes</summary>{{ support.notes|linebreaksbr }}</details>{% endif %}
+                    </td>
+                    <td>{% if support.categorie_affichee %}<span class="rc-category">{{ support.categorie_affichee }}</span>{% else %}—{% endif %}</td>
+                    <td>
+                      {{ support.ville|default_if_none:"" }}
+                      {% if support.emplacement %}<small class="d-block">{{ support.emplacement }}</small>{% elif not support.ville %}—{% endif %}
+                    </td>
+                    <td>
+                      {% if support.format %}{{ support.format.dimensions|default:support.format.code }}
+                      {% else %}{{ support.format_libre|default:"—" }}{% endif %}
+                    </td>
+                    <td class="text-end">
+                      {% for code in support.codes_faces %}
+                        <span class="rc-face">{{ code }}</span>
+                      {% endfor %}
+                    </td>
+                    <td class="text-end">
+                      <div class="d-flex flex-wrap justify-content-end gap-1">
+                        <a href="{% url 'confrere_support_detail' confrere.pk support.pk %}" class="btn btn-sm btn-outline-secondary rc-btn" aria-label="Voir {{ support }}">Voir</a>
+                        <a href="{% url 'confrere_support_edit' confrere.pk support.pk %}" class="btn btn-sm btn-outline-secondary rc-btn" aria-label="Modifier {{ support }}"><i class="bi bi-pencil" aria-hidden="true"></i> Modifier</a>
+                        <a href="{% url 'confrere_support_retirer' confrere.pk support.pk %}" class="btn btn-sm {% if support.archive %}btn-outline-secondary{% else %}btn-outline-danger{% endif %} rc-btn"
+                           aria-label="{% if support.archive %}Restaurer{% else %}Supprimer ou archiver{% endif %} {{ support }}">
+                          {% if support.archive %}Restaurer{% else %}Supprimer / archiver{% endif %}
+                        </a>
+                      </div>
+                    </td>
+                  </tr>
+                {% empty %}
+                  <tr><td colspan="6" class="text-center text-muted py-4">Aucun support enregistré pour ce confrère.</td></tr>
                 {% endfor %}
-              </td>
-              <td class="text-end">
-                <div class="d-flex flex-wrap justify-content-end gap-1">
-                  <a href="{% url 'confrere_support_detail' confrere.pk support.pk %}" class="btn btn-sm btn-outline-secondary rc-btn" aria-label="Voir {{ support }}">Voir</a>
-                  <a href="{% url 'confrere_support_edit' confrere.pk support.pk %}" class="btn btn-sm btn-outline-secondary rc-btn" aria-label="Modifier {{ support }}"><i class="bi bi-pencil" aria-hidden="true"></i> Modifier</a>
-                  <a href="{% url 'confrere_support_retirer' confrere.pk support.pk %}" class="btn btn-sm {% if support.archive %}btn-outline-secondary{% else %}btn-outline-danger{% endif %} rc-btn"
-                     aria-label="{% if support.archive %}Restaurer{% else %}Supprimer ou archiver{% endif %} {{ support }}">
-                    {% if support.archive %}Restaurer{% else %}Supprimer / archiver{% endif %}
-                  </a>
-                </div>
-              </td>
-            </tr>
-          {% empty %}
-            <tr><td colspan="6" class="text-center text-muted py-4">Aucun support enregistré pour ce confrère.</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
+              </tbody>
+            </table>
+          </div>
+          <div class="rc-pagination" data-client-pagination-controls hidden></div>
+        </section>
     </div>
-  </section>
+    <aside class="col-xl-4">
+      <section class="dl-card">
+          <div class="dl-card-head"><h2 class="h6 mb-0"><i class="bi bi-person-lines-fill" aria-hidden="true"></i>Coordonnées</h2></div>
+          <dl class="rc-contacts">
+            <div><dt><i class="bi bi-person" aria-hidden="true"></i> Contact</dt><dd>{{ confrere.nom_complet_contact|default:"—" }}</dd></div>
+            <div><dt><i class="bi bi-telephone" aria-hidden="true"></i> Téléphone</dt><dd>{% if confrere.telephone %}<a href="tel:{{ confrere.telephone }}">{{ confrere.telephone }}</a>{% else %}—{% endif %}</dd></div>
+            <div><dt><i class="bi bi-whatsapp" aria-hidden="true"></i> WhatsApp</dt><dd>{{ confrere.whatsapp|default:"—" }}</dd></div>
+            <div><dt><i class="bi bi-envelope" aria-hidden="true"></i> E-mail</dt><dd>{% if confrere.email %}<a href="mailto:{{ confrere.email }}">{{ confrere.email }}</a>{% else %}—{% endif %}</dd></div>
+          </dl>
+        </section>
+    </aside>
   </div>
   {% include 'inventory/includes/confrere_historique.html' %}
 {% endblock %}

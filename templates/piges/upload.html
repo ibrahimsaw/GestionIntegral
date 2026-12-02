@@ -1,13 +1,12 @@
 {% extends 'base.html' %}
+{% load static %}
 
 {% block title %}Ajouter des piges — {{ campagne.reference }}{% endblock %}
 
 {% block extra_head %}
-{% include 'partials/parcours_styles.html' %}
-<style>
-  .piges-upload-progress[hidden] { display: none !important; }
-  .piges-upload-progress .progress { height: 1rem; }
-</style>
+<link rel="stylesheet" href="{% static 'css/gestion-listes.css' %}">
+<link rel="stylesheet" href="{% static 'css/geoad-form.css' %}">
+<link rel="stylesheet" href="{% static 'css/piges-upload.css' %}?v=progression-drive">
 {% endblock %}
 
 {% block topbar_title %}
@@ -16,26 +15,18 @@
 {% endblock %}
 
 {% block content %}
-<div class="container-fluid py-3 gp-page gp-formulaire client-detail-page mx-auto">
-  <header class="cld-hero mb-3">
-    {% include 'partials/parcours_identite.html' with titre='Preuves photo de diffusion' reference=campagne.reference sous_titre=campagne.nom icone='bi-camera' only %}
+<div class="dl geoad-form-page piges-upload-page">
+  <header class="dl-intro" data-rubrique-bandeau="exploitation">
+    <div class="dl-intro-main">
+      <span class="dl-intro-icon" aria-hidden="true"><i class="bi bi-camera"></i></span>
+      <div><h1>Ajouter des piges</h1><p>{{ campagne.reference }} &middot; {{ campagne.nom }}</p></div>
+    </div>
+    {% if campagne.lien_piges %}
+    <a class="btn btn-sm btn-outline-light" href="{{ campagne.lien_piges }}" target="_blank" rel="noopener noreferrer">Ouvrir le dossier Drive</a>
+    {% endif %}
   </header>
-  <div class="card cld-panel">
-    <div class="card-body p-4">
-      <p class="text-muted mb-4">
-        Les photos seront ajoutées au dossier Drive existant de cette campagne.
-        Elles sont redimensionnées et converties en JPEG avant l'envoi.
-      </p>
-
-      {% if campagne.lien_piges %}
-        <div class="alert alert-info d-flex align-items-center justify-content-between flex-wrap gap-2">
-          <span><i class="bi bi-link-45deg me-1"></i>Un dossier partagé existe déjà ; son lien restera inchangé.</span>
-          <a class="btn btn-sm btn-outline-primary" href="{{ campagne.lien_piges }}" target="_blank" rel="noopener noreferrer">
-            Ouvrir le dossier
-          </a>
-        </div>
-      {% endif %}
-
+  <div class="geoad-form-card">
+    <div class="card-body">
       <form method="post" enctype="multipart/form-data" novalidate>
         {% csrf_token %}
 
@@ -45,6 +36,29 @@
           {% endif %}
         </div>
 
+        {% if retour_lot %}
+          <div class="row g-3 align-items-end mb-4">
+            <div class="col-sm-5 col-lg-3">
+              <label class="form-label fw-semibold" for="{{ form.date_prise.id_for_label }}">{{ form.date_prise.label }}</label>
+              {{ form.date_prise }}
+              {% for erreur in form.date_prise.errors %}<div class="invalid-feedback d-block">{{ erreur }}</div>{% endfor %}
+            </div>
+            <div class="col-sm-7 col-lg-9">
+              <p class="small text-body-secondary mb-0">Plusieurs fichiers par face. JPG, PNG et WEBP jusqu’à 10 Mo, MP4 jusqu’à 50 Mo. Maximum 20 fichiers par envoi.</p>
+            </div>
+          </div>
+          <div class="piges-upload-grid mb-4">
+            {% for groupe in groupes_piges %}
+              {% include 'piges/ligne_lot.html' with groupe=groupe only %}
+            {% empty %}
+              <div class="dl-empty">
+                <i class="bi bi-camera" aria-hidden="true"></i>
+                <h2>Aucun emplacement disponible pour les piges</h2>
+                {% if par_pose %}<p>Terminez le bon de pose pour ouvrir le dépôt.</p>{% endif %}
+              </div>
+            {% endfor %}
+          </div>
+        {% else %}
         {% if pose %}
         <div class="mb-3"><strong>Pose</strong> · {{ pose.emplacement }}</div>
         {% else %}
@@ -54,7 +68,7 @@
           {% for error in form.ligne.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
           <div class="form-text">
             Seuls les supports et emplacements de cette campagne sans pige Drive existante sont proposés.
-            Vous pouvez joindre jusqu’à 20 photos pour la ligne sélectionnée.
+            Vous pouvez joindre jusqu’à 20 fichiers pour la ligne sélectionnée.
           </div>
         </div>
         {% endif %}
@@ -67,33 +81,40 @@
 
         <div class="mb-4">
           <label class="form-label fw-semibold" for="{{ form.photos.id_for_label }}">{{ form.photos.label }}</label>
-          {{ form.photos }}
+          {% include 'piges/champ_depot.html' with champ=form.photos only %}
           {% for error in form.photos.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
           <div class="form-text">{{ form.photos.help_text }}</div>
         </div>
+        {% endif %}
 
-        <div id="upload-progress" class="piges-upload-progress mb-4" hidden aria-live="polite">
-          <div class="d-flex justify-content-between align-items-center small mb-2">
-            <span id="upload-progress-label">Préparation de l'envoi…</span>
-            <span id="upload-progress-percent" class="fw-semibold"></span>
+        <section id="upload-progress" class="piges-upload-progress mb-4" aria-labelledby="upload-progress-title" hidden>
+          <h2 id="upload-progress-title" class="h6 mb-3"><i class="bi bi-cloud-arrow-up me-2 text-primary" aria-hidden="true"></i>Progression du dépôt</h2>
+          <div class="piges-progress-etapes">
+            <div>
+              <div class="d-flex justify-content-between gap-2 small mb-2">
+                <span class="fw-semibold">Vers Integral</span>
+                <span id="upload-progress-percent">0 %</span>
+              </div>
+              <progress class="piges-progress-bar" id="upload-progress-bar" max="100" value="0" aria-label="Progression de l'envoi des fichiers"></progress>
+            </div>
+            <div>
+              <div class="d-flex justify-content-between gap-2 small mb-2">
+                <span class="fw-semibold">Enregistrés sur Drive</span>
+                <span id="drive-progress-count">En attente</span>
+              </div>
+              <progress class="piges-progress-bar" id="drive-progress-bar" max="1" value="0" aria-label="Fichiers enregistrés sur Drive"></progress>
+            </div>
           </div>
-          <div class="progress" role="progressbar" aria-label="Progression de l'envoi des photos"
-               aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-            <div id="upload-progress-bar" class="progress-bar progress-bar-striped progress-bar-animated"
-                 style="width:0%"></div>
-          </div>
-          <div class="form-text mt-2">
-            Une fois les photos transmises, elles sont traitées et envoyées sur Google Drive.
-            Gardez cette page ouverte jusqu'à la fin.
-          </div>
-        </div>
+          <p id="upload-progress-label" class="small text-body-secondary text-break mt-3 mb-0" role="status"></p>
+          <a id="upload-result-link" class="btn btn-sm btn-outline-primary mt-3" hidden>Voir les piges</a>
+        </section>
 
         <div class="d-flex justify-content-between flex-wrap gap-2">
-          <a href="{% if pose %}{% url 'campagne_pose_pige' campagne.pk pose.pk %}{% else %}{% url 'campagne_detail' campagne.pk %}{% endif %}" class="btn btn-outline-secondary">
+          <a href="{% if retour_lot %}{{ retour_lot }}{% elif pose %}{% url 'campagne_suivi' campagne.pk %}#piges{% else %}{% url 'campagne_detail' campagne.pk %}#piges{% endif %}" class="btn btn-outline-secondary">
             <i class="bi bi-arrow-left me-1"></i>{% if pose %}Retour à la pige{% else %}Retour à la campagne{% endif %}
           </a>
-          <button id="upload-submit" type="submit" class="btn btn-primary">
-            <i class="bi bi-cloud-arrow-up-fill me-1"></i>Envoyer les photos
+          <button id="upload-submit" type="submit" class="btn btn-primary"{% if retour_lot and not groupes_piges %} disabled{% endif %}>
+            <i class="bi bi-cloud-arrow-up-fill me-1"></i>Envoyer les preuves
           </button>
         </div>
       </form>
@@ -110,93 +131,212 @@
     if (!form || !progressContainer) return;
 
     const progressBar = document.getElementById('upload-progress-bar');
-    const progressTrack = progressContainer.querySelector('[role="progressbar"]');
+    const driveBar = document.getElementById('drive-progress-bar');
+    const driveCount = document.getElementById('drive-progress-count');
+    const resultLink = document.getElementById('upload-result-link');
     const progressLabel = document.getElementById('upload-progress-label');
     const progressPercent = document.getElementById('upload-progress-percent');
     const errorBox = document.getElementById('upload-errors');
     const submitButton = document.getElementById('upload-submit');
 
-    function setProgress(percent) {
-      const value = Math.max(0, Math.min(100, Math.round(percent)));
-      progressBar.style.width = value + '%';
-      progressTrack.setAttribute('aria-valuenow', String(value));
-      progressPercent.textContent = value + '%';
-    }
+    form.querySelectorAll('[data-piges-dropzone]').forEach((zone) => {
+      const input = zone.querySelector('input[type="file"]');
+      const selection = zone.querySelector('[data-piges-selection]');
+      const noms = zone.querySelector('[data-piges-noms]');
+      const erreur = zone.querySelector('[data-piges-erreur]');
+      const apercus = zone.querySelector('[data-piges-apercus]');
+      let fichiers = [];
+      let urls = [];
+      const annoncer = (message = '') => {
+        erreur.textContent = message;
+        erreur.hidden = !message;
+      };
+      const actualiser = () => {
+        fichiers = Array.from(input.files);
+        selection.hidden = !fichiers.length;
+        noms.textContent = fichiers.length === 1 ? '1 fichier sélectionné' : `${fichiers.length} fichiers sélectionnés`;
+        apercus.replaceChildren();
+        urls.forEach((url) => URL.revokeObjectURL(url));
+        urls = [];
+        fichiers.forEach((fichier, index) => {
+          const video = /\.mp4$/i.test(fichier.name);
+          const carte = document.createElement('figure');
+          carte.className = 'piges-apercu mb-0';
+          if (/\.(jpe?g|png|webp|mp4)$/i.test(fichier.name)) {
+            const media = document.createElement(video ? 'video' : 'img');
+            const url = URL.createObjectURL(fichier);
+            urls.push(url);
+            media.src = url;
+            if (video) {
+              media.controls = true;
+              media.preload = 'metadata';
+              media.setAttribute('aria-label', fichier.name);
+            } else {
+              media.alt = '';
+            }
+            carte.append(media);
+          }
+          const description = document.createElement('figcaption');
+          description.className = 'small p-2';
+          description.textContent = fichier.name;
+          const retirer = document.createElement('button');
+          retirer.type = 'button';
+          retirer.className = 'btn btn-sm btn-outline-secondary d-block mt-1';
+          retirer.textContent = 'Retirer';
+          retirer.setAttribute('aria-label', `Retirer ${fichier.name}`);
+          retirer.addEventListener('click', () => {
+            remplacer(fichiers.filter((_, position) => position !== index));
+            input.focus();
+          });
+          description.append(retirer);
+          carte.append(description);
+          apercus.append(carte);
+        });
+        annoncer();
+      };
+      const remplacer = (choix) => {
+        try {
+          const transfert = new DataTransfer();
+          choix.forEach((fichier) => transfert.items.add(fichier));
+          input.files = transfert.files;
+          actualiser();
+        } catch {
+          actualiser();
+          annoncer('Sur cet appareil, utilisez le sélecteur pour modifier les fichiers.');
+        }
+      };
+      const ajouter = (choix) => remplacer([...fichiers, ...choix]);
 
-    function restoreForm(message) {
-      errorBox.textContent = message;
-      errorBox.hidden = false;
-      progressContainer.hidden = true;
-      submitButton.disabled = false;
-      submitButton.innerHTML = '<i class="bi bi-cloud-arrow-up-fill me-1"></i>Réessayer l’envoi';
+      input.addEventListener('change', () => ajouter(input.files));
+      zone.querySelector('[data-piges-effacer]').addEventListener('click', () => {
+        input.value = '';
+        actualiser();
+        input.focus();
+      });
+
+      zone.addEventListener('dragover', (event) => {
+        if (!event.dataTransfer.types.includes('Files')) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'copy';
+        zone.classList.add('is-dragover');
+      });
+      zone.addEventListener('dragleave', (event) => {
+        if (!zone.contains(event.relatedTarget)) zone.classList.remove('is-dragover');
+      });
+      zone.addEventListener('drop', (event) => {
+        event.preventDefault();
+        zone.classList.remove('is-dragover');
+        if (event.dataTransfer.files.length) ajouter(event.dataTransfer.files);
+      });
+    });
+    function setProgress(percent) {
+      const valeur = Math.max(0, Math.min(100, Math.round(percent)));
+      progressBar.value = valeur;
+      progressPercent.textContent = `${valeur} %`;
     }
 
     form.addEventListener('submit', (event) => {
       event.preventDefault();
-      errorBox.hidden = true;
-      errorBox.textContent = '';
-      progressContainer.hidden = false;
-      progressLabel.textContent = 'Transfert des photos vers le serveur…';
-      progressPercent.textContent = '0%';
-      progressBar.classList.remove('progress-bar-striped', 'progress-bar-animated');
-      setProgress(0);
+      if (submitButton.disabled) return;
+      const donnees = new FormData(form);
+      const champs = form.querySelectorAll('input:not([disabled]), select:not([disabled]), [data-piges-dropzone] button:not([disabled])');
+      champs.forEach((champ) => { champ.disabled = true; });
       submitButton.disabled = true;
+      errorBox.hidden = true;
+      resultLink.hidden = true;
+      progressContainer.hidden = false;
+      progressContainer.dataset.etat = 'en-cours';
+      progressLabel.textContent = 'Transfert des fichiers vers le serveur…';
+      driveBar.max = 1;
+      driveBar.value = 0;
+      driveCount.textContent = 'En attente';
+      setProgress(0);
 
       const request = new XMLHttpRequest();
       request.open('POST', form.action || window.location.href);
-      request.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+      request.setRequestHeader('Accept', 'application/x-ndjson');
       request.timeout = 15 * 60 * 1000;
+      let position = 0;
+      let driveDemarre = false;
+      let termine = false;
+
+      function afficherErreur(message, reessayer) {
+        progressContainer.dataset.etat = 'erreur';
+        progressLabel.textContent = message;
+        if (reessayer) {
+          champs.forEach((champ) => { champ.disabled = false; });
+          submitButton.disabled = false;
+        }
+      }
+
+      function lireProgression() {
+        if (!request.getResponseHeader('Content-Type')?.startsWith('application/x-ndjson')) return;
+        let fin = request.responseText.indexOf('\n', position);
+        while (fin !== -1) {
+          const donnees = JSON.parse(request.responseText.slice(position, fin));
+          position = fin + 1;
+          fin = request.responseText.indexOf('\n', position);
+          driveDemarre = true;
+          driveBar.max = donnees.total;
+          driveBar.value = donnees.envoyes;
+          driveCount.textContent = `${donnees.envoyes} / ${donnees.total}`;
+          if (donnees.phase === 'drive') {
+            progressLabel.textContent = donnees.fichier
+              ? `Envoi sur Drive : ${donnees.fichier}`
+              : 'Enregistrement des preuves sur Drive…';
+            continue;
+          }
+
+          termine = true;
+          if (donnees.erreur) {
+            afficherErreur(
+              `Envoi interrompu. ${donnees.envoyes} fichier(s) enregistré(s) sur ${donnees.total}. ${donnees.erreur}`,
+              donnees.envoyes === 0,
+            );
+          } else {
+            progressContainer.dataset.etat = 'termine';
+            progressLabel.textContent = 'Toutes les preuves sont enregistrées sur Drive.';
+          }
+          if (donnees.envoyes > 0) {
+            resultLink.href = donnees.destination;
+            resultLink.hidden = false;
+          }
+        }
+      }
 
       request.upload.addEventListener('progress', (progressEvent) => {
-        if (!progressEvent.lengthComputable) return;
-        const percent = progressEvent.total
-          ? (progressEvent.loaded / progressEvent.total) * 100
-          : 0;
-        setProgress(percent);
+        if (progressEvent.lengthComputable && progressEvent.total) {
+          setProgress(progressEvent.loaded / progressEvent.total * 100);
+        }
       });
 
       request.upload.addEventListener('load', () => {
-        progressLabel.textContent = 'Photos reçues. Envoi et traitement sur Google Drive en cours…';
-        progressPercent.textContent = '';
-        progressBar.classList.add('progress-bar-striped', 'progress-bar-animated');
-        progressBar.style.width = '100%';
-        progressTrack.removeAttribute('aria-valuenow');
+        setProgress(100);
+        progressLabel.textContent = 'Fichiers reçus par Integral. Vérification avant l’envoi sur Drive…';
       });
 
+      request.addEventListener('progress', lireProgression);
       request.addEventListener('load', () => {
-        if (request.status >= 200 && request.status < 400) {
-          const responseUrl = new URL(request.responseURL || window.location.href);
-          const requestUrl = new URL(form.action || window.location.href, window.location.href);
-          if (responseUrl.pathname !== requestUrl.pathname) {
-            window.location.assign(responseUrl.href);
-            return;
-          }
+        lireProgression();
+        if (termine) return;
+        if (driveDemarre) {
+          afficherErreur('Le suivi a été interrompu. Vérifiez les piges enregistrées avant de relancer.', false);
+          return;
         }
 
-        let message = 'L’envoi a échoué. Vérifiez les photos puis réessayez.';
-        if (request.responseText) {
-          const responseDocument = new DOMParser().parseFromString(request.responseText, 'text/html');
-          const errors = responseDocument.querySelectorAll(
-            '#upload-errors, .invalid-feedback.d-block'
-          );
-          const details = Array.from(errors)
-            .map((error) => error.textContent.trim())
-            .filter(Boolean);
-          if (details.length) message = details.join(' ');
-        }
-        restoreForm(message);
+        const responseDocument = new DOMParser().parseFromString(request.responseText, 'text/html');
+        const erreurs = responseDocument.querySelectorAll('#upload-errors, .invalid-feedback.d-block');
+        const message = Array.from(erreurs, (elt) => elt.textContent.trim()).filter(Boolean).join(' ');
+        afficherErreur(message || 'L’envoi a échoué. Vérifiez les fichiers puis réessayez.', true);
       });
 
-      request.addEventListener('error', () => {
-        restoreForm('La connexion a été interrompue. Vérifiez votre réseau et réessayez.');
-      });
-      request.addEventListener('timeout', () => {
-        restoreForm('Le délai d’envoi est dépassé. Vérifiez si des photos ont été reçues avant de relancer.');
-      });
-      request.addEventListener('abort', () => {
-        restoreForm('L’envoi a été interrompu.');
-      });
-      request.send(new FormData(form));
+      const signalerInterruption = () => {
+        afficherErreur('Connexion interrompue. Vérifiez les piges enregistrées avant de relancer.', progressBar.value < 100 && !driveDemarre);
+      };
+      request.addEventListener('error', signalerInterruption);
+      request.addEventListener('timeout', signalerInterruption);
+      request.addEventListener('abort', signalerInterruption);
+      request.send(donnees);
     });
   })();
 </script>

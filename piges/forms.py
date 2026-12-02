@@ -11,8 +11,10 @@ from campaigns.models import LigneCampagne
 from .models import PigeFichier
 
 MAX_IMAGE_SIZE = 10 * 1024 * 1024
+MAX_VIDEO_SIZE = 50 * 1024 * 1024
 MAX_FILES_PER_UPLOAD = 20
 ALLOWED_IMAGE_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.webp'}
+ACCEPT_PREUVES = '.jpg,.jpeg,.png,.webp,.mp4'
 
 
 class MultipleFileInput(forms.ClearableFileInput):
@@ -25,7 +27,7 @@ class MultipleImageField(forms.FileField):
     def __init__(self, *args, **kwargs):
         kwargs.setdefault('widget', MultipleFileInput(attrs={
             'multiple': True,
-            'accept': '.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp',
+            'accept': ACCEPT_PREUVES,
             'class': 'form-control',
         }))
         super().__init__(*args, **kwargs)
@@ -39,22 +41,36 @@ class MultipleImageField(forms.FileField):
         files = list(data) if isinstance(data, (list, tuple)) else [data]
         if len(files) > MAX_FILES_PER_UPLOAD:
             raise ValidationError(
-                f"Vous pouvez envoyer au maximum {MAX_FILES_PER_UPLOAD} photos par envoi."
+                f"Vous pouvez envoyer au maximum {MAX_FILES_PER_UPLOAD} fichiers par envoi."
             )
 
         cleaned_files = []
         for uploaded_file in files:
             cleaned_file = super().clean(uploaded_file, initial)
-            self._validate_image(cleaned_file)
+            if Path(cleaned_file.name).suffix.lower() == '.mp4':
+                self._validate_video(cleaned_file)
+            else:
+                self._validate_image(cleaned_file)
             cleaned_files.append(cleaned_file)
         return cleaned_files
+
+    @staticmethod
+    def _validate_video(uploaded_file):
+        if uploaded_file.size > MAX_VIDEO_SIZE:
+            raise ValidationError("Chaque vidéo MP4 doit faire 50 Mo maximum.")
+        try:
+            header = uploaded_file.read(12)
+            if len(header) != 12 or header[4:8] != b'ftyp' or header[8:12] == b'qt  ':
+                raise ValidationError("Choisissez un fichier vidéo MP4 valide.")
+        finally:
+            uploaded_file.seek(0)
 
     @staticmethod
     def _validate_image(uploaded_file):
         extension = Path(uploaded_file.name).suffix.lower()
         if extension not in ALLOWED_IMAGE_EXTENSIONS:
             raise ValidationError(
-                "Formats acceptés : JPG, JPEG, PNG et WEBP."
+                "Formats acceptés : JPG, JPEG, PNG, WEBP et MP4."
             )
         if uploaded_file.size > MAX_IMAGE_SIZE:
             raise ValidationError(
@@ -93,14 +109,14 @@ class PigesUploadForm(forms.Form):
     date_prise = forms.DateField(
         label="Date de prise de vue",
         initial=timezone.localdate,
-        widget=forms.DateInput(attrs={'class': 'form-control', 'type': 'date'}),
+        widget=forms.DateInput(format='%Y-%m-%d', attrs={'class': 'form-control', 'type': 'date'}),
     )
     photos = MultipleImageField(
-        label="Photos de preuve",
-        help_text="JPG, JPEG, PNG ou WEBP ; 10 Mo maximum par photo, 20 photos par envoi.",
+        label="Photos ou vidéos de preuve",
+        help_text="JPG, JPEG, PNG ou WEBP (10 Mo par photo) ou MP4 (50 Mo par vidéo), 20 fichiers par envoi.",
     )
 
-    def __init__(self, *args, campagne, pose=None, **kwargs):
+    def __init__(self, *args, campagne, pose=None, par_face=False, **kwargs):
         super().__init__(*args, **kwargs)
         self.pose = pose
         if pose:
@@ -117,19 +133,21 @@ class PigesUploadForm(forms.Form):
         lignes_couvertes = piges_existantes.exclude(ligne_id__isnull=True).values_list(
             'ligne_id', flat=True,
         )
-        supports_couverts = set(piges_existantes.exclude(support_id__isnull=True).values_list(
+        piges_par_support = piges_existantes.filter(ligne__isnull=True) if par_face else piges_existantes
+        supports_couverts = set(piges_par_support.exclude(support_id__isnull=True).values_list(
             'support_id', flat=True,
         ))
-        supports_couverts.update(
-            piges_existantes.exclude(ligne__support_id__isnull=True).values_list(
-                'ligne__support_id', flat=True,
+        if not par_face:
+            supports_couverts.update(
+                piges_existantes.exclude(ligne__support_id__isnull=True).values_list(
+                    'ligne__support_id', flat=True,
+                )
             )
-        )
-        supports_couverts.update(
-            piges_existantes.exclude(ligne__face__support_id__isnull=True).values_list(
-                'ligne__face__support_id', flat=True,
+            supports_couverts.update(
+                piges_existantes.exclude(ligne__face__support_id__isnull=True).values_list(
+                    'ligne__face__support_id', flat=True,
+                )
             )
-        )
         lignes = lignes.exclude(pk__in=lignes_couvertes)
         if supports_couverts:
             lignes = lignes.exclude(
@@ -143,7 +161,10 @@ class PigesUploadForm(forms.Form):
 
     def clean_date_prise(self):
         date_prise = self.cleaned_data['date_prise']
-        if self.pose and (date_prise < self.pose.date_pose or date_prise > timezone.localdate()):
+        if self.pose and (
+            date_prise > timezone.localdate()
+            or (self.pose.date_pose and date_prise < self.pose.date_pose)
+        ):
             raise ValidationError("La prise de vue doit avoir lieu entre la date de pose et aujourd’hui.")
         return date_prise
 
@@ -161,6 +182,40 @@ class PigesUploadForm(forms.Form):
                 f"{ligne.emplacement.marche.nom} · {ligne.emplacement.code}"
             )
         return str(ligne)
+
+
+class PigesLotForm(forms.Form):
+    date_prise = PigesUploadForm.base_fields['date_prise']
+
+    def __init__(self, *args, cibles, par_pose, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.cibles = cibles
+        self.par_pose = par_pose
+        for nom in cibles:
+            self.fields[nom] = MultipleImageField(required=False)
+
+    def clean_date_prise(self):
+        date = self.cleaned_data['date_prise']
+        if date > timezone.localdate():
+            raise ValidationError('La date de prise de vue ne peut pas être future.')
+        return date
+
+    def clean(self):
+        data = super().clean()
+        if any(nom not in self.cibles for nom in self.files):
+            raise ValidationError('Déposez les fichiers sur les faces ou emplacements affichés.')
+        selection = {nom: data[nom] for nom in self.cibles if data.get(nom)}
+        if not selection and not self.errors:
+            raise ValidationError('Ajoutez au moins un fichier.')
+        if sum(map(len, selection.values())) > MAX_FILES_PER_UPLOAD:
+            raise ValidationError(f'Envoyez au maximum {MAX_FILES_PER_UPLOAD} fichiers par dépôt.')
+        date = data.get('date_prise')
+        if self.par_pose and date:
+            for nom in selection:
+                date_pose = self.cibles[nom].date_pose
+                if date_pose and date < date_pose:
+                    self.add_error(nom, 'La prise de vue doit avoir lieu le jour de la pose ou après.')
+        return data
 
 
 class PigeFichierMetadataForm(forms.ModelForm):

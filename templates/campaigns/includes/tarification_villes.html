@@ -1,54 +1,89 @@
 {% if tarification.tarifs_lignes or tarification.frais_lignes %}
-<section class="card mb-4 rounded-3" aria-labelledby="tarification-villes-title">
-  <div class="card-header bg-white">
-    <h2 class="h6 mb-0" id="tarification-villes-title"><i class="bi bi-cash-coin text-primary me-2" aria-hidden="true"></i>Tarification par ville et format</h2>
+<section class="dr-panel dr-tarification" aria-labelledby="tarification-villes-title">
+  <div class="dr-panel-head">
+    <div class="dr-panel-heading">
+      <span class="dr-panel-icon"><i class="bi bi-cash-coin" aria-hidden="true"></i></span>
+      <h2 class="dr-panel-title" id="tarification-villes-title">Tarification par ville et format</h2>
+    </div>
   </div>
+
   {% if tarification.tarifs_lignes %}
-    <div class="table-responsive">
-      <table class="table table-sm align-middle mb-0">
-        <thead class="table-light"><tr><th scope="col">Format et ville</th><th scope="col">Faces</th>{% if not tarifs_nets %}<th scope="col">Tarif initial / face{% if demande.tarif_mensuel_demande %} / mois{% endif %}</th><th scope="col">Remise</th>{% endif %}<th scope="col">Tarif net / face{% if demande.tarif_mensuel_demande %} / mois{% endif %}</th><th scope="col" class="text-end">Sous-total</th></tr></thead>
-        <tbody>
-          {% for ligne in tarification.tarifs_lignes %}
-            <tr>
-              <th scope="row">{{ ligne.label }}<small class="text-muted d-block">{{ ligne.categorie }}</small></th>
-              <td>{{ ligne.quantite }}</td>
-              {% if not tarifs_nets %}
-                <td>{{ ligne.prix|floatformat:"-2g" }} FCFA</td>
-                <td>{% if ligne.remise %}{{ ligne.remise.valeur|floatformat:"-2g" }} {% if ligne.remise.unite == 'fcfa' %}FCFA / face{% else %}%{% endif %}{% else %}—{% endif %}</td>
-              {% endif %}
-              <td>{{ ligne.prix_net|floatformat:"-2g" }} FCFA</td>
-              <td class="text-end">{{ ligne.total|floatformat:"-2g" }} FCFA</td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
+  <div class="table-responsive" tabindex="0" role="region" aria-label="Tarifs de diffusion">
+    <table class="table dr-tarifs-table align-middle mb-0">
+      <thead>
+        <tr>
+          <th scope="col">Format et ville</th>
+          <th scope="col" class="text-center">Faces</th>
+          {% if not tarifs_nets %}
+          <th scope="col" class="text-end">Tarif initial<small>par face{% if demande.tarif_mensuel_demande %} / mois{% endif %}</small></th>
+          <th scope="col" class="text-end">Remise</th>
+          {% endif %}
+          <th scope="col" class="text-end">Tarif net<small>par face{% if demande.tarif_mensuel_demande %} / mois{% endif %}</small></th>
+          <th scope="col" class="text-end">Sous-total</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ligne in tarification.tarifs_lignes %}
+        <tr>
+          <th scope="row">
+            {{ ligne.label }}
+            {% if ligne.categorie %}<small>{{ ligne.categorie }}</small>{% endif %}
+          </th>
+          <td class="text-center text-nowrap">{{ ligne.quantite }}</td>
+          {% if not tarifs_nets %}
+          <td class="text-end text-nowrap">{{ ligne.prix|floatformat:"-2g" }}</td>
+          <td class="text-end text-nowrap">
+            {% if ligne.remise %}
+              {{ ligne.remise.valeur|floatformat:"-2g" }}{% if ligne.remise.unite == 'fcfa' %}<small>par face</small>{% else %} %{% endif %}
+            {% else %}&mdash;{% endif %}
+          </td>
+          {% endif %}
+          <td class="text-end text-nowrap fw-semibold">{{ ligne.prix_net|floatformat:"-2g" }}</td>
+          <td class="text-end text-nowrap fw-semibold">{{ ligne.total|floatformat:"-2g" }} <small class="d-inline">FCFA</small></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
   {% endif %}
+
   {% if tarification.frais_lignes %}
-    <div class="table-responsive">
-      <table class="table table-sm align-middle mb-0">
-        <thead class="table-light"><tr><th scope="col">Format et ville</th><th scope="col">Faces</th><th scope="col">Pose / face</th><th scope="col">Impression</th></tr></thead>
-        <tbody>
-          {% for ligne in tarification.frais_lignes %}
-            <tr>
-              <th scope="row">{{ ligne.label }}</th>
-              <td>{{ ligne.quantite }}</td>
-              <td>{{ ligne.affichage|floatformat:"-2g" }} FCFA</td>
-              <td>
-                {% for article in ligne.impressions %}
-                  <div>{{ article.label }} · {{ article.quantite }} × {{ article.prix|floatformat:"-2g" }} FCFA = {{ article.total|floatformat:"-2g" }} FCFA</div>
-                {% empty %}
-                  {% if ligne.impression %}{{ ligne.impression|floatformat:"-2g" }} FCFA / face{% else %}—{% endif %}
-                {% endfor %}
-              </td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
+  <div class="table-responsive{% if tarification.tarifs_lignes %} dr-tarifs-frais{% endif %}" tabindex="0" role="region" aria-label="Frais de pose et d’impression">
+    <table class="table dr-tarifs-table align-middle mb-0">
+      <thead>
+        <tr>
+          <th scope="col">Format et ville</th>
+          <th scope="col" class="text-center">Faces</th>
+          <th scope="col" class="text-end">Pose<small>par face</small></th>
+          <th scope="col">Impression</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ligne in tarification.frais_lignes %}
+        <tr>
+          <th scope="row">{{ ligne.label }}</th>
+          <td class="text-center text-nowrap">{{ ligne.quantite }}</td>
+          <td class="text-end text-nowrap">{{ ligne.affichage|floatformat:"-2g" }}</td>
+          <td>
+            {% for article in ligne.impressions %}
+            <div class="dr-tarifs-article">
+              <strong>{{ article.label }}</strong>
+              <small>{{ article.quantite }} &times; {{ article.prix|floatformat:"-2g" }} = <span class="text-nowrap">{{ article.total|floatformat:"-2g" }} FCFA</span></small>
+            </div>
+            {% empty %}
+              {% if ligne.impression %}{{ ligne.impression|floatformat:"-2g" }}<small>par face</small>{% else %}&mdash;{% endif %}
+            {% endfor %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
   {% endif %}
-  <div class="card-footer bg-light d-flex justify-content-between gap-2">
-    <strong>Total</strong><strong>{{ tarification.total_estimatif|floatformat:"-2g" }} FCFA</strong>
+
+  <div class="dr-tarifs-total">
+    <strong>Total estimatif</strong>
+    <strong class="text-nowrap">{{ tarification.total_estimatif|floatformat:"-2g" }} FCFA</strong>
   </div>
 </section>
 {% endif %}

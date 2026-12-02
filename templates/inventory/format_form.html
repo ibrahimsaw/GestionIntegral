@@ -5,60 +5,26 @@
 
 {% block topbar_title %}
   <div class="d-flex align-items-center gap-2">
-    <i class="bi bi-aspect-ratio" style="color:var(--color-primary)"></i>
+    <i class="bi bi-aspect-ratio text-primary" aria-hidden="true"></i>
     <span class="fw-bold">{{ title }}</span>
   </div>
 {% endblock %}
 
+{% block extra_head %}
+  <link rel="stylesheet" href="{% static 'css/gestion-listes.css' %}?v=20261118">
+  <link rel="stylesheet" href="{% static 'css/formats.css' %}">
+{% endblock %}
+
 {% block content %}
-<div class="container-fluid py-3">
+<div class="dl formats-page">
 
-  {# ── BREADCRUMB ── #}
-  <div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2" style="font-size:0.83rem;">
-    <div class="d-flex align-items-center gap-2 flex-wrap">
-      <a href="{% url 'format_list' %}" class="d-inline-flex align-items-center gap-1 text-muted text-decoration-none">
-        <i class="bi bi-arrow-left"></i> Formats
-      </a>
-      <span class="text-muted">/</span>
-      <span class="fw-bold text-dark">{% if object %}Modifier {{ object.code }}{% else %}Nouveau Format{% endif %}</span>
-    </div>
-
-    <a href="{% url 'format_list' %}" class="btn btn-outline-secondary btn-sm" style="border-radius:8px; font-size:0.78rem; font-weight:600;">
-      <i class="bi bi-grid-1x2 me-1"></i>Tous les Formats
+  <header class="dl-intro" data-rubrique-bandeau="format">
+    {% include 'partials/format_intro.html' with titre=title description=object.code only %}
+    <a href="{% url 'format_list' %}" class="btn btn-outline-light">
+      <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Tous les formats
     </a>
-  </div>
+  </header>
 
-  {# ── HERO BANDEAU ── #}
-  <div class="mb-4 p-4 d-flex align-items-center justify-content-between flex-wrap gap-3"
-       style="background:linear-gradient(135deg,var(--color-primary) 0%,#1e40af 100%); border-radius:8px !important; color:#fff; box-shadow:0 8px 24px rgba(15,23,42,0.12); position:relative; overflow:hidden;">
-    <div style="position:absolute;right:-20px;top:-20px;width:150px;height:150px;border-radius:50%;background:rgba(147,46,43,0.12);pointer-events:none;"></div>
-    
-    <div class="d-flex align-items-center gap-3">
-      <div class="d-flex align-items-center justify-content-center flex-shrink-0"
-           style="width:58px;height:58px;border-radius:8px !important;background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.15);font-size:1.6rem;color:#60a5fa;">
-        <i class="bi bi-aspect-ratio-fill"></i>
-      </div>
-      <div>
-        <div style="font-size:0.7rem;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:rgba(255,255,255,0.55);">
-          Inventaire & Gabarits Publicitaires
-        </div>
-        <h1 class="mb-0 fw-bold" style="font-size:1.5rem;letter-spacing:-0.03em;color:#fff;">
-          {% if object %}Modifier le Format <span style="color:#60a5fa;">{{ object.code }}</span>{% else %}Créer un Format Publicitaire{% endif %}
-        </h1>
-        <div class="mt-1" style="font-size:0.8rem;color:rgba(255,255,255,0.7);">
-          Définissez le code, les dimensions, la surface en m² et la catégorie de ce gabarit.
-        </div>
-      </div>
-    </div>
-
-    <div class="d-none d-md-block text-end">
-      <span class="badge" style="background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.2);color:#fff;border-radius:8px;font-size:0.75rem;padding:6px 12px;">
-        <i class="bi bi-bounding-box-circles me-1 text-info"></i>Gabarit d'affichage
-      </span>
-    </div>
-  </div>
-
-  {# ── GRILLE PRINCIPALE ── #}
   <div class="row g-4">
 
     {# ── COLONNE FORMULAIRE (GAUCHE) ── #}
@@ -75,24 +41,21 @@
         {% endif %}
 
         {# ── SECTION 1 : IDENTIFICATION & CATÉGORISATION ── #}
-        <div class="card shadow-sm mb-4" style="border-radius:8px !important; border:1px solid #e2e8f0; overflow:hidden;">
-          <div class="card-header bg-white py-3 px-4 d-flex align-items-center justify-content-between border-bottom">
+        <div class="dl-card mb-4">
+          <div class="dl-card-head flex-wrap justify-content-start">
             <div class="d-flex align-items-center gap-2">
-              <div class="d-flex align-items-center justify-content-center"
-                   style="width:32px;height:32px;border-radius:8px !important;background:rgba(147,46,43,0.08);color:#932e2b;font-size:0.95rem;">
-                <i class="bi bi-tag-fill"></i>
-              </div>
-              <span class="fw-bold text-dark" style="font-size:0.92rem;">1. Identification & Catégorisation</span>
+              <i class="bi bi-tag-fill"></i>
+              <span class="fw-bold text-dark" style="font-size:0.92rem;">Identification &amp; catégorisation</span>
             </div>
             <span class="badge bg-light text-muted border" style="font-size:0.7rem; border-radius:8px;">Obligatoire *</span>
           </div>
 
-          <div class="card-body p-4">
+          <div class="card-body p-3 p-md-4">
             <div class="row g-4">
 
               {# Champ Code #}
               <div class="col-md-6">
-                <label class="form-label" for="{{ form.code.id_for_label }}" style="font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.4px;color:#475569;">
+                <label class="form-label" for="{{ form.code.id_for_label }}">
                   Code Format <span class="text-danger">*</span>
                 </label>
                 <div class="input-group">
@@ -117,7 +80,7 @@
 
               {# Champ Catégorie #}
               <div class="col-md-6">
-                <label class="form-label" for="{{ form.categorie.id_for_label }}" style="font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.4px;color:#475569;">
+                <label class="form-label" for="{{ form.categorie.id_for_label }}">
                   Catégorie <span class="text-danger">*</span>
                 </label>
                 <div class="input-group">
@@ -145,26 +108,23 @@
         </div>
 
         {# ── SECTION 2 : DIMENSIONS & SUPERFICIE ── #}
-        <div class="card shadow-sm mb-4" style="border-radius:8px !important; border:1px solid #e2e8f0; overflow:hidden;">
-          <div class="card-header bg-white py-3 px-4 d-flex align-items-center justify-content-between border-bottom">
+        <div class="dl-card mb-4">
+          <div class="dl-card-head flex-wrap justify-content-start">
             <div class="d-flex align-items-center gap-2">
-              <div class="d-flex align-items-center justify-content-center"
-                   style="width:32px;height:32px;border-radius:8px !important;background:rgba(37,99,235,0.08);color:#2563eb;font-size:0.95rem;">
-                <i class="bi bi-rulers"></i>
-              </div>
-              <span class="fw-bold text-dark" style="font-size:0.92rem;">2. Mesures & Superficie</span>
+              <i class="bi bi-rulers"></i>
+              <span class="fw-bold text-dark" style="font-size:0.92rem;">Dimensions et superficie</span>
             </div>
             <button type="button" id="btn-calc-surface" class="btn btn-link p-0 text-decoration-none" style="font-size:0.75rem;color:var(--color-primary);font-weight:600;">
               <i class="bi bi-calculator me-1"></i>Calculer la surface
             </button>
           </div>
 
-          <div class="card-body p-4">
+          <div class="card-body p-3 p-md-4">
             <div class="row g-4">
 
               {# Dimensions #}
               <div class="col-md-6">
-                <label class="form-label" for="{{ form.dimensions.id_for_label }}" style="font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.4px;color:#475569;">
+                <label class="form-label" for="{{ form.dimensions.id_for_label }}">
                   Dimensions (L × H)
                 </label>
                 <div class="input-group">
@@ -189,7 +149,7 @@
 
               {# Superficie #}
               <div class="col-md-6">
-                <label class="form-label" for="{{ form.superficie.id_for_label }}" style="font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.4px;color:#475569;">
+                <label class="form-label" for="{{ form.superficie.id_for_label }}">
                   Superficie (en m²)
                 </label>
                 <div class="input-group">
@@ -219,7 +179,7 @@
           </div>
 
           {# ── PIED DE FORMULAIRE (ACTIONS) ── #}
-          <div class="card-footer bg-light py-3 px-4 d-flex align-items-center justify-content-between flex-wrap gap-2 border-top">
+          <div class="formats-actions py-3 px-3 px-md-4 d-flex align-items-center justify-content-between flex-wrap gap-2">
             <a href="{% url 'format_list' %}" class="btn btn-outline-secondary px-3" style="border-radius:8px;font-size:0.83rem;font-weight:600;">
               <i class="bi bi-x me-1"></i>Annuler
             </a>
@@ -239,21 +199,18 @@
     <div class="col-lg-5 col-xl-4">
 
       {# ── CARTE APERÇU DU GABARIT VISUEL ── #}
-      <div class="card shadow-sm mb-4" style="border-radius:8px !important; border:1px solid #e2e8f0; overflow:hidden;">
-        <div class="card-header bg-white py-3 px-4 d-flex align-items-center gap-2 border-bottom">
-          <div class="d-flex align-items-center justify-content-center"
-               style="width:30px;height:30px;border-radius:8px !important;background:rgba(147,46,43,0.08);color:#932e2b;font-size:0.9rem;">
-            <i class="bi bi-eye-fill"></i>
-          </div>
+      <div class="dl-card mb-4">
+        <div class="dl-card-head flex-wrap justify-content-start">
+          <i class="bi bi-eye-fill"></i>
           <span class="fw-bold text-dark" style="font-size:0.88rem;">Aperçu Visuel du Gabarit</span>
         </div>
-        <div class="card-body p-4 text-center">
+        <div class="card-body p-3 p-md-4 text-center">
 
           {# Boîte de simulation de proportion #}
           <div class="d-flex align-items-center justify-content-center mx-auto mb-3"
-               style="height:140px; background:#f8fafc; border:2px dashed #cbd5e1; border-radius:8px; position:relative; overflow:hidden;">
+               style="height:140px; background:var(--bs-tertiary-bg); border:2px dashed var(--bs-border-color); border-radius:8px; position:relative; overflow:hidden;">
             <div id="ratio-box"
-                 style="width:120px; height:90px; background:linear-gradient(135deg, #932e2b 0%, #1e40af 100%); border-radius:6px; box-shadow:0 4px 12px rgba(0,0,0,0.15); display:flex; align-items:center; justify-content:center; color:#fff; font-weight:bold; font-size:0.85rem; transition:all 0.3s ease;">
+                 style="width:120px; height:90px; background:var(--color-primary); border-radius:6px; box-shadow:0 4px 12px rgba(0,0,0,0.15); display:flex; align-items:center; justify-content:center; color:var(--bs-white); font-weight:bold; font-size:0.85rem; transition:all 0.3s ease;">
               <span id="preview-code-tag">4x3</span>
             </div>
           </div>
@@ -276,17 +233,14 @@
       </div>
 
       {# ── CARTE GABARITS DE RÉFÉRENCE ── #}
-      <div class="card shadow-sm" style="border-radius:8px !important; border:1px solid #e2e8f0; overflow:hidden;">
-        <div class="card-header bg-white py-3 px-4 d-flex align-items-center gap-2 border-bottom">
-          <div class="d-flex align-items-center justify-content-center"
-               style="width:30px;height:30px;border-radius:8px !important;background:rgba(30,64,175,0.08);color:#1e40af;font-size:0.9rem;">
-            <i class="bi bi-info-circle-fill"></i>
-          </div>
+      <div class="dl-card">
+        <div class="dl-card-head flex-wrap justify-content-start">
+          <i class="bi bi-info-circle-fill"></i>
           <span class="fw-bold text-dark" style="font-size:0.88rem;">Gabarits Standards du Secteur</span>
         </div>
         <div class="card-body p-3 d-flex flex-column gap-2" style="font-size:0.8rem;">
           
-          <div class="p-2.5 d-flex align-items-center justify-content-between rounded" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px !important;padding: 0.4rem 0.5rem;">
+          <div class="p-2.5 d-flex align-items-center justify-content-between rounded" style="background:var(--bs-tertiary-bg); border:1px solid var(--bs-border-color); border-radius:8px !important;padding: 0.4rem 0.5rem;">
             <div>
               <strong class="text-dark">Panneau 4×3</strong>
               <div class="text-muted small">Standard urbain classique</div>
@@ -294,7 +248,7 @@
             <span class="badge bg-primary-subtle text-primary border border-primary-subtle font-monospace">12 m²</span>
           </div>
 
-          <div class="p-2.5 d-flex align-items-center justify-content-between rounded" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px !important; padding: 0.4rem 0.5rem;">
+          <div class="p-2.5 d-flex align-items-center justify-content-between rounded" style="background:var(--bs-tertiary-bg); border:1px solid var(--bs-border-color); border-radius:8px !important; padding: 0.4rem 0.5rem;">
             <div>
               <strong class="text-dark">Panneau Géant 12×4</strong>
               <div class="text-muted small">Autoroutes & Grands axes</div>
@@ -302,7 +256,7 @@
             <span class="badge bg-danger-subtle text-danger border border-danger-subtle font-monospace">48 m²</span>
           </div>
 
-          <div class="p-2.5 d-flex align-items-center justify-content-between rounded" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px !important;padding: 0.4rem 0.5rem;">
+          <div class="p-2.5 d-flex align-items-center justify-content-between rounded" style="background:var(--bs-tertiary-bg); border:1px solid var(--bs-border-color); border-radius:8px !important;padding: 0.4rem 0.5rem;">
             <div>
               <strong class="text-dark">Sucette / Mobilier 1×2</strong>
               <div class="text-muted small">Trottoirs & centres piétons</div>
@@ -310,7 +264,7 @@
             <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle font-monospace">2 m²</span>
           </div>
 
-          <div class="p-2.5 d-flex align-items-center justify-content-between rounded" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px !important;padding: 0.4rem 0.5rem;">
+          <div class="p-2.5 d-flex align-items-center justify-content-between rounded" style="background:var(--bs-tertiary-bg); border:1px solid var(--bs-border-color); border-radius:8px !important;padding: 0.4rem 0.5rem;">
             <div>
               <strong class="text-dark">Structure Marché</strong>
               <div class="text-muted small">Halles & stands commerciaux</div>
@@ -411,7 +365,7 @@ document.addEventListener('DOMContentLoaded', function () {
           const area = (w * h).toFixed(2);
           surfInput.value = area;
           updatePreview();
-          surfInput.style.borderColor = '#16a34a';
+          surfInput.style.borderColor = 'var(--bs-success)';
           setTimeout(() => { surfInput.style.borderColor = ''; }, 1200);
         }
       }

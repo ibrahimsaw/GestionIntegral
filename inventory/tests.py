@@ -2285,6 +2285,7 @@ class FormatSupportDetailViewTests(TestCase):
         self.assertEqual(len(context['supports']), 21)
         self.assertIn('data-client-pagination', rendered)
         self.assertIn('data-client-page-item', rendered)
+        self.assertIn('data-client-pagination-controls', rendered)
 
     def test_format_list_uses_client_side_pagination_and_reports_total_count(self):
         for number in range(21):
@@ -2891,6 +2892,24 @@ class EmplacementBulkCreateTests(TestCase):
         )
         self.client.force_login(self.user)
         self.url = reverse('emplacement_create', args=[self.marche.pk])
+
+    def test_market_update_accepts_fields_from_shared_support_form(self):
+        url = reverse('marche_update', args=[self.marche.pk])
+        self.assertContains(self.client.get(url), 'name="marche-nom"')
+
+        response = self.client.post(url, {
+            'type_choice': 'marche',
+            'marche-nom': 'Marché central',
+            'marche-ville': 'Ouagadougou',
+            'marche-latitude': '12.34',
+            'marche-longitude': '-1.52',
+            'marche-rayon_metres': '100',
+            'marche-actif': 'on',
+        })
+
+        self.assertRedirects(response, reverse('marche_detail', args=[self.marche.pk]))
+        self.marche.refresh_from_db()
+        self.assertEqual(self.marche.nom, 'Marché central')
 
     def test_creates_requested_count_using_market_sequence(self):
         Emplacement.objects.create(marche=self.marche, code='GM-04')

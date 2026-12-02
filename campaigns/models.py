@@ -1373,7 +1373,7 @@ class Campagne(models.Model):
 
     @property
     def affiches_client_disponibles(self):
-        return bool(self.affiches_client_recues_le and self.affiches_client_recues_le <= timezone.localdate())
+        return self.affiches_fournies_par_client
 
     STATUT_BROUILLON = STATUT_BROUILLON
     STATUT_A_VENIR   = STATUT_A_VENIR

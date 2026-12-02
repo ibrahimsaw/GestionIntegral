@@ -5,7 +5,7 @@
 
 {% block topbar_title %}
   <div class="d-flex align-items-center gap-2">
-    <i class="bi bi-collection-fill" style="color:var(--color-primary)"></i>
+    <i class="bi {% if initial_type_choice == 'marche' %}bi-shop{% else %}bi-signpost-2{% endif %} text-primary" aria-hidden="true"></i>
     <span class="fw-bold">{{ title }}</span>
   </div>
 {% endblock %}
@@ -19,46 +19,37 @@
   </a>
 {% endblock %}
 
+{% block extra_head %}
+  <link rel="stylesheet" href="{% static 'css/gestion-listes.css' %}?v=20261202-support-layout">
+{% endblock %}
+
 {% block content %}
-<div class="container-fluid py-3">
+<div class="dl support-edit-page">
 
   {# ── HERO BANDEAU ── #}
-  <div class="mb-4 p-4 d-flex align-items-center justify-content-between flex-wrap gap-3"
-       style="background: linear-gradient(135deg, #932e2b 0%, #1e40af 100%) !important; border-radius:8px !important; color:#fff; box-shadow:0 8px 24px rgba(147,46,43,0.18); position:relative; overflow:hidden;">
-    <div style="position:absolute;right:-20px;top:-20px;width:160px;height:160px;border-radius:50%;background:rgba(255,255,255,0.08);pointer-events:none;"></div>
-    
-    <div class="d-flex align-items-center gap-3">
-      <div class="d-flex align-items-center justify-content-center flex-shrink-0"
-           style="width:58px;height:58px;border-radius:8px !important;background:rgba(255,255,255,0.15);border:1px solid rgba(255,255,255,0.25);font-size:1.6rem;color:#fff;">
-        <i id="hero-icon" class="bi bi-signpost-2-fill"></i>
-      </div>
+  <header class="dl-intro" data-rubrique-bandeau="{% if initial_type_choice == 'marche' %}marche{% else %}support{% endif %}">
+    <div class="dl-intro-main">
+      <span class="dl-intro-icon" aria-hidden="true"><i id="hero-icon" class="bi {% if initial_type_choice == 'marche' %}bi-shop{% else %}bi-signpost-2{% endif %}"></i></span>
       <div>
-        <div style="font-size:0.7rem;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:rgba(255,255,255,0.75);">
-          Inventaire & Cartographie
-        </div>
-        <h1 class="mb-0 fw-bold" id="hero-title" style="font-size:1.5rem;letter-spacing:-0.03em;color:#fff;">
-          {% if object %}Modifier le Support <span style="color:#fef08a;">{{ object.code }}</span>{% else %}Nouveau Support Publicitaire / Marché{% endif %}
+        <h1 id="hero-title">
+          {% if initial_type_choice == 'marche' %}{{ title }}{% elif object %}Modifier le Support {{ object.code }}{% else %}Nouveau Support Publicitaire / Marché{% endif %}
         </h1>
-        <div class="mt-1" id="hero-sub" style="font-size:0.8rem;color:rgba(255,255,255,0.85);">
-          {% if object %}
+        <p id="hero-sub">
+          {% if initial_type_choice == 'marche' %}
+            Informations, localisation et périmètre du marché.
+          {% elif object %}
             {{ object.nom }} — {{ object.get_type_support_display }} à {{ object.ville|default:"ville non spécifiée" }}
           {% else %}
             Choisissez la catégorie (Panneau, Écran ou Marché) puis configurez la localisation GPS et les spécifications.
           {% endif %}
-        </div>
+        </p>
       </div>
     </div>
-
-    <div class="d-none d-md-block text-end">
-      <span class="badge" style="background:rgba(255,255,255,0.15);border:1px solid rgba(255,255,255,0.3);color:#fff;border-radius:8px;font-size:0.75rem;padding:6px 12px;">
-        <i class="bi bi-geo-alt-fill me-1 text-warning"></i>Géoréférencement Leaflet
-      </span>
-    </div>
-  </div>
+  </header>
 
   {# ── SECTION : SÉLECTEUR DES 3 CATÉGORIES FUSIONNÉES (PANNEAU / ÉCRAN / MARCHÉ) ── #}
-  <div class="card shadow-sm mb-4" style="border-radius:8px !important; border:1px solid #e2e8f0; overflow:hidden;">
-    <div class="card-header bg-white py-3 px-4 d-flex align-items-center justify-content-between border-bottom">
+  <div class="dl-card mb-4">
+    <div class="dl-card-head flex-wrap">
       <div class="d-flex align-items-center gap-2">
         <div class="d-flex align-items-center justify-content-center"
              style="width:32px;height:32px;border-radius:8px !important;background:rgba(147,46,43,0.08);color:#932e2b;font-size:0.95rem;">
@@ -69,7 +60,7 @@
       <span class="badge bg-light text-muted border" style="font-size:0.7rem; border-radius:8px;">Sélectionnez une catégorie</span>
     </div>
 
-    <div class="card-body p-4">
+    <div class="card-body p-3 p-md-4">
       <div class="row g-3">
         
         {# 1. Panneau Statique #}
@@ -157,8 +148,8 @@
 
         {# ── COLONNE GAUCHE : CARTE GPS SUPPORT ── #}
         <div class="col-lg-5">
-          <div class="card shadow-sm mb-4" style="border-radius:8px !important; border:1px solid #e2e8f0; overflow:hidden;">
-            <div class="card-header bg-white py-3 px-4 d-flex align-items-center gap-2 border-bottom">
+          <div class="dl-card mb-4">
+            <div class="dl-card-head flex-wrap justify-content-start">
               <div class="d-flex align-items-center justify-content-center"
                    style="width:30px;height:30px;border-radius:8px !important;background:rgba(220,38,38,0.08);color:#dc2626;font-size:0.9rem;">
                 <i class="bi bi-crosshair"></i>
@@ -166,7 +157,7 @@
               <span class="fw-bold text-dark" style="font-size:0.88rem;">Positionnement & Coordonnées GPS</span>
             </div>
 
-            <div class="card-body p-4">
+            <div class="card-body p-3 p-md-4">
               <p class="text-muted mb-2" style="font-size:0.78rem;">
                 <i class="bi bi-cursor-fill text-primary me-1"></i>Cliquez sur la carte ou déplacez le repère pour positionner le support.
               </p>
@@ -186,12 +177,12 @@
               {# Champs Lat / Lng #}
               <div class="row g-2">
                 <div class="col-6">
-                  <label class="form-label" style="font-size:0.72rem;font-weight:700;text-transform:uppercase;color:#64748b;">Latitude</label>
+                  <label class="form-label">Latitude</label>
                   {{ form.latitude }}
                   {% if form.latitude.errors %}<div class="text-danger small mt-1">{{ form.latitude.errors }}</div>{% endif %}
                 </div>
                 <div class="col-6">
-                  <label class="form-label" style="font-size:0.72rem;font-weight:700;text-transform:uppercase;color:#64748b;">Longitude</label>
+                  <label class="form-label">Longitude</label>
                   {{ form.longitude }}
                   {% if form.longitude.errors %}<div class="text-danger small mt-1">{{ form.longitude.errors }}</div>{% endif %}
                 </div>
@@ -200,21 +191,21 @@
           </div>
 
           {# ── CARTE 2 : RATTACHEMENT MARCHÉ (OPTIONNEL) ── #}
-          <div class="card shadow-sm mb-4" style="border-radius:8px !important; border:1px solid #e2e8f0; overflow:hidden;">
-            <div class="card-header bg-white py-3 px-4 d-flex align-items-center gap-2 border-bottom">
+          <div class="dl-card mb-4">
+            <div class="dl-card-head flex-wrap justify-content-start">
               <div class="d-flex align-items-center justify-content-center"
                    style="width:30px;height:30px;border-radius:8px !important;background:rgba(217,119,6,0.1);color:#d97706;font-size:0.9rem;">
                 <i class="bi bi-shop"></i>
               </div>
               <span class="fw-bold text-dark" style="font-size:0.88rem;">Rattachement à un Marché (Optionnel)</span>
             </div>
-            <div class="card-body p-4">
+            <div class="card-body p-3 p-md-4">
               <p class="text-muted mb-3" style="font-size:0.78rem;">
                 <i class="bi bi-info-circle text-warning me-1"></i>Si ce panneau est implanté dans un marché existant, sélectionnez le marché et son emplacement dans les listes ci-dessous.
               </p>
               <div class="row g-3">
                 <div class="col-md-6">
-                  <label class="form-label" style="font-size:0.74rem;font-weight:700;text-transform:uppercase;color:#475569;">Marché</label>
+                  <label class="form-label">Marché</label>
                   <select id="id_marche_select" name="marche" class="form-select" style="border-radius:8px;font-size:0.85rem;">
                     <option value="">— Support autonome (hors marché) —</option>
                     {% for m in marches %}
@@ -223,7 +214,7 @@
                   </select>
                 </div>
                 <div class="col-md-6">
-                  <label class="form-label" style="font-size:0.74rem;font-weight:700;text-transform:uppercase;color:#475569;">Emplacement attribué</label>
+                  <label class="form-label">Emplacement attribué</label>
                   <select id="id_emplacement" name="emplacement" class="form-select" style="border-radius:8px;font-size:0.85rem;" disabled>
                     <option value="">---------</option>
                   </select>
@@ -239,8 +230,8 @@
         <div class="col-lg-7">
 
           {# ── CARTE 1 : INFOS GÉNÉRALES ── #}
-          <div class="card shadow-sm mb-4" style="border-radius:8px !important; border:1px solid #e2e8f0; overflow:hidden;">
-            <div class="card-header bg-white py-3 px-4 d-flex align-items-center justify-content-between border-bottom">
+          <div class="dl-card mb-4">
+            <div class="dl-card-head flex-wrap">
               <div class="d-flex align-items-center gap-2">
                 <div class="d-flex align-items-center justify-content-center"
                      style="width:30px;height:30px;border-radius:8px !important;background:rgba(147,46,43,0.08);color:#932e2b;font-size:0.9rem;">
@@ -251,12 +242,12 @@
               <span class="badge bg-light text-muted border" style="font-size:0.7rem; border-radius:8px;">Obligatoire *</span>
             </div>
 
-            <div class="card-body p-4">
+            <div class="card-body p-3 p-md-4">
               <div class="row g-3">
 
                 {# Code interne #}
                 <div class="col-md-6">
-                  <label class="form-label" style="font-size:0.74rem;font-weight:700;text-transform:uppercase;letter-spacing:0.4px;color:#475569;">
+                  <label class="form-label">
                     Code Support <span class="text-danger">*</span>
                   </label>
                   <div class="input-group" style="gap: 10px;">
@@ -270,7 +261,7 @@
 
                 {# Code externe / Mairie #}
                 <div class="col-md-6">
-                  <label class="form-label" style="font-size:0.74rem;font-weight:700;text-transform:uppercase;letter-spacing:0.4px;color:#475569;">
+                  <label class="form-label">
                     Code externe / Réf. Mairie
                   </label>
                   <div class="input-group" style="gap: 10px;">
@@ -284,7 +275,7 @@
 
                 {# Nom #}
                 <div class="col-md-6">
-                  <label class="form-label" style="font-size:0.74rem;font-weight:700;text-transform:uppercase;letter-spacing:0.4px;color:#475569;">
+                  <label class="form-label">
                     Nom du Support <span class="text-danger">*</span>
                   </label>
                   {{ form.nom }}
@@ -292,7 +283,7 @@
                 </div>
 
                 <div class="col-md-6">
-                  <label class="form-label" style="font-size:0.74rem;font-weight:700;text-transform:uppercase;letter-spacing:0.4px;color:#475569;">
+                  <label class="form-label">
                     Ancien nom
                   </label>
                   {{ form.ancien_nom }}
@@ -302,7 +293,7 @@
 
                 {# Adresse #}
                 <div class="col-md-6">
-                  <label class="form-label" style="font-size:0.74rem;font-weight:700;text-transform:uppercase;letter-spacing:0.4px;color:#475569;">
+                  <label class="form-label">
                     Adresse physique / Repère
                   </label>
                   {{ form.adresse }}
@@ -310,7 +301,7 @@
 
                 {# Ville #}
                 <div class="col-md-6">
-                  <label class="form-label" style="font-size:0.74rem;font-weight:700;text-transform:uppercase;letter-spacing:0.4px;color:#475569;">
+                  <label class="form-label">
                     Ville
                   </label>
                   {{ form.ville }}
@@ -318,7 +309,7 @@
 
                 {# Quartier #}
                 <div class="col-md-6">
-                  <label class="form-label" style="font-size:0.74rem;font-weight:700;text-transform:uppercase;letter-spacing:0.4px;color:#475569;">
+                  <label class="form-label">
                     Quartier
                   </label>
                   {{ form.quartier }}
@@ -326,7 +317,7 @@
 
                 {# État #}
                 <div class="col-md-6">
-                  <label class="form-label" style="font-size:0.74rem;font-weight:700;text-transform:uppercase;letter-spacing:0.4px;color:#475569;">
+                  <label class="form-label">
                     État de fonctionnement
                   </label>
                   {{ form.etat }}
@@ -346,7 +337,7 @@
 
                 {# Photo principale #}
                 <div class="col-md-6">
-                  <label class="form-label" style="font-size:0.74rem;font-weight:700;text-transform:uppercase;letter-spacing:0.4px;color:#475569;">
+                  <label class="form-label">
                     Photo principale
                   </label>
                   <div class="d-flex align-items-center gap-3">
@@ -367,8 +358,8 @@
         </div>
         <div class="col-lg-12">
           {# ── CARTE 3A : FACES PANNEAU STATIQUE ── #}
-          <div class="card shadow-sm mb-4 panel" id="panel-panneau" style="border-radius:8px !important; border:1px solid #e2e8f0; overflow:hidden;">
-            <div class="card-header bg-white py-3 px-4 d-flex align-items-center justify-content-between border-bottom">
+          <div class="dl-card mb-4 panel" id="panel-panneau">
+            <div class="dl-card-head flex-wrap">
               <div class="d-flex align-items-center gap-2">
                 <div class="d-flex align-items-center justify-content-center"
                      style="width:30px;height:30px;border-radius:8px !important;background:rgba(147,46,43,0.08);color:#932e2b;font-size:0.9rem;">
@@ -379,10 +370,10 @@
               <span class="badge bg-primary-subtle text-primary border border-primary-subtle font-monospace" style="font-size:0.7rem; border-radius:8px;">Panneau Statique</span>
             </div>
 
-            <div class="card-body p-4">
+            <div class="card-body p-3 p-md-4">
               <div class="row g-3 align-items-end mb-4 p-3" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px !important;">
                 <div class="col-md-4">
-                  <label class="form-label" style="font-size:0.74rem;font-weight:700;text-transform:uppercase;color:#475569;">Nombre de faces</label>
+                  <label class="form-label">Nombre de faces</label>
                   <div class="form-text">{{ form.nb_faces.help_text }}</div>
                   {{ form.nb_faces }}
                 </div>
@@ -404,8 +395,8 @@
           </div>
 
           {# ── CARTE 3B : SPÉCIFICATIONS ÉCRAN LED (DOOH) ── #}
-          <div class="card shadow-sm mb-4 panel" id="panel-ecran" style="border-radius:8px !important; border:1px solid #e2e8f0; overflow:hidden;">
-            <div class="card-header bg-white py-3 px-4 d-flex align-items-center justify-content-between border-bottom">
+          <div class="dl-card mb-4 panel" id="panel-ecran">
+            <div class="dl-card-head flex-wrap">
               <div class="d-flex align-items-center gap-2">
                 <div class="d-flex align-items-center justify-content-center"
                      style="width:30px;height:30px;border-radius:8px !important;background:rgba(2,132,199,0.08);color:#0284c7;font-size:0.9rem;">
@@ -416,11 +407,11 @@
               <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle font-monospace" style="font-size:0.7rem; border-radius:8px;">DOOH</span>
             </div>
 
-            <div class="card-body p-4">
+            <div class="card-body p-3 p-md-4">
               <div class="row g-3">
                 {% for field in ecran_form %}
                 <div class="col-md-6">
-                  <label class="form-label" style="font-size:0.74rem;font-weight:700;text-transform:uppercase;color:#475569;">{{ field.label }}</label>
+                  <label class="form-label">{{ field.label }}</label>
                   {{ field }}
                   {% if field.errors %}<div class="text-danger small mt-1">{{ field.errors }}</div>{% endif %}
                 </div>
@@ -441,35 +432,32 @@
       <div class="row g-4">
 
         {# Carte GPS Marché #}
-        <div class="col-lg-5">
-          <div class="card shadow-sm h-100" style="border-radius:8px !important; border:1px solid #e2e8f0; overflow:hidden;">
-            <div class="card-header bg-white py-3 px-4 d-flex align-items-center gap-2 border-bottom">
-              <div class="d-flex align-items-center justify-content-center"
-                   style="width:30px;height:30px;border-radius:8px !important;background:rgba(217,119,6,0.1);color:#d97706;font-size:0.9rem;">
-                <i class="bi bi-crosshair"></i>
-              </div>
-              <span class="fw-bold text-dark" style="font-size:0.88rem;">Position & Rayon du Marché</span>
+        <div class="col-lg-5 order-2">
+          <div class="dl-card h-100">
+            <div class="dl-card-head flex-wrap justify-content-start">
+              <i class="bi bi-crosshair" aria-hidden="true"></i>
+              <h2 class="h6 mb-0">Position & Rayon du marché</h2>
             </div>
 
-            <div class="card-body p-4">
+            <div class="card-body p-3 p-md-4">
               <p class="text-muted mb-2" style="font-size:0.78rem;">
                 <i class="bi bi-info-circle me-1 text-warning"></i>Cliquez pour positionner le centre du marché : le cercle délimite le périmètre.
               </p>
-              <div id="ref-map" style="height:290px; border-radius:8px !important; border:1px solid #cbd5e1; overflow:hidden; margin-bottom:12px;"></div>
+              <div id="ref-map" style="height:290px; border-radius:8px !important; border:1px solid var(--bs-border-color); overflow:hidden; margin-bottom:12px;"></div>
               
               <div class="row g-2">
-                <div class="col-4">
-                  <label class="form-label" style="font-size:0.72rem;font-weight:700;text-transform:uppercase;color:#64748b;">Latitude</label>
+                <div class="col-12 col-sm-4">
+                  <label class="form-label" for="{{ marche_form.latitude.id_for_label }}">Latitude</label>
                   {{ marche_form.latitude }}
                   {% if marche_form.latitude.errors %}<div class="text-danger small mt-1">{{ marche_form.latitude.errors }}</div>{% endif %}
                 </div>
-                <div class="col-4">
-                  <label class="form-label" style="font-size:0.72rem;font-weight:700;text-transform:uppercase;color:#64748b;">Longitude</label>
+                <div class="col-12 col-sm-4">
+                  <label class="form-label" for="{{ marche_form.longitude.id_for_label }}">Longitude</label>
                   {{ marche_form.longitude }}
                   {% if marche_form.longitude.errors %}<div class="text-danger small mt-1">{{ marche_form.longitude.errors }}</div>{% endif %}
                 </div>
-                <div class="col-4">
-                  <label class="form-label" style="font-size:0.72rem;font-weight:700;text-transform:uppercase;color:#64748b;">Rayon (m)</label>
+                <div class="col-12 col-sm-4">
+                  <label class="form-label" for="{{ marche_form.rayon_metres.id_for_label }}">Rayon (m)</label>
                   {{ marche_form.rayon_metres }}
                   {% if marche_form.rayon_metres.errors %}<div class="text-danger small mt-1">{{ marche_form.rayon_metres.errors }}</div>{% endif %}
                 </div>
@@ -479,23 +467,20 @@
         </div>
 
         {# Informations Marché #}
-        <div class="col-lg-7">
-          <div class="card shadow-sm mb-4" style="border-radius:8px !important; border:1px solid #e2e8f0; overflow:hidden;">
-            <div class="card-header bg-white py-3 px-4 d-flex align-items-center justify-content-between border-bottom">
+        <div class="col-lg-7 order-1">
+          <div class="dl-card mb-4">
+            <div class="dl-card-head flex-wrap">
               <div class="d-flex align-items-center gap-2">
-                <div class="d-flex align-items-center justify-content-center"
-                     style="width:30px;height:30px;border-radius:8px !important;background:rgba(217,119,6,0.1);color:#d97706;font-size:0.9rem;">
-                  <i class="bi bi-shop"></i>
-                </div>
-                <span class="fw-bold text-dark" style="font-size:0.88rem;">Informations Générales du Marché</span>
+                <i class="bi bi-shop" aria-hidden="true"></i>
+                <h2 class="h6 mb-0">Informations Générales du marché</h2>
               </div>
               <span class="badge bg-light text-muted border" style="font-size:0.7rem; border-radius:8px;">Obligatoire *</span>
             </div>
 
-            <div class="card-body p-4">
+            <div class="card-body p-3 p-md-4">
               <div class="row g-3">
                 <div class="col-md-6">
-                  <label class="form-label" style="font-size:0.74rem;font-weight:700;text-transform:uppercase;color:#475569;">
+                  <label class="form-label" for="{{ marche_form.nom.id_for_label }}">
                     Nom du marché <span class="text-danger">*</span>
                   </label>
                   <div class="input-group"  style="gap: 10px;">
@@ -508,25 +493,25 @@
                 </div>
 
                 <div class="col-md-6">
-                  <label class="form-label" style="font-size:0.74rem;font-weight:700;text-transform:uppercase;color:#475569;">Ville</label>
+                  <label class="form-label" for="{{ marche_form.ville.id_for_label }}">Ville</label>
                   {{ marche_form.ville }}
                   {% if marche_form.ville.errors %}<div class="text-danger small mt-1">{{ marche_form.ville.errors }}</div>{% endif %}
                 </div>
 
                 <div class="col-md-6">
-                  <label class="form-label" style="font-size:0.74rem;font-weight:700;text-transform:uppercase;color:#475569;">Quartier</label>
+                  <label class="form-label" for="{{ marche_form.quartier.id_for_label }}">Quartier</label>
                   {{ marche_form.quartier }}
                   {% if marche_form.quartier.errors %}<div class="text-danger small mt-1">{{ marche_form.quartier.errors }}</div>{% endif %}
                 </div>
 
                 <div class="col-md-6">
-                  <label class="form-label" style="font-size:0.74rem;font-weight:700;text-transform:uppercase;color:#475569;">Adresse physique</label>
+                  <label class="form-label" for="{{ marche_form.adresse.id_for_label }}">Adresse physique</label>
                   {{ marche_form.adresse }}
                   {% if marche_form.adresse.errors %}<div class="text-danger small mt-1">{{ marche_form.adresse.errors }}</div>{% endif %}
                 </div>
 
                 <div class="col-12">
-                  <label class="form-label" style="font-size:0.74rem;font-weight:700;text-transform:uppercase;color:#475569;">Description & Horaires</label>
+                  <label class="form-label" for="{{ marche_form.description.id_for_label }}">Description & Horaires</label>
                   {{ marche_form.description }}
                   {% if marche_form.description.errors %}<div class="text-danger small mt-1">{{ marche_form.description.errors }}</div>{% endif %}
                 </div>
@@ -548,12 +533,12 @@
     </div>
 
     {# ── BOUTONS D'ACTIONS DU BAS ── #}
-    <div class="d-flex gap-3 justify-content-end mt-4 mb-5">
+    <div class="dl-card support-edit-actions d-flex flex-wrap gap-2 justify-content-end p-3 mt-4 mb-4">
       <a href="{% url 'support_list' %}" class="btn btn-outline-secondary px-4" style="border-radius:8px;font-size:0.85rem;font-weight:600;">
         Annuler
       </a>
       <button type="submit" id="support-submit-button" class="btn btn-primary px-5 shadow-sm d-flex align-items-center gap-2" style="border-radius:8px;font-size:0.85rem;font-weight:700;">
-        <i class="bi bi-cloud-arrow-up-fill"></i>
+        <i class="bi bi-check-lg"></i>
         <span id="btn-submit-label">{% if object %}Mettre à jour{% else %}Enregistrer{% endif %}</span>
       </button>
     </div>
@@ -793,12 +778,13 @@
     }
 
     // Basculement des branches Panneau / Écran vs Marché
+    document.querySelector('.support-edit-page .dl-intro').dataset.rubriqueBandeau = t === 'marche' ? 'marche' : 'support';
     if (t === 'marche') {
       supportWrapper.style.display = 'none';
       if (marcheWrapper) marcheWrapper.style.display = 'block';
-      if (btnSubmitLabel) btnSubmitLabel.textContent = "Créer le marché commercial";
+      if (btnSubmitLabel) btnSubmitLabel.textContent = "{% if object and initial_type_choice == 'marche' %}Enregistrer les modifications{% else %}Créer le marché{% endif %}";
       if (heroIcon) heroIcon.className = "bi bi-shop";
-      if (heroTitle) heroTitle.textContent = "Nouveau Marché Commercial";
+      if (heroTitle) heroTitle.textContent = "{% if object and initial_type_choice == 'marche' %}{{ title|escapejs }}{% else %}Nouveau marché{% endif %}";
       if (heroSub) heroSub.textContent = "Configurez la zone géographique, le rayon d'action et les informations du marché.";
       setTimeout(() => { if (marcheMap) marcheMap.invalidateSize(); }, 150);
       return;
@@ -852,11 +838,11 @@
         <input type="hidden" name="${FORM_PREFIX}-${index}-label" value="${label}">
         <div class="row g-3">
           <div class="col-md-6">
-            <label class="form-label" style="font-size:0.72rem;font-weight:700;text-transform:uppercase;color:#475569;">Type d'Éclairage</label>
+            <label class="form-label">Type d'Éclairage</label>
             <select name="${FORM_PREFIX}-${index}-eclairage" id="id_${FORM_PREFIX}-${index}-eclairage" class="form-select form-select-sm" style="border-radius:8px;">${eOpts}</select>
           </div>
           <div class="col-md-6">
-            <label class="form-label" style="font-size:0.72rem;font-weight:700;text-transform:uppercase;color:#475569;">Photo de la Face</label>
+            <label class="form-label">Photo de la Face</label>
             <div class="d-flex align-items-center gap-2">
               <img id="image-preview-${index}"
                   src="${photoUrl}"
@@ -871,7 +857,7 @@
             </div>
           </div>
           <div class="col-12">
-            <label class="form-label" style="font-size:0.72rem;font-weight:700;text-transform:uppercase;color:#475569;">Notes et repérages de la face</label>
+            <label class="form-label">Notes et repérages de la face</label>
             <textarea name="${FORM_PREFIX}-${index}-notes" id="id_${FORM_PREFIX}-${index}-notes"
                       class="form-control form-control-sm" placeholder="Notes spécifiques à cette face..." rows="1" style="border-radius:8px;">${nVal}</textarea>
           </div>

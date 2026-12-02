@@ -266,7 +266,7 @@ def get_next_photo_number(service, folder_id, prefix):
         f"'{escaped_folder}' in parents and name contains '{escaped_prefix}' "
         "and trashed = false"
     )
-    pattern = re.compile(rf'^{re.escape(prefix)}_(\d+)\.jpg$', re.IGNORECASE)
+    pattern = re.compile(rf'^{re.escape(prefix)}_(\d+)\.(?:jpg|mp4)$', re.IGNORECASE)
     existing_numbers = (
         int(match.group(1))
         for file_data in _list_files(service, query)
@@ -316,6 +316,15 @@ def upload_photo(service, folder_id, uploaded_file, filename):
     finally:
         photo_data.close()
     return result['id']
+
+
+def upload_video(service, folder_id, uploaded_file, filename):
+    media = MediaIoBaseUpload(uploaded_file, mimetype='video/mp4', resumable=True)
+    return _execute(service.files().create(
+        body={'name': filename, 'parents': [folder_id]},
+        media_body=media,
+        fields='id',
+    ))['id']
 
 
 def download_photo(service, drive_file_id):

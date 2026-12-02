@@ -28,91 +28,43 @@
   </div>
 {% endblock %}
 
+{% block extra_head %}
+  <link rel="stylesheet" href="{% static 'css/gestion-listes.css' %}?v=20261202-emplacements">
+{% endblock %}
+
 {% block content %}
-<div class="container-fluid py-2">
-
-  {# ── BREADCRUMB ── #}
-  <div class="mb-3 d-flex align-items-center gap-2 flex-wrap" style="font-size:0.83rem;">
-    <a href="javascript:void(0)" onclick="history.back()" class="d-inline-flex align-items-center gap-1 text-muted text-decoration-none">
-      <i class="bi bi-arrow-left"></i> Retour
-    </a>
-    <span class="text-muted">/</span>
-    <a href="{% url 'marche_detail' marche.pk %}" class="text-decoration-none fw-semibold" style="color:var(--color-primary);">
-      <i class="bi bi-shop me-1 text-warning"></i>{{ marche.nom }}
-    </a>
-    <span class="text-muted">/</span>
-    <span class="fw-bold text-dark">{{ emplacement.code }}</span>
-  </div>
-
-  {# ── HERO BANDEAU ── #}
-  <div class="mb-4 p-4 d-flex align-items-center gap-4 flex-wrap"
-       style="background:linear-gradient(135deg,var(--color-primary) 0%,#1e40af 100%); border-radius:8px !important; color:#fff; box-shadow:0 8px 24px rgba(15,23,42,0.14); position:relative; overflow:hidden;">
-    {# Décoration #}
-    <div style="position:absolute;right:-30px;top:-30px;width:180px;height:180px;border-radius:50%;background:rgba(233, 83, 14, 0.27);pointer-events:none;"></div>
-    <div style="position:absolute;right:60px;bottom:-40px;width:100px;height:100px;border-radius:50%;background:rgba(198, 207, 236, 0.6);pointer-events:none;"></div>
-
-    {# Icône de l'emplacement #}
-    <div class="d-flex align-items-center justify-content-center flex-shrink-0"
-         style="width:72px;height:72px;border-radius:8px !important;background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.18);backdrop-filter:blur(8px);font-size:2rem;color:#fbbf24;">
-      <i class="bi bi-geo-alt-fill"></i>
-    </div>
-
-    <div class="flex-grow-1">
-      <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:rgba(255,255,255,0.55);margin-bottom:4px;">
-        Emplacement de marché
-      </div>
-      <h1 class="mb-1 fw-900" style="font-size:1.9rem;letter-spacing:-0.04em;color:#fff;font-weight:900;">
-        {{ emplacement.code }}
-      </h1>
-      <div class="d-flex align-items-center gap-2 flex-wrap">
-        <a href="{% url 'marche_detail' marche.pk %}" class="d-inline-flex align-items-center gap-1 text-decoration-none"
-           style="font-size:0.82rem;color:rgba(255,255,255,0.7);font-weight:600;">
-          <i class="bi bi-shop text-warning"></i>{{ marche.nom }}
-        </a>
-        {% if marche.quartier or marche.ville %}
-        <span style="color:rgba(255,255,255,0.35);">·</span>
-        <span style="font-size:0.78rem;color:rgba(255,255,255,0.6);">
-          {{ marche.quartier|default:"" }}{% if marche.quartier and marche.ville %}, {% endif %}{{ marche.ville }}
-        </span>
-        {% endif %}
+<div class="dl emplacement-page">
+  <header class="dl-intro" data-rubrique-bandeau="emplacement">
+    <div class="dl-intro-main">
+      <span class="dl-intro-icon" aria-hidden="true"><i class="bi bi-geo-alt-fill"></i></span>
+      <div>
+        <div class="dl-intro-eyebrow">Emplacement de marché</div>
+        <h1>{{ emplacement.code }}</h1>
+        <p>{{ marche.nom }}{% if marche.quartier %} · {{ marche.quartier }}{% endif %}{% if marche.ville %} · {{ marche.ville }}{% endif %}</p>
       </div>
     </div>
-
-    {# Badge statut #}
-    <div class="text-center">
-      {% if emplacement.is_libre %}
-        <div class="d-inline-flex align-items-center gap-2 px-4 py-2"
-             style="background:rgba(16,185,129,0.15);border:1px solid rgba(16,185,129,0.3);border-radius:8px !important;color:#34d399;font-weight:700;font-size:0.85rem;">
-          <span style="width:8px;height:8px;border-radius:50%;background:#10b981;display:inline-block;animation:pulse-green 1.4s ease-in-out infinite;"></span>
-          Disponible
-        </div>
-      {% else %}
-        <div class="d-inline-flex align-items-center gap-2 px-4 py-2"
-             style="background:rgba(239,68,68,0.15);border:1px solid rgba(239,68,68,0.3);border-radius:8px !important;color:#f87171;font-weight:700;font-size:0.85rem;">
-          <span style="width:8px;height:8px;border-radius:50%;background:#ef4444;display:inline-block;"></span>
-          Occupé
-        </div>
-      {% endif %}
-      {% if emplacement.est_dans_campagne %}
-        <div class="d-inline-flex align-items-center gap-1 px-3 py-1 mt-2"
-             style="background:rgba(251,191,36,0.15);border:1px solid rgba(251,191,36,0.3);border-radius:8px !important;color:#fbbf24;font-weight:700;font-size:0.72rem;">
-          <i class="bi bi-megaphone-fill"></i> En campagne active
-        </div>
-      {% endif %}
+    <div class="d-flex flex-wrap gap-2 align-items-center">
+      <span class="badge rounded-pill {% if emplacement.is_libre %}text-bg-success{% else %}text-bg-danger{% endif %}">
+        {% if emplacement.is_libre %}Disponible{% else %}Occupé{% endif %}
+      </span>
+      {% if emplacement.est_dans_campagne %}<span class="badge rounded-pill text-bg-warning">En campagne active</span>{% endif %}
+      <a href="{% url 'marche_detail' marche.pk %}" class="btn btn-outline-light btn-sm">
+        <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Retour au marché
+      </a>
     </div>
-  </div>
+  </header>
 
   <div class="row g-4">
     {# ── COLONNE PRINCIPALE (gauche) ── #}
-    <div class="col-lg-8">
+    <div class="col-xl-8">
 
       {# ── CARTE STATUT D'OCCUPATION ── #}
-      <div class="card shadow-sm mb-4" style="border-radius:8px !important; border:1px solid #e2e8f0; overflow:hidden; border-left: 4px solid {% if emplacement.is_libre %}#10b981{% else %}#ef4444{% endif %} !important;">
+      <div class="dl-card mb-4 border-start border-4 {% if emplacement.is_libre %}border-success{% else %}border-danger{% endif %}">
         <div class="card-body p-4 d-flex align-items-center gap-4 flex-wrap">
           <div class="d-flex align-items-center justify-content-center flex-shrink-0"
-               style="width:52px;height:52px;border-radius:8px !important;background:{% if emplacement.is_libre %}rgba(16,185,129,0.1){% else %}rgba(239,68,68,0.1){% endif %};">
+               style="width:52px;height:52px;border-radius:8px !important;background:{% if emplacement.is_libre %}var(--bs-success-bg-subtle){% else %}var(--bs-danger-bg-subtle){% endif %};">
             <i class="bi bi-{% if emplacement.is_libre %}check-circle-fill{% else %}x-circle-fill{% endif %}"
-               style="font-size:1.5rem;color:{% if emplacement.is_libre %}#10b981{% else %}#ef4444{% endif %};"></i>
+               style="font-size:1.5rem;color:{% if emplacement.is_libre %}var(--bs-success){% else %}var(--bs-danger){% endif %};"></i>
           </div>
           <div class="flex-grow-1">
             <div class="fw-bold text-dark" style="font-size:1rem;">
@@ -142,12 +94,9 @@
       </div>
 
       {# ── CARTE CARACTÉRISTIQUES ── #}
-      <div class="card shadow-sm mb-4" style="border-radius:8px !important; border:1px solid #e2e8f0; overflow:hidden;">
-        <div class="card-header bg-white py-3 px-4 d-flex align-items-center gap-2 border-bottom">
-          <div class="d-flex align-items-center justify-content-center"
-               style="width:32px;height:32px;border-radius:8px !important;background:rgba(147,46,43,0.08);color:#932e2b;font-size:0.95rem;">
-            <i class="bi bi-info-circle-fill"></i>
-          </div>
+      <div class="dl-card mb-4">
+        <div class="dl-card-head flex-wrap justify-content-start">
+          <i class="bi bi-info-circle-fill"></i>
           <span class="fw-bold text-dark">Caractéristiques de l'Emplacement</span>
         </div>
         <div class="card-body p-0">
@@ -212,13 +161,10 @@
       </div>
 
       {# ── CAMPAGNES LIÉES ── #}
-      <div class="card shadow-sm" style="border-radius:8px !important; border:1px solid #e2e8f0; overflow:hidden;">
-        <div class="card-header bg-white py-3 px-4 d-flex align-items-center justify-content-between gap-2 border-bottom">
+      <div class="dl-card">
+        <div class="dl-card-head flex-wrap">
           <div class="d-flex align-items-center gap-2">
-            <div class="d-flex align-items-center justify-content-center"
-                 style="width:32px;height:32px;border-radius:8px !important;background:rgba(217,119,6,0.1);color:#d97706;font-size:0.95rem;">
-              <i class="bi bi-megaphone-fill"></i>
-            </div>
+            <i class="bi bi-megaphone-fill"></i>
             <span class="fw-bold text-dark">Campagnes associées</span>
           </div>
           <span class="badge bg-light text-dark border" style="font-size:0.7rem;border-radius:8px;font-weight:700;">{{ campagnes_liees|length }}</span>
@@ -226,7 +172,7 @@
         <div class="card-body p-0">
           {% if campagnes_liees %}
           <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0" style="font-size:0.84rem;">
+            <table class="table dl-table table-hover align-middle">
               <thead>
                 <tr style="background:#f8fafc;">
                   <th class="ps-4 py-3" style="font-size:0.71rem;font-weight:800;text-transform:uppercase;letter-spacing:0.4px;color:#64748b;border-bottom:2px solid #e2e8f0;">Campagne</th>
@@ -284,113 +230,41 @@
     </div>
 
     {# ── COLONNE LATÉRALE (droite) ── #}
-    <div class="col-lg-4">
+    <div class="col-xl-4">
 
       {# ── CARTE GÉOLOCALISATION ── #}
-      <div class="card shadow-sm mb-4" style="border-radius:8px !important; border:1px solid #e2e8f0; overflow:hidden;">
-        <div class="card-header bg-white py-3 px-4 d-flex align-items-center gap-2 border-bottom">
-          <div class="d-flex align-items-center justify-content-center"
-               style="width:32px;height:32px;border-radius:8px !important;background:rgba(220,38,38,0.1);color:#dc2626;font-size:0.95rem;">
-            <i class="bi bi-crosshair"></i>
-          </div>
-          <span class="fw-bold text-dark">Géoréférencement</span>
+      <div class="dl-card mb-4">
+        <div class="dl-card-head flex-wrap justify-content-start">
+          <i class="bi bi-crosshair"></i>
+          <span class="fw-bold">Géoréférencement</span>
         </div>
-        <div class="card-body p-4">
-          <div class="d-flex align-items-start gap-3 p-3 mb-3" style="background:#f0f9ff;border:1px solid #bae6fd;border-radius:8px !important;">
+        <div class="card-body p-3 p-md-4">
+          <div class="alert alert-info d-flex align-items-start gap-3 p-3 mb-3">
             <i class="bi bi-info-circle-fill text-primary flex-shrink-0" style="font-size:1.1rem;margin-top:2px;"></i>
-            <div style="font-size:0.81rem;color:#0369a1;line-height:1.55;">
+            <div class="small">
               Cet emplacement est inclus dans le périmètre du marché
               <strong>{{ marche.nom }}</strong>
               {% if marche.rayon_metres %}<span class="text-muted"> (rayon de {{ marche.rayon_metres }} m)</span>{% endif %}.
             </div>
           </div>
 
-          <a href="{% url 'marche_detail' marche.pk %}" class="btn btn-outline-primary w-100 d-flex align-items-center justify-content-center gap-2 shadow-sm" style="border-radius:8px !important; font-weight:600; font-size:0.83rem;">
+          <a href="{% url 'marche_detail' marche.pk %}#plan-map" class="btn btn-outline-primary w-100 d-flex align-items-center justify-content-center gap-2 shadow-sm" style="border-radius:8px !important; font-weight:600; font-size:0.83rem;">
             <i class="bi bi-map-fill"></i>
             <span>Voir la carte du marché</span>
           </a>
         </div>
       </div>
 
-      {# ── ACTIONS RAPIDES ── #}
-      {% if user.is_staff_regie_role %}
-      <div class="card shadow-sm" style="border-radius:8px !important; border:1px solid #e2e8f0; overflow:hidden;">
-        <div class="card-header bg-white py-3 px-4 d-flex align-items-center gap-2 border-bottom">
-          <div class="d-flex align-items-center justify-content-center"
-               style="width:32px;height:32px;border-radius:8px !important;background:rgba(30,64,175,0.1);color:#1e40af;font-size:0.95rem;">
-            <i class="bi bi-lightning-charge-fill"></i>
-          </div>
-          <span class="fw-bold text-dark">Actions Rapides</span>
+      <section class="dl-card">
+        <div class="dl-card-head">
+          <h2 class="h6 mb-0"><i class="bi bi-file-earmark-bar-graph" aria-hidden="true"></i>Rapport de l’emplacement</h2>
         </div>
-        <div class="card-body p-3 d-flex flex-column gap-2">
-          <a href="{% url 'emplacement_update' emplacement.pk %}"
-             class="d-flex align-items-center gap-3 p-3 text-decoration-none text-dark"
-             style="border-radius:8px !important;border:1px solid #e2e8f0;background:#f8fafc;transition:all 0.15s ease;font-size:0.83rem;font-weight:600;">
-            <div class="d-flex align-items-center justify-content-center flex-shrink-0"
-                 style="width:34px;height:34px;border-radius:8px !important;background:rgba(71,85,105,0.1);color:#475569;">
-              <i class="bi bi-pencil-square"></i>
-            </div>
-            Modifier cet emplacement
-          </a>
-
-          <a href="{% url 'marche_detail' marche.pk %}"
-             class="d-flex align-items-center gap-3 p-3 text-decoration-none text-dark"
-             style="border-radius:8px !important;border:1px solid #e2e8f0;background:#f8fafc;transition:all 0.15s ease;font-size:0.83rem;font-weight:600;">
-            <div class="d-flex align-items-center justify-content-center flex-shrink-0"
-                 style="width:34px;height:34px;border-radius:8px !important;background:rgba(217,119,6,0.1);color:#d97706;">
-              <i class="bi bi-shop"></i>
-            </div>
-            Retour au marché {{ marche.nom }}
-          </a>
-
-          {% if user.is_admin and emplacement.is_libre %}
-          <a href="{% url 'emplacement_delete' emplacement.pk %}"
-             class="d-flex align-items-center gap-3 p-3 text-decoration-none"
-             style="border-radius:8px !important;border:1px solid #fecaca;background:#fff5f5;transition:all 0.15s ease;font-size:0.83rem;font-weight:600;color:#dc2626;">
-            <div class="d-flex align-items-center justify-content-center flex-shrink-0"
-                 style="width:34px;height:34px;border-radius:8px !important;background:rgba(220,38,38,0.1);color:#dc2626;">
-              <i class="bi bi-trash"></i>
-            </div>
-            Supprimer l'emplacement
-          </a>
-          {% endif %}
+        <div class="d-flex flex-wrap gap-2 p-3">
+          <a href="{% url 'preview_emplacement_pdf' emplacement.pk %}" class="btn btn-sm btn-outline-primary">Aperçu du rapport</a>
+          <a href="{% url 'export_emplacement_pdf' emplacement.pk %}" class="btn btn-sm btn-outline-secondary">Télécharger le PDF</a>
         </div>
-      </div>
-      {% endif %}
-
+      </section>
     </div>
   </div>
-
-  {# ═══════════════════════════════════════════ #}
-  {# ── SECTION EXPORTS & RAPPORTS DE L'EMPLACEMENT ── #}
-  {# ═══════════════════════════════════════════ #}
-  <div class="cld-export-section shadow-sm my-4" style="text-align:center; padding:2rem 1.5rem; background:#ffffff; border-radius:8px; border:1px solid #e2e8f0;">
-    <div class="d-inline-flex p-3 rounded-circle mb-2" style="background:rgba(147,46,43,0.08); color:#932e2b;">
-      <i class="bi bi-file-earmark-bar-graph-fill" style="font-size:2rem;"></i>
-    </div>
-    <h5 style="font-weight:800; color:#0f172a; letter-spacing:-0.2px;">
-      Générer la Fiche Technique & le Rapport de l'Emplacement
-    </h5>
-    <p class="mb-4" style="max-width:620px; margin:0 auto 1.5rem; color:#64748b; font-size:0.86rem;">
-      Accédez à la fiche certifiée de l'emplacement <strong>{{ emplacement.code }}</strong> dans le marché <strong>{{ marche.nom }}</strong> : spécifications techniques, panneau associé, diffusions publicitaires en cours et réservations.
-    </p>
-
-    <div class="d-flex gap-3 justify-content-center flex-wrap">
-      <a href="{% url 'preview_emplacement_pdf' emplacement.pk %}" class="cld-btn-export cld-btn-view">
-        <i class="bi bi-eye-fill"></i> Aperçu Rapport Web
-      </a>
-      <a href="{% url 'export_emplacement_pdf' emplacement.pk %}" class="cld-btn-export cld-btn-pdf">
-        <i class="bi bi-file-earmark-pdf-fill"></i> Télécharger Dossier PDF
-      </a>
-    </div>
-  </div>
-
 </div>
-
-<style>
-@keyframes pulse-green {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(16,185,129,0.5); }
-  50% { box-shadow: 0 0 0 5px rgba(16,185,129,0); }
-}
-</style>
 {% endblock %}

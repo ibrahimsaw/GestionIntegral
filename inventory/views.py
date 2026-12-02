@@ -395,7 +395,8 @@ class MarcheCreateView(StaffRequiredMixin, CreateView):
 
 class MarcheUpdateView(StaffRequiredMixin, UpdateView):
     model = Marche
-    fields = ['nom', 'ville', 'quartier', 'adresse', 'latitude', 'longitude', 'rayon_metres', 'description', 'actif']
+    form_class = MarcheForm
+    prefix = 'marche'
     template_name = 'inventory/support_form.html'
 
     def get_context_data(self, **kwargs):
@@ -405,7 +406,7 @@ class MarcheUpdateView(StaffRequiredMixin, UpdateView):
         context['ecran_form'] = EcranNumeriqueForm(prefix='ecran')
         context['face_form'] = FacePanneauForm()
         context['marches'] = Marche.objects.filter(actif=True).order_by('nom')
-        context['marche_form'] = MarcheForm(instance=self.object, prefix='marche')
+        context['marche_form'] = context['form']
         context['form'] = SupportForm(initial={'type_support': 'marche'})
         context['form'].fields['type_support'].initial = 'marche'
         context['form'].initial['type_support'] = 'marche'
@@ -1699,7 +1700,9 @@ class SupportDetailView(ClientStaffRequiredMixin, DetailView):
         historique = LigneCampagne.objects.filter(
             support=support,
             campagne__date_fin__lt=today,
-        ).select_related('campagne__client').order_by('-campagne__date_fin')[:10]
+        ).select_related('campagne__client').prefetch_related(
+            'campagne__visuels',
+        ).order_by('-campagne__date_fin', '-pk')
         
         reservations = ReservationLigne.objects.filter(
             support=support,

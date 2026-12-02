@@ -52,3 +52,7 @@ class PigeFichier(models.Model):
 
     def __str__(self):
         return self.nom_fichier
+
+    @property
+    def est_video(self):
+        return self.nom_fichier.lower().endswith('.mp4')

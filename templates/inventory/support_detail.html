@@ -1,6 +1,7 @@
 {% extends 'base.html' %}
 {% load static %}
 {% block extra_css %}
+  <link rel="stylesheet" href="{% static 'css/gestion-listes.css' %}?v=20261202-support-layout">
   {% if screen_operations %}<link rel="stylesheet" href="{% static 'css/screen-operations.css' %}">{% endif %}
 {% endblock %}
 {% block title %}{{ support.code }} — {{ support.nom }} — Integral{% endblock %}
@@ -8,7 +9,7 @@
 {% block topbar_title %}
   <div class="d-flex align-items-center gap-2">
     <div class="d-inline-flex align-items-center justify-content-center p-2" style="border-radius:8px !important; background:rgba(147,46,43,0.08); color:var(--color-primary,#932e2b);">
-      <i class="bi {% if support.type_support == 'panneau' %}bi-sign-merge-right{% else %}bi-display{% endif %} fs-5"></i>
+      <i class="bi bi-signpost-2 fs-5" aria-hidden="true"></i>
     </div>
     <div class="min-width-0" style="max-width: 100%;">
       <div class="d-flex align-items-center gap-2" style="min-width:0; max-width:100%;">
@@ -56,20 +57,17 @@
 {% endblock %}
 
 {% block content %}
-<div class="support-detail-page">
+<div class="dl support-detail-page">
   <!-- ═══════════════════════════════════════════════════════
        HERO CINÉMATIQUE OFFICIEL
        ═══════════════════════════════════════════════════════ -->
-  <div class="sdp-hero" style="border-radius:8px !important; overflow:hidden; position:relative; margin-bottom:20px; box-shadow:0 8px 24px rgba(147,46,43,0.14);">
+  <div class="sdp-hero" data-rubrique-bandeau="support">
     {% if support.photo_principale %}
     <div class="sdp-hero-bg" style="background-image: url('{{ support.photo_principale.url }}');"></div>
-    {% else %}
-    <div class="sdp-hero-bg" style="background: linear-gradient(135deg, #932e2b 0%, #1e40af 100%) !important;"></div>
     {% endif %}
-    <div class="sdp-hero-overlay" style="background: linear-gradient(135deg, rgba(147,46,43,0.92) 0%, rgba(30,64,175,0.85) 100%) !important;"></div>
-    <div class="sdp-hero-glow"></div>
+    <div class="sdp-hero-overlay"></div>
 
-    <div class="sdp-hero-content" style="position:relative; z-index:2; padding:22px 26px;">
+    <div class="sdp-hero-content">
       <!-- Info principale -->
       <div class="d-flex align-items-start gap-3 min-width-0 flex-grow-1">
         <div class="d-none d-md-inline-flex">
@@ -203,7 +201,7 @@
   <!-- ═══════════════════════════════════════════════════════
        NAVIGATION PAR ONGLETS (BORDER-RADIUS: 8PX)
        ═══════════════════════════════════════════════════════ -->
-  <div class="sdp-tabs">
+  <div class="sdp-tabs dl-tabs">
     <button class="sdp-tab{% if not screen_operations %} active{% endif %}" onclick="sdpTab('overview', this)">
       <i class="bi bi-grid-fill"></i>
       <span>{% if support.type_support == 'panneau' %}Faces & Visuels{% else %}Diffusion DOOH LED{% endif %}</span>
@@ -251,7 +249,7 @@
         {% if support.type_support == 'panneau' %}
         <!-- Faces Panneau Statique -->
         <div class="sdp-card mb-3">
-          <div class="sdp-card-head">
+          <div class="sdp-card-head dl-card-head">
             <h2><i class="bi bi-graph-up-arrow" style="color:var(--color-primary,#932e2b);"></i>Taux d'occupation</h2>
           </div>
           <div class="sdp-card-body">
@@ -269,8 +267,8 @@
             </div>
           </div>
         </div>
-        <div class="sdp-card">
-          <div class="sdp-card-head">
+        <div class="sdp-card dl-card">
+          <div class="sdp-card-head dl-card-head">
             <h2><i class="bi bi-sign-merge-right-fill" style="color:var(--color-primary,#932e2b);"></i>Faces du Panneau</h2>
             <span class="badge" style="background:#f1f5f9; color:#475569; border:1px solid #e2e8f0; font-size:0.75rem; border-radius:8px !important;">
               {{ support.faces.count }} face{{ support.faces.count|pluralize }} au total
@@ -407,8 +405,8 @@
 
         {% if ecran %}
         <!-- Écran Numérique DOOH -->
-        <div class="sdp-card">
-          <div class="sdp-card-head">
+        <div class="sdp-card dl-card">
+          <div class="sdp-card-head dl-card-head">
             <h2><i class="bi bi-cpu-fill" style="color:var(--color-primary,#932e2b);"></i>Diffusion DOOH & Télémétrie</h2>
             <div class="d-flex align-items-center gap-2 flex-wrap">
               {% if user.is_staff_regie_role %}
@@ -494,7 +492,7 @@
 
         {% if support.photo_principale %}
         <!-- Photo principale -->
-        <div class="sdp-card" style="cursor:zoom-in; border-radius:8px !important;" onclick="sdpLightbox('{{ support.photo_principale.url }}')">
+        <div class="sdp-card dl-card" style="cursor:zoom-in; border-radius:8px !important;" onclick="sdpLightbox('{{ support.photo_principale.url }}')">
           <div style="position:relative; height:220px; overflow:hidden; background:#0f172a; border-radius:8px 8px 0 0;">
             <img src="{{ support.photo_principale.url }}" alt="{{ support.code }}" loading="lazy"
                  style="width:100%; height:100%; object-fit:cover; display:block; transition:transform 0.4s ease;"
@@ -512,8 +510,8 @@
         {% endif %}
 
         <!-- Mini-carte -->
-        <div class="sdp-card" style="border-radius:8px !important;">
-          <div class="sdp-card-head">
+        <div class="sdp-card dl-card">
+          <div class="sdp-card-head dl-card-head">
             <h2><i class="bi bi-pin-map-fill" style="color:#ef4444;"></i>Localisation</h2>
             <a href="{% url 'carte' %}?support={{ support.pk }}" class="btn btn-sm" style="font-size:0.75rem; padding:3px 10px; border:1px solid #e2e8f0; border-radius:8px !important; color:#475569; font-weight:600;">
               Plein écran <i class="bi bi-arrow-up-right ms-1"></i>
@@ -539,7 +537,7 @@
 
         <!-- Marché / Zone -->
         {% if support.is_dans_marche %}
-        <div class="sdp-card" style="border-radius:8px !important;">
+        <div class="sdp-card dl-card">
           <div class="sdp-card-body" style="padding:14px 16px;">
             <div class="d-flex align-items-center gap-3">
               <div style="width:40px; height:40px; border-radius:8px !important; background:rgba(245,158,11,0.12); color:#d97706; display:flex; align-items:center; justify-content:center; font-size:1.2rem; flex-shrink:0;">
@@ -566,8 +564,8 @@
        ONGLET 2 : FICHE TECHNIQUE
        ═══════════════════════════════════════════════════════ -->
   <div id="sdp-specs" class="sdp-section">
-    <div class="sdp-card" style="border-radius:8px !important;">
-      <div class="sdp-card-head">
+    <div class="sdp-card dl-card">
+      <div class="sdp-card-head dl-card-head">
         <h2><i class="bi bi-sliders" style="color:var(--color-primary,#932e2b);"></i>Fiche Technique Complète</h2>
         <span class="badge" style="background:#f1f5f9; color:#475569; border:1px solid #e2e8f0; font-size:0.75rem; font-family:'SFMono-Regular',Consolas,monospace; border-radius:8px !important;">{{ support.code }}</span>
       </div>
@@ -606,8 +604,8 @@
        ONGLET 3 : LOCALISATION GPS & CARTE
        ═══════════════════════════════════════════════════════ -->
   <div id="sdp-map" class="sdp-section">
-    <div class="sdp-card" style="border-radius:8px !important;">
-      <div class="sdp-card-head">
+    <div class="sdp-card dl-card">
+      <div class="sdp-card-head dl-card-head">
         <h2><i class="bi bi-geo-alt-fill" style="color:#ef4444;"></i>Localisation Géographique Précise</h2>
         <div class="d-flex gap-2">
           <a href="https://www.google.com/maps?q={{ support.latitude }},{{ support.longitude }}" target="_blank" rel="noopener"
@@ -631,13 +629,13 @@
   <div id="sdp-campaigns" class="sdp-section">
 
     <!-- Campagnes actives -->
-    <div class="sdp-card" style="border-radius:8px !important;">
-      <div class="sdp-card-head">
+    <div class="sdp-card dl-card" data-client-pagination data-page-size="20">
+      <div class="sdp-card-head dl-card-head">
         <h2 style="color:#059669;"><i class="bi bi-broadcast" style="color:#10b981;"></i>Campagnes en Cours de Diffusion</h2>
         <span class="badge" style="background:#d1fae5; color:#065f46; border:1px solid #a7f3d0; border-radius:8px !important;">{{ lignes_actives|length }} active{{ lignes_actives|length|pluralize }}</span>
       </div>
       {% for l in lignes_actives %}
-      <div class="sdp-camp-item">
+      <div class="sdp-camp-item" data-client-page-item>
         <div class="sdp-camp-dot" style="background:rgba(16,185,129,0.12); color:#10b981; border-radius:8px !important;">
           <i class="bi bi-broadcast"></i>
         </div>
@@ -662,17 +660,18 @@
         Aucune campagne en cours de diffusion sur ce support.
       </div>
       {% endfor %}
+      <div class="border-top bg-body-tertiary p-3" data-client-pagination-controls hidden></div>
     </div>
 
     <!-- Réservations à venir -->
     {% if reservations %}
-    <div class="sdp-card" style="border-radius:8px !important;">
-      <div class="sdp-card-head">
+    <div class="sdp-card dl-card" data-client-pagination data-page-size="20">
+      <div class="sdp-card-head dl-card-head">
         <h2 style="color:#b45309;"><i class="bi bi-calendar-check-fill" style="color:#f59e0b;"></i>Réservations Confirmées & à Venir</h2>
         <span class="badge" style="background:#fef3c7; color:#92400e; border:1px solid #fcd34d; border-radius:8px !important;">{{ reservations|length }}</span>
       </div>
       {% for resa in reservations %}
-      <div class="sdp-camp-item">
+      <div class="sdp-camp-item" data-client-page-item>
         <div class="sdp-camp-dot" style="background:rgba(245,158,11,0.12); color:#f59e0b; border-radius:8px !important;">
           <i class="bi bi-calendar-event"></i>
         </div>
@@ -685,17 +684,18 @@
         <span class="badge badge-status bs-reserve" style="border-radius:8px !important;">Réservé</span>
       </div>
       {% endfor %}
+      <div class="border-top bg-body-tertiary p-3" data-client-pagination-controls hidden></div>
     </div>
     {% endif %}
 
     <!-- Historique -->
-    <div class="sdp-card" style="border-radius:8px !important;">
-      <div class="sdp-card-head">
+    <div class="sdp-card dl-card" data-client-pagination data-page-size="20">
+      <div class="sdp-card-head dl-card-head">
         <h2><i class="bi bi-clock-history" style="color:#64748b;"></i>Historique des Diffusions</h2>
         <span class="badge" style="background:#f1f5f9; color:#475569; border:1px solid #e2e8f0; border-radius:8px !important;">{{ historique|length }}</span>
       </div>
       {% for l in historique %}
-      <div class="sdp-camp-item">
+      <div class="sdp-camp-item" data-client-page-item>
         {% with visuel=l.campagne.visuels.first %}
         {% if visuel %}
           <img src="{{ visuel.fichier.url }}" alt="" loading="lazy"
@@ -724,6 +724,7 @@
         Aucun historique archivé pour ce support.
       </div>
       {% endfor %}
+      <div class="border-top bg-body-tertiary p-3" data-client-pagination-controls hidden></div>
     </div>
 
   </div>
@@ -736,8 +737,8 @@
 
       <!-- Journal des interventions -->
       <div class="col-12 col-lg-7">
-        <div class="sdp-card" style="border-radius:8px !important;">
-          <div class="sdp-card-head">
+        <div class="sdp-card dl-card">
+          <div class="sdp-card-head dl-card-head">
             <h2><i class="bi bi-tools" style="color:#f59e0b;"></i>Journal des Interventions</h2>
             {% if user.is_technicien_role or user.is_staff_regie_role %}
             <a href="{% url 'maintenance_create' support.pk %}" class="btn btn-sm fw-semibold"
@@ -800,8 +801,8 @@
 
       <!-- Galerie photos d'interventions -->
       <div class="col-12 col-lg-5">
-        <div class="sdp-card" style="border-radius:8px !important;">
-          <div class="sdp-card-head">
+        <div class="sdp-card dl-card">
+          <div class="sdp-card-head dl-card-head">
             <h2><i class="bi bi-camera-fill" style="color:var(--color-primary,#932e2b);"></i>Photos d'Intervention</h2>
             <span class="badge" style="background:#f1f5f9; color:#475569; border:1px solid #e2e8f0; border-radius:8px !important;">
               {{ support.maintenances.count }}

@@ -4,7 +4,17 @@
       <strong class="text-dark">{{ pose.emplacement }}</strong>
       {% if pose.visuel %}<div class="small cld-muted"><i class="bi bi-image me-1"></i>{{ pose.visuel.nom_affiche }}</div>{% endif %}
     </div>
-    {% include 'partials/parcours_statut.html' with code=pose.pige label=pose.get_pige_display %}
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      {% include 'partials/parcours_statut.html' with code=pose.pige label=pose.get_pige_display %}
+      {% if actions_pige %}
+        {% if not pose.commande_id or pose.commande.termine_le and not pose.commande.annulee_le %}
+        <a href="{% url 'piges:upload_pose' pose.campagne_id pose.pk %}" class="btn btn-sm btn-outline-primary">Déposer la pige</a>
+        {% endif %}
+        {% if pose.etat == 'posee' and pose.date_pose %}
+          <a href="{% url 'campagne_pose_pige' pose.campagne_id pose.pk %}" class="btn btn-sm btn-outline-secondary">Ouvrir la pige</a>
+        {% endif %}
+      {% endif %}
+    </div>
   </div>
   {% if pose.nom_photo or pose.photos_drive.all %}
     <div class="gp-galerie">
@@ -13,8 +23,12 @@
         {% include 'partials/parcours_photo.html' with description=pose.emplacement date=pose.date_pose %}
       {% endif %}
       {% for photo in pose.photos_drive.all %}
+        {% if photo.est_video %}
+          {% include 'partials/parcours_video_pige.html' with fichier=photo only %}
+        {% else %}
         {% url 'campagne_pige_drive_apercu' pose.campagne_id photo.pk as photo_url %}
         {% include 'partials/parcours_photo.html' with description=pose.emplacement date=photo.date_prise %}
+        {% endif %}
       {% endfor %}
     </div>
   {% else %}

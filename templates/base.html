@@ -21,7 +21,7 @@
 
     
     <!-- Feuille de Style Centralisée Integral GeoAD ERP -->
-    <link rel="stylesheet" href="{% static 'css/style.css' %}?v=20261202-campagne-bandeau" />
+    <link rel="stylesheet" href="{% static 'css/style.css' %}?v=20261202-prestataires" />
 
     <style>
       /* Surcharges dynamiques issues du context processor DESIGN */
@@ -83,11 +83,11 @@
             <div class="nav-label">Inventaire</div>
             {% if not request.user.is_technicien %}
               <a href="{% url 'format_list' %}" class="nav-link {% if request.resolver_match.url_name == 'format_list' %}active{% endif %}">
-                <i class="bi bi-grid-1x2 me-1"></i>Formats
+                <i class="bi bi-aspect-ratio me-1" aria-hidden="true"></i>Formats
               </a>
             {% endif %}
             <a href="{% url 'support_list' %}" class="nav-link {% if request.resolver_match.url_name == 'support_list' and not request.GET.type and not request.GET.categorie and not request.GET.type_panneau and not request.GET.ville %}active{% endif %}">
-              <i class="bi bi-collection"></i>Tous les Supports
+              <i class="bi bi-signpost-2" aria-hidden="true"></i>Tous les Supports
             </a>
 
 
@@ -185,11 +185,18 @@
               <a href="{% url 'demandes_liste' %}" class="nav-link {% if 'demande' in request.resolver_match.url_name %}active{% endif %}">
                 <i class="bi bi-file-earmark-text-fill"></i>Demandes
               </a>
-              <a href="{% url 'exploitation_list' %}" class="nav-link {% if 'exploitation_' in request.resolver_match.url_name %}active{% endif %}">
+              {% with route=request.resolver_match.url_name %}
+              <a href="{% url 'exploitation_list' %}" class="nav-link {% if 'exploitation_' in route and 'exploitation_prestataire' not in route and 'exploitation_tarif_' not in route %}active{% endif %}">
                 <i class="bi bi-folder2-open"></i>Exploitations
               </a>
+              {% if user.is_staff_regie_role %}
+              <a href="{% url 'exploitation_prestataires' %}" class="nav-link{% if 'exploitation_prestataire' in route or 'exploitation_tarif_' in route %} active{% endif %}">
+                <i class="bi bi-buildings" aria-hidden="true"></i>Prestataires
+              </a>
+              {% endif %}
+              {% endwith %}
               <a href="{% url 'reservation_list' %}" class="nav-link {% if request.resolver_match.url_name == 'reservation_list' %}active{% endif %}">
-                <i class="bi bi-calendar-event"></i>Réservations
+                <i class="bi bi-calendar-check" aria-hidden="true"></i>Réservations
               </a>
               <a href="{% url 'campagne_list' %}" class="nav-link {% if 'campagne' in request.resolver_match.url_name %}active{% endif %}">
                 <i class="bi bi-megaphone-fill"></i>Campagnes

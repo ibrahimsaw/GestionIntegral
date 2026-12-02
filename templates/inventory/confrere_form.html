@@ -2,30 +2,27 @@
 {% block title %}{{ view.page_title }} — Réseau Confrère{% endblock %}
 {% block confrere_content %}
   <div class="rc-editor{% if view.show_support_reference %} rc-support-editor{% endif %}">
-    <a href="{{ view.back_url }}" class="rc-back"><i class="bi bi-arrow-left" aria-hidden="true"></i> {% if confrere %}{{ confrere.nom }}{% else %}Tous les confrères{% endif %}</a>
-    <header class="rc-editor-heading">
-      <div class="rc-identity">
-        <span class="rc-icon" aria-hidden="true"><i class="bi {% if view.show_support_reference %}bi-signpost-2{% else %}bi-building{% endif %}"></i></span>
+    <header class="dl-intro" data-rubrique-bandeau="{% if view.show_support_reference %}support{% else %}confrere{% endif %}">
+      <div class="dl-intro-main">
+        <span class="dl-intro-icon" aria-hidden="true"><i class="bi {% if view.show_support_reference %}bi-signpost-2{% else %}bi-diagram-3{% endif %}"></i></span>
         <div><h1>{{ view.page_title }}</h1>{% if confrere %}<p>{{ confrere.nom }}</p>{% endif %}</div>
       </div>
-      {% if view.show_support_reference %}
-        <div class="rc-reference-field">
-          <label for="confrere-support-reference"><i class="bi bi-hash" aria-hidden="true"></i> Référence</label>
-          <input id="confrere-support-reference" type="text"
-                 value="{% if reference_apercu %}{{ reference_apercu }}{% else %}{{ object.reference }}{% endif %}"
-                 {% if reference_apercu %}data-reference-apercu aria-describedby="confrere-reference-help"{% endif %} readonly>
-          {% if reference_apercu %}<div id="confrere-reference-help">Aperçu avant enregistrement</div>{% endif %}
-        </div>
-      {% endif %}
+      <a href="{{ view.back_url }}" class="btn btn-outline-light btn-sm"><i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Retour</a>
     </header>
-
-    <form method="post" class="rc-form rc-panel">
+    <form method="post" class="rc-form dl-card">
       {% csrf_token %}
-      {% if form.non_field_errors %}<div class="rc-form-errors">{{ form.non_field_errors }}</div>{% endif %}
+      {% if form.non_field_errors %}<div class="rc-form-errors" role="alert">{{ form.non_field_errors }}</div>{% endif %}
       {% if view.show_support_reference %}
         <section class="rc-form-section" aria-labelledby="rc-support-info">
           <h2 id="rc-support-info"><i class="bi bi-signpost-2" aria-hidden="true"></i> Support</h2>
           <div class="rc-fields">
+            <div class="rc-reference-field">
+              <label for="confrere-support-reference"><i class="bi bi-hash" aria-hidden="true"></i> Référence</label>
+              <input id="confrere-support-reference" type="text"
+                     value="{% if reference_apercu %}{{ reference_apercu }}{% else %}{{ object.reference }}{% endif %}"
+                     {% if reference_apercu %}data-reference-apercu aria-describedby="confrere-reference-help"{% endif %} readonly>
+              {% if reference_apercu %}<div id="confrere-reference-help">Aperçu avant enregistrement</div>{% endif %}
+            </div>
             {% include 'inventory/includes/confrere_field.html' with field=form.nom wide=True only %}
             {% include 'inventory/includes/confrere_field.html' with field=form.categorie only %}
             {% include 'inventory/includes/confrere_field.html' with field=form.format only %}

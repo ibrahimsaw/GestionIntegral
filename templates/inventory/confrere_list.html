@@ -7,39 +7,53 @@
   </div>
 {% endblock %}
 {% block confrere_content %}
-  <header class="rc-banner">
-    <div class="rc-identity">
-      <span class="rc-icon" aria-hidden="true"><i class="bi bi-diagram-3"></i></span>
-      <div>
-        <h1>Réseau Confrère</h1>
-        <p>{{ confreres|length }} société{{ confreres|length|pluralize }}</p>
-      </div>
+  <header class="dl-intro" data-rubrique-bandeau="confrere">
+    <div class="dl-intro-main">
+      <span class="dl-intro-icon" aria-hidden="true"><i class="bi bi-diagram-3"></i></span>
+      <h1>Réseau Confrère</h1>
+    </div>
+    <div class="dl-total">
+      <span class="dl-total-icon" aria-hidden="true"><i class="bi bi-buildings"></i></span>
+      <div><strong>{{ confreres|length }}</strong><span class="dl-total-label">société{{ confreres|length|pluralize }}</span></div>
     </div>
   </header>
 
-  {% if confreres %}
-    <ul class="rc-directory">
-      {% for confrere in confreres %}
-        <li class="rc-partner">
-          <div class="rc-identity">
-            <span class="rc-avatar" aria-hidden="true">{{ confrere.nom|slice:":2"|upper }}</span>
-            <div>
-              <h2><a href="{% url 'confrere_detail' confrere.pk %}">{{ confrere.nom }}</a></h2>
-              {% if confrere.archive %}<span class="rc-category">Archivé</span>{% endif %}
-              {% with contact=confrere.nom_complet_contact|default:confrere.telephone|default:confrere.email %}
-                {% if contact %}<p>{{ contact }}</p>{% endif %}
-              {% endwith %}
-            </div>
-          </div>
-          <dl class="rc-totals">
-            <div><dt>Supports</dt><dd>{{ confrere.total_supports }}</dd></div>
-            <div><dt>Faces</dt><dd>{{ confrere.total_faces }}</dd></div>
-          </dl>
-          <a href="{% url 'confrere_detail' confrere.pk %}" class="rc-card-link" aria-label="Voir le parc de {{ confrere.nom }}">Voir le parc <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
-        </li>
-      {% endfor %}
-    </ul>
-  {% else %}
-    <div class="rc-empty"><i class="bi bi-buildings" aria-hidden="true"></i><p>Aucun confrère enregistré.</p></div>
-  {% endif %}
+  <section class="dl-card" data-client-pagination data-page-size="20" data-pagination-class="flex-wrap">
+    <div class="dl-card-head"><h2 class="h6 mb-0"><i class="bi bi-table" aria-hidden="true"></i>Liste des confrères</h2></div>
+    {% if confreres %}
+    <div class="table-responsive">
+      <table class="table dl-table table-hover align-middle">
+        <thead><tr>
+          <th scope="col">Société</th>
+          <th scope="col">Contact</th>
+          <th scope="col" class="text-end">Supports</th>
+          <th scope="col" class="text-end">Faces</th>
+          <th scope="col" class="text-end">Actions</th>
+        </tr></thead>
+        <tbody data-client-pagination-group>
+          {% for confrere in confreres %}
+          <tr data-client-page-item>
+            <td>
+              <div class="dl-person">
+                <span class="dl-avatar" aria-hidden="true">{{ confrere.nom|slice:":2"|upper }}</span>
+                <div>
+                  <a class="dl-ref" href="{% url 'confrere_detail' confrere.pk %}">{{ confrere.nom }}</a>
+                  {% if confrere.archive %}<span class="badge text-bg-secondary">Archivé</span>{% endif %}
+                </div>
+              </div>
+            </td>
+            <td>{{ confrere.nom_complet_contact|default:confrere.telephone|default:confrere.email|default:"—" }}</td>
+            <td class="text-end">{{ confrere.total_supports }}</td>
+            <td class="text-end">{{ confrere.total_faces }}</td>
+            <td class="text-end"><a href="{% url 'confrere_detail' confrere.pk %}" class="dl-open" aria-label="Voir le parc de {{ confrere.nom }}" title="Voir le parc"><i class="bi bi-arrow-right" aria-hidden="true"></i></a></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="rc-pagination" data-client-pagination-controls hidden></div>
+    {% else %}
+    <div class="dl-empty"><i class="bi bi-buildings" aria-hidden="true"></i><h2>Aucun confrère enregistré</h2></div>
+    {% endif %}
+  </section>
 {% endblock %}

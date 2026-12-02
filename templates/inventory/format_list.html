@@ -4,70 +4,57 @@
 {% block title %}Formats — Integral{% endblock %}
 
 {% block topbar_title %}
-  <i class="bi bi-aspect-ratio me-2" style="color:var(--color-primary)"></i>Formats de Support
+  <i class="bi bi-aspect-ratio me-2 text-primary" aria-hidden="true"></i>Formats de Support
 {% endblock %}
 
 {% block topbar_actions %}
   {% if user.is_staff_regie_role or user.is_admin %}
   <a href="{% url 'format_create' %}" class="btn btn-primary btn-sm px-3 shadow-sm d-flex align-items-center gap-1">
     <i class="bi bi-plus-lg"></i>
-    <span class="d-none d-md-inline">Nouveau format</span>
+    <span>Nouveau format</span>
   </a>
   {% endif %}
 {% endblock %}
 {% block page_toolbar %}{% endblock %}
 
+{% block extra_head %}
+  <link rel="stylesheet" href="{% static 'css/gestion-listes.css' %}?v=20261118">
+  <link rel="stylesheet" href="{% static 'css/formats.css' %}">
+{% endblock %}
+
 {% block content %}
 
-{# ── BANNIÈRE HÉRO (CL-HERO) ── #}
-<div class="cl-hero mb-4">
-  <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
-    <div>
-      <div class="cl-hero-title">
-        <i class="bi bi-aspect-ratio me-2"></i>Gestion des Formats & Gabarits
-      </div>
-      <div class="cl-hero-sub">
-        Configurez et supervisez les dimensions, superficies et catégories de vos supports publicitaires.
-      </div>
+<div class="dl formats-page">
+  <header class="dl-intro" data-rubrique-bandeau="format">
+    {% include 'partials/format_intro.html' with titre='Formats de support' description='Dimensions, superficies et catégories du parc' only %}
+    <div class="dl-total">
+      <span class="dl-total-icon" aria-hidden="true"><i class="bi bi-collection"></i></span>
+      <div><strong>{{ paginator.count }} format{{ paginator.count|pluralize }}</strong></div>
     </div>
-    {% if user.is_staff_regie_role or user.is_admin %}
-    <div class="d-flex gap-2 flex-wrap d-inline d-md-none align-items-center">
-      <a href="{% url 'format_create' %}" class="btn btn-light shadow-sm d-flex align-items-center gap-1" style="font-weight: 700; color: #932e2b;">
-        <i class="bi bi-plus-lg me-1"></i>
-        <span>Nouveau Format</span>
-      </a>
-    </div>
-    {% endif %}
-  </div>
-</div>
+  </header>
 
 <div data-client-pagination data-page-size="20">
-<div class="card table-custom-card">
-  <div class="card-header bg-white py-3 px-4 d-flex align-items-center justify-content-between flex-wrap gap-2 border-bottom">
-    <div class="d-flex align-items-center gap-2">
-      <h6 class="mb-0 fw-bold text-dark">Gabarits configurés</h6>
-      <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2.5 py-1 font-monospace" style="font-size: 0.75rem;">
-        {{ paginator.count }} format{{ paginator.count|pluralize }}
-      </span>
-    </div>
+<section class="dl-card">
+  <div class="dl-card-head">
+    <h2 class="h6 mb-0"><i class="bi bi-table" aria-hidden="true"></i>Liste des formats</h2>
   </div>
 
   <div class="table-responsive">
-    <table class="table table-hover mb-0 align-middle table-supports">
+    <table class="table table-hover dl-table align-middle">
       <thead>
         <tr>
-          <th class="ps-4" style="width: 180px;">Code Format</th>
-          <th style="width: 200px;">Catégorie</th>
-          <th style="width: 180px;">Dimensions</th>
-          <th style="width: 180px;">Superficie / cellules</th>
-          <th class="text-end pe-4" style="width: 140px;">Actions</th>
+          <th class="ps-4">Code Format</th>
+          <th>Catégorie</th>
+          <th>Dimensions</th>
+          <th>Superficie / cellules</th>
+          <th class="text-end pe-4">Actions</th>
         </tr>
       </thead>
       <tbody data-client-pagination-group>
         {% for format in formats %}
-          <tr data-client-page-item class="support-row">
+          <tr data-client-page-item class="dl-row support-row">
             <td class="ps-4">
-              <span class="code-primary">{{ format.code }}</span>
+              <a class="dl-ref" href="{% url 'format_support_detail' format.pk %}">{{ format.code }}</a>
             </td>
             <td>
               <span class="badge badge-status {% if format.categorie == 'Marché' %}bs-maintenance{% elif format.categorie == 'Géant' %}bs-occupe{% elif format.categorie == 'Sucette' %}bs-reserve{% else %}bs-disponible{% endif %}">
@@ -108,10 +95,10 @@
           </tr>
         {% empty %}
           <tr>
-            <td colspan="5" class="text-center py-5 text-muted">
-              <div class="py-3">
-                <i class="bi bi-aspect-ratio text-muted d-block mb-3" style="font-size: 2.5rem; opacity: 0.4;"></i>
-                <h6 class="fw-bold text-dark mb-1">Aucun format trouvé</h6>
+            <td colspan="5" class="p-0">
+              <div class="dl-empty">
+                <i class="bi bi-aspect-ratio" aria-hidden="true"></i>
+                <h2>Aucun format trouvé</h2>
                 <p class="text-muted small mb-3">Aucun format publicitaire n'est actuellement enregistré en base de données.</p>
                 {% if user.is_staff_regie_role or user.is_admin %}
                 <a href="{% url 'format_create' %}" class="btn btn-primary btn-sm px-3">
@@ -125,8 +112,8 @@
       </tbody>
     </table>
   </div>
+  <div class="formats-pagination" data-client-pagination-controls></div>
+</section>
 </div>
-
-<div data-client-pagination-controls></div>
 </div>
 {% endblock %}

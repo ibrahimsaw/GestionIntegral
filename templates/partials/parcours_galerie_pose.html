@@ -6,14 +6,6 @@
     </div>
     <div class="d-flex flex-wrap align-items-center gap-2">
       {% include 'partials/parcours_statut.html' with code=pose.pige label=pose.get_pige_display %}
-      {% if actions_pige %}
-        {% if not pose.commande_id or pose.commande.termine_le and not pose.commande.annulee_le %}
-        <a href="{% url 'piges:upload_pose' pose.campagne_id pose.pk %}" class="btn btn-sm btn-outline-primary">Déposer la pige</a>
-        {% endif %}
-        {% if pose.etat == 'posee' and pose.date_pose %}
-          <a href="{% url 'campagne_pose_pige' pose.campagne_id pose.pk %}" class="btn btn-sm btn-outline-secondary">Ouvrir la pige</a>
-        {% endif %}
-      {% endif %}
     </div>
   </div>
   {% if pose.nom_photo or pose.photos_drive.all %}
@@ -23,12 +15,19 @@
         {% include 'partials/parcours_photo.html' with description=pose.emplacement date=pose.date_pose %}
       {% endif %}
       {% for photo in pose.photos_drive.all %}
+        <div class="d-flex flex-column align-items-start gap-2">
         {% if photo.est_video %}
           {% include 'partials/parcours_video_pige.html' with fichier=photo only %}
         {% else %}
         {% url 'campagne_pige_drive_apercu' pose.campagne_id photo.pk as photo_url %}
         {% include 'partials/parcours_photo.html' with description=pose.emplacement date=photo.date_prise %}
         {% endif %}
+        {% if user.is_staff_regie_role and photo.campagne_id == pose.campagne_id %}
+          <a href="{% url 'piges:photo_delete' photo.campagne_id photo.pk %}" class="btn btn-sm btn-outline-danger">
+            <i class="bi bi-trash me-1" aria-hidden="true"></i>Supprimer
+          </a>
+        {% endif %}
+        </div>
       {% endfor %}
     </div>
   {% else %}

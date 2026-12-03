@@ -49,6 +49,7 @@ urlpatterns = [
     path('campaigns/<int:pk>/', views.CampagneDetailView.as_view(), name='campagne_detail'),
     path('campaigns/<int:pk>/suivi/', include('campaigns.campagne_suivi_urls')),
     path('campaigns/<int:pk>/reconduire/', views.CampagneReconduireView.as_view(), name='campagne_reconduire'),
+    path('campaigns/<int:pk>/reconduction/', views.CampagneReconductionView.as_view(), name='campagne_reconduction'),
     path('campaigns/<int:pk>/state/', views.CampagneStateChangeView.as_view(), name='campagne_state_change'),
     path('campaigns/<int:pk>/archive/', views.CampagneArchiveToggleView.as_view(), name='campagne_archive_toggle'),
     path('campaigns/<int:pk>/modifier/', views.CampagneCreateUpdateView.as_view(), name='campagne_edit'),

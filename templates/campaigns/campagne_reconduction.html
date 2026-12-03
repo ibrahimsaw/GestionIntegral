@@ -1,0 +1,59 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Reconduire {{ campagne.reference }} · Integral{% endblock %}
+{% block topbar_title %}<i class="bi bi-megaphone me-2 text-primary" aria-hidden="true"></i>Reconduire la campagne{% endblock %}
+
+{% block extra_head %}
+  <link rel="stylesheet" href="{% static 'css/gestion-listes.css' %}">
+  <link rel="stylesheet" href="{% static 'css/campagne-detail.css' %}?v=20261201">
+{% endblock %}
+
+{% block content %}
+<div class="dl cpd-page">
+  <header class="dl-intro campagne-bandeau">
+    <div class="dl-intro-main">
+      <span class="dl-intro-icon" aria-hidden="true"><i class="bi bi-megaphone"></i></span>
+      <div>
+        <span class="dl-intro-eyebrow">{{ campagne.reference }}</span>
+        <h1>Reconduire la campagne</h1>
+        <p>{{ campagne.nom }} · {{ campagne.client.nom }}</p>
+      </div>
+    </div>
+  </header>
+  <div class="cpd-overview">
+    <form method="post" class="dl-card cpd-overview-main">
+      {% csrf_token %}
+      <div class="dl-card-head cpd-card-header">
+        <i class="bi bi-calendar-range" aria-hidden="true"></i><h2 class="h6 mb-0">Nouvelle période</h2>
+      </div>
+      <div class="cpd-card-body">
+        {% if form.non_field_errors %}<div class="alert alert-danger" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+        <div class="row g-3">
+          {% for champ in form %}
+            <div class="col-sm-6">{% include 'partials/parcours_champ.html' with champ=champ only %}</div>
+          {% endfor %}
+        </div>
+      </div>
+      <div class="d-flex flex-wrap justify-content-end gap-2 p-3 border-top">
+        <a href="{% url 'campagne_detail' campagne.pk %}" class="btn btn-outline-secondary">Annuler</a>
+        <button type="submit" class="btn btn-primary">Créer la nouvelle campagne</button>
+      </div>
+    </form>
+    <aside class="cpd-overview-aside">
+      <section class="dl-card">
+        <div class="dl-card-head cpd-card-header">
+          <i class="bi bi-megaphone" aria-hidden="true"></i><h2 class="h6 mb-0">Campagne d’origine</h2>
+        </div>
+        <div class="cpd-card-body">
+          <div class="cpd-stat">
+            <div class="cpd-stat-label">Période actuelle</div>
+            <div class="cpd-stat-value">{{ campagne.date_debut|date:"d/m/Y" }} → {{ campagne.date_fin|date:"d/m/Y" }}</div>
+          </div>
+          <p class="small text-body-secondary mt-3 mb-0">Le programme, les supports et les visuels seront repris dans une nouvelle campagne en brouillon.</p>
+        </div>
+      </section>
+    </aside>
+  </div>
+</div>
+{% endblock %}

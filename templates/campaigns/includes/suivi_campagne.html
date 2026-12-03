@@ -1,0 +1,169 @@
+  {% if not suivi_integre %}
+  <header class="dr-hero campagne-bandeau">
+    <span class="dr-hero-icon"><i class="bi bi-megaphone"></i></span>
+    <div class="dr-hero-main">
+      <p class="dr-hero-kicker">Suivi de campagne</p>
+      <h1 class="dr-hero-title">{{ campagne.nom }}</h1>
+      <p class="dr-hero-sub"><b>{{ campagne.reference }}</b>{% if campagne.client %} · {{ campagne.client.nom }}{% endif %}</p>
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <span class="dr-chip-status"><i class="bi bi-circle-fill" aria-hidden="true"></i>{{ campagne.get_statut_display }}</span>
+    </div>
+  </header>
+  {% include 'campaigns/includes/suivi_campagne_indicateurs.html' %}
+  {% endif %}
+
+  {% if remise_form.errors %}
+    <div class="alert alert-danger" role="alert">
+      {% for erreurs in remise_form.errors.values %}{% for erreur in erreurs %}<div>{{ erreur }}</div>{% endfor %}{% endfor %}
+    </div>
+  {% endif %}
+
+  {% if not suivi_integre %}
+  <section class="dr-steps" aria-label="Parcours du dossier">
+    <div class="dr-steps-head"><span class="dr-steps-icon"><i class="bi bi-signpost-split"></i></span><h2>Parcours du dossier</h2></div>
+    <ol class="dr-steps-list">
+      {% for jalon in parcours.jalons %}
+      <li class="dr-step dr-step-{{ jalon.etat }}"{% if jalon.etat == 'actif' %} aria-current="step"{% endif %}>
+        <span class="dr-step-number" aria-hidden="true">{% if jalon.etat == 'termine' %}<i class="bi bi-check-lg"></i>{% else %}{{ forloop.counter }}{% endif %}</span>
+        <div class="dr-step-content"><strong>{{ jalon.label }}</strong>{% if jalon.etat == 'termine' %}<small>Terminé</small>{% elif jalon.etat == 'actif' %}<small>En cours</small>{% elif jalon.etat == 'ignore' %}<small>Non requis</small>{% else %}<small>À venir</small>{% endif %}</div>
+      </li>
+      {% endfor %}
+    </ol>
+    {% if parcours.action %}
+    <div class="dr-step-action">
+      {% if lien_parcours %}<a class="dr-btn dr-btn-submit" href="{{ lien_parcours }}">{{ parcours.action }} <i class="bi bi-arrow-right"></i></a>{% else %}<p class="mb-0">{{ parcours.action }}</p>{% endif %}
+    </div>
+    {% endif %}
+  </section>
+
+  {% endif %}
+
+  {# ── IMPRESSION ET BONS DE COMMANDE ── #}
+  <section class="dl dl-card mb-4" id="impression" aria-labelledby="commandes-titre">
+    <div class="dl-card-head">
+      <h2 id="commandes-titre" class="h6 mb-0"><i class="bi bi-file-earmark-text" aria-hidden="true"></i>Bons de commande</h2>
+      <span class="dl-count">{{ commandes|length }} bon{{ commandes|length|pluralize }}</span>
+    </div>
+    <div class="d-flex flex-wrap gap-2 align-items-center p-3 border-bottom">
+        <form method="post" action="{% url 'campagne_suivi' campagne.pk %}" class="d-flex align-items-center flex-wrap gap-2 me-md-auto">
+          {% csrf_token %}
+          {% if campagne.affiches_fournies_par_client %}
+          <span class="dl-count">Impression par le client</span>
+          <button class="btn btn-sm btn-outline-secondary" type="submit" name="action" value="affiches_imprimees_par_integral">Confier l’impression à Integral</button>
+          {% else %}
+          <span class="dl-count">Impression par Integral</span>
+          <button class="btn btn-sm btn-outline-secondary" type="submit" name="action" value="affiches_fournies_par_client">Le client fournit les affiches</button>
+          {% endif %}
+        </form>
+        {% if campagne.affiches_fournies_par_client %}
+          {% if bons_impression_en_cours %}
+          <p class="w-100 small text-body-secondary mb-0 order-last">Des bons d’impression sont déjà enregistrés. Consultez-les ci-dessous. Les administrateurs peuvent annuler un bon lorsque son état le permet.</p>
+          {% endif %}
+        {% elif a_des_affiches and faces_impression_restantes %}
+          <a class="btn btn-sm btn-primary" href="{% url 'exploitation_commande_create' campagne.pk %}?nature=impression"><i class="bi bi-plus-lg me-1"></i>Commander une impression</a>
+        {% elif not a_des_affiches %}
+          <a class="btn btn-sm btn-outline-primary" href="{% url 'campagne_edit' campagne.pk %}"><i class="bi bi-image me-1"></i>Ajouter les affiches à la campagne</a>
+        {% endif %}
+        {% if faces_pose_restantes %}
+          <a class="btn btn-sm btn-outline-primary" href="{% url 'exploitation_commande_create' campagne.pk %}?nature=pose"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Commander une pose</a>
+        {% endif %}
+    </div>
+    {% if commandes %}
+    <div class="table-responsive">
+      <table class="table dl-table align-middle gp-table-mobile">
+        <thead><tr><th scope="col" class="ps-4">Bon</th><th scope="col">Prestataire</th><th scope="col" class="text-center">Suivi</th><th scope="col">Prévu le</th><th scope="col" class="text-end">Commandé</th><th scope="col" class="text-end">Facturé</th><th scope="col" class="text-end pe-4">Actions</th></tr></thead>
+        <tbody>
+          {% for commande in commandes %}
+          <tr class="dl-row {% if commande.annulee_le %}dl-st-annulee{% elif commande.termine_le %}dl-st-validee{% elif commande.lance_le or commande.bat_valide_le or commande.envoye_le or commande.emis_le %}dl-st-en_cours{% else %}dl-st-brouillon{% endif %}">
+            <td>
+              <a href="{% url 'exploitation_commande_detail' campagne.pk commande.pk %}" class="dl-ref d-block">{{ commande.reference }}</a>
+              <span class="dl-sub"><i class="bi {% if commande.nature == 'impression' %}bi-printer{% else %}bi-signpost-split{% endif %} me-1" aria-hidden="true"></i>{{ commande.get_nature_display }}</span>
+            </td>
+            <td data-label="Prestataire">{{ commande.prestataire }}</td>
+            <td data-label="Suivi" class="text-center"><span class="dl-pill">{% if commande.annulee_le %}Annulée{% else %}{{ commande.etape_prestation }}{% endif %}</span></td>
+            <td data-label="Prévu le" class="dl-period">{{ commande.prevu_le|date:"d/m/Y"|default:"—" }}</td>
+            <td data-label="Commandé" class="text-end text-nowrap fw-bold">{{ commande.total|floatformat:"-2g" }} FCFA</td>
+            <td data-label="Facturé" class="text-end text-nowrap">{% if commande.factures.all %}{{ commande.total_facture|floatformat:"-2g" }} FCFA{% else %}—{% endif %}</td>
+            <td data-label="Actions" class="text-end pe-4">
+              <a href="{% url 'exploitation_commande_detail' campagne.pk commande.pk %}" class="dl-open" title="Ouvrir {{ commande.reference }}" aria-label="Ouvrir le bon de commande {{ commande.reference }}"><i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="p-4 text-center">
+      <i class="bi bi-file-earmark-x text-muted" style="font-size:2rem;"></i>
+      <p class="cld-muted mt-2 mb-0">Aucun bon de commande.</p>
+    </div>
+    {% endif %}
+  </section>
+
+  <div class="card cld-panel mb-4" id="piges">
+    <div class="card-header bg-white py-3 px-4 d-flex align-items-center justify-content-between flex-wrap gap-2 border-bottom">
+      <div class="d-flex align-items-center gap-2">
+        <i class="bi bi-camera" style="color:#932e2b; font-size:1.1rem;"></i>
+        <h2 class="fw-bold mb-0">Piges</h2>
+      </div>
+      <div class="d-flex align-items-center gap-2 flex-wrap">
+        {% if campagne.piges_remises_le %}
+          <span class="badge rounded-pill text-bg-success">Remises le {{ campagne.piges_remises_le|date:'d/m/Y' }}</span>
+        {% elif campagne.piges_validees and not campagne.piges_a_valider and not campagne.poses_a_faire %}
+          <form method="post" action="{% url 'campagne_suivi' campagne.pk %}">
+            {% csrf_token %}
+            <button type="submit" name="action" value="confirmer_remise_piges" class="btn btn-sm btn-primary"><i class="bi bi-check2 me-1" aria-hidden="true"></i>Confirmer la remise au client</button>
+          </form>
+        {% endif %}
+        <a href="{% url 'piges:upload_lot' campagne.pk %}" class="btn btn-sm btn-primary"><i class="bi bi-images me-1" aria-hidden="true"></i>Ajouter des piges</a>
+      </div>
+    </div>
+    <div class="p-3">
+      <div class="d-grid gap-3">
+        {% for pose in poses %}
+          {% if pose.etat != 'annulee' %}
+            {% include 'partials/parcours_galerie_pose.html' %}
+          {% endif %}
+        {% endfor %}
+        {% if preuves or piges_drive %}
+          <div class="gp-galerie">
+            {% for preuve in preuves %}
+              {% if preuve.photo %}{% url 'protected_media' preuve.photo.name as photo_url %}{% include 'partials/parcours_photo.html' with description=preuve.ligne date=preuve.date_heure %}{% endif %}
+            {% endfor %}
+            {% for pige in piges_drive %}
+              {% if pige.est_video %}
+                {% include 'partials/parcours_video_pige.html' with fichier=pige only %}
+              {% else %}
+                {% url 'campagne_pige_drive_apercu' campagne.pk pige.pk as photo_url %}
+                {% include 'partials/parcours_photo.html' with description=pige.support_nom date=pige.date_prise %}
+              {% endif %}
+            {% endfor %}
+          </div>
+        {% elif not poses %}
+          <div class="p-3 text-center"><i class="bi bi-camera text-muted" style="font-size:2rem;"></i><p class="cld-muted mt-2 mb-0">Aucune preuve déposée.</p></div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  {# ── HISTORIQUE ── #}
+  <div class="card cld-panel mb-4" id="historique-campagne">
+    <div class="card-header bg-white py-3 px-4 d-flex align-items-center gap-2 border-bottom">
+      <i class="bi bi-clock-history" style="color:#932e2b; font-size:1.1rem;"></i>
+      <h2 class="fw-bold mb-0">Historique</h2>
+    </div>
+    <div class="p-0">
+      {% for evenement in historique_campagne %}
+        <div class="cld-info-row">
+          <div class="cld-info-icon"><i class="bi bi-dot"></i></div>
+          <div class="cld-info-content">
+            <div class="cld-info-val">{{ evenement.description }}</div>
+            <div class="cld-info-label cld-mono">{{ evenement.cree_le|date:"d/m/Y H:i" }}{% if evenement.auteur %} · {{ evenement.auteur }}{% endif %}</div>
+          </div>
+        </div>
+      {% empty %}
+        <div class="p-4 text-center cld-muted">Aucun événement.</div>
+      {% endfor %}
+    </div>
+  </div>

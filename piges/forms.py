@@ -13,6 +13,8 @@ from .models import PigeFichier
 MAX_IMAGE_SIZE = 10 * 1024 * 1024
 MAX_VIDEO_SIZE = 50 * 1024 * 1024
 MAX_FILES_PER_UPLOAD = 20
+MAX_PHOTOS_PAR_FACE = 2
+ERREUR_LIMITE_PHOTOS = 'Deux photos maximum par face, en comptant les photos déjà déposées.'
 ALLOWED_IMAGE_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.webp'}
 ACCEPT_PREUVES = '.jpg,.jpeg,.png,.webp,.mp4'
 
@@ -116,12 +118,8 @@ class PigesUploadForm(forms.Form):
         help_text="JPG, JPEG, PNG ou WEBP (10 Mo par photo) ou MP4 (50 Mo par vidéo), 20 fichiers par envoi.",
     )
 
-    def __init__(self, *args, campagne, pose=None, par_face=False, **kwargs):
+    def __init__(self, *args, campagne, inclure_lignes_couvertes=False, **kwargs):
         super().__init__(*args, **kwargs)
-        self.pose = pose
-        if pose:
-            del self.fields['ligne']
-            return
         campagne_ids = [campagne.pk]
         if campagne.est_mere:
             campagne_ids.extend(campagne.sous_campagnes.values_list('pk', flat=True))
@@ -129,15 +127,10 @@ class PigesUploadForm(forms.Form):
             LigneCampagne.objects.filter(campagne_id__in=campagne_ids)
             .select_related('support', 'face__support', 'emplacement__marche')
         )
-        piges_existantes = PigeFichier.objects.filter(campagne_id__in=campagne_ids)
-        lignes_couvertes = piges_existantes.exclude(ligne_id__isnull=True).values_list(
-            'ligne_id', flat=True,
-        )
-        piges_par_support = piges_existantes.filter(ligne__isnull=True) if par_face else piges_existantes
-        supports_couverts = set(piges_par_support.exclude(support_id__isnull=True).values_list(
-            'support_id', flat=True,
-        ))
-        if not par_face:
+        if not inclure_lignes_couvertes:
+            piges_existantes = PigeFichier.objects.filter(campagne_id__in=campagne_ids)
+            lignes_couvertes = piges_existantes.exclude(ligne_id__isnull=True).values_list('ligne_id', flat=True)
+            supports_couverts = set(piges_existantes.exclude(support_id__isnull=True).values_list('support_id', flat=True))
             supports_couverts.update(
                 piges_existantes.exclude(ligne__support_id__isnull=True).values_list(
                     'ligne__support_id', flat=True,
@@ -148,25 +141,13 @@ class PigesUploadForm(forms.Form):
                     'ligne__face__support_id', flat=True,
                 )
             )
-        lignes = lignes.exclude(pk__in=lignes_couvertes)
-        if supports_couverts:
-            lignes = lignes.exclude(
-                Q(support_id__in=supports_couverts)
-                | Q(face__support_id__in=supports_couverts)
-            )
+            lignes = lignes.exclude(pk__in=lignes_couvertes)
+            if supports_couverts:
+                lignes = lignes.exclude(Q(support_id__in=supports_couverts) | Q(face__support_id__in=supports_couverts))
         self.fields['ligne'].queryset = lignes.order_by(
             'campagne__nom', 'support__ville', 'support__nom', 'emplacement__code',
         )
         self.fields['ligne'].label_from_instance = self._label_ligne
-
-    def clean_date_prise(self):
-        date_prise = self.cleaned_data['date_prise']
-        if self.pose and (
-            date_prise > timezone.localdate()
-            or (self.pose.date_pose and date_prise < self.pose.date_pose)
-        ):
-            raise ValidationError("La prise de vue doit avoir lieu entre la date de pose et aujourd’hui.")
-        return date_prise
 
     @staticmethod
     def _label_ligne(ligne):
@@ -187,10 +168,11 @@ class PigesUploadForm(forms.Form):
 class PigesLotForm(forms.Form):
     date_prise = PigesUploadForm.base_fields['date_prise']
 
-    def __init__(self, *args, cibles, par_pose, **kwargs):
+    def __init__(self, *args, cibles, par_pose, places_photos, **kwargs):
         super().__init__(*args, **kwargs)
         self.cibles = cibles
         self.par_pose = par_pose
+        self.places_photos = places_photos
         for nom in cibles:
             self.fields[nom] = MultipleImageField(required=False)
 
@@ -209,6 +191,10 @@ class PigesLotForm(forms.Form):
             raise ValidationError('Ajoutez au moins un fichier.')
         if sum(map(len, selection.values())) > MAX_FILES_PER_UPLOAD:
             raise ValidationError(f'Envoyez au maximum {MAX_FILES_PER_UPLOAD} fichiers par dépôt.')
+        for nom, fichiers in selection.items():
+            places = self.places_photos.get(nom)
+            if places is not None and sum(not fichier.name.lower().endswith('.mp4') for fichier in fichiers) > places:
+                self.add_error(nom, ERREUR_LIMITE_PHOTOS)
         date = data.get('date_prise')
         if self.par_pose and date:
             for nom in selection:

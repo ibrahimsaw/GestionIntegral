@@ -1,21 +1,37 @@
-<fieldset class="dl-card">
+<fieldset class="dl-card piges-support">
   <legend class="visually-hidden">{{ groupe.emplacement }}</legend>
-  <div class="dl-card-head flex-wrap">
+  <div class="dl-card-head">
     <span><i class="bi bi-geo-alt" aria-hidden="true"></i>{{ groupe.emplacement }}</span>
-    <span class="dl-count">{{ groupe.faces|length }} zone{{ groupe.faces|length|pluralize }} de dépôt</span>
   </div>
-  <div class="p-3">
-    <div class="row g-3">
+  <div class="piges-faces">
       {% for face in groupe.faces %}
-        <div class="col-md-6">
-          <div class="d-flex flex-wrap align-items-baseline justify-content-between gap-1">
-            <label class="form-label fw-semibold" for="{{ face.champ.id_for_label }}">{{ face.libelle }}</label>
-            {% if face.statut %}<span class="small text-body-secondary">Pige {{ face.statut|lower }}</span>{% endif %}
+        <div class="piges-face" id="{{ face.champ.html_name }}">
+          <div class="piges-face-head">
+            <label class="fw-semibold" for="{{ face.champ.id_for_label }}">{{ face.libelle }}</label>
+            {% if face.statut %}<span class="badge rounded-pill {% if face.statut == 'Validée' %}text-success-emphasis bg-success-subtle{% else %}text-secondary-emphasis bg-secondary-subtle{% endif %}">{{ face.statut }}</span>{% endif %}
           </div>
+          {% if face.fichiers %}
+            <ul class="piges-fichiers-existants list-unstyled" aria-label="Preuves déposées pour {{ face.libelle }}">
+              {% for fichier in face.fichiers %}
+                <li class="piges-fichier-existant">
+                  {% if fichier.est_video %}
+                    <a class="piges-fichier-video" href="https://drive.google.com/file/d/{{ fichier.drive_file_id }}/view" target="_blank" rel="noopener noreferrer" aria-label="Voir la vidéo {{ fichier.nom_fichier }} sur Drive"><i class="bi bi-play-circle" aria-hidden="true"></i>Vidéo</a>
+                  {% else %}
+                    {% url 'campagne_pige_drive_apercu' fichier.campagne_id fichier.pk as apercu %}
+                    <a href="{{ apercu }}?apercu=grand" target="_blank" rel="noopener noreferrer" aria-label="Agrandir {{ fichier.nom_fichier }}"><img src="{{ apercu }}?apercu=miniature" alt="{{ fichier.nom_fichier }}" loading="lazy"></a>
+                  {% endif %}
+                  <div class="piges-fichier-meta">
+                    <time datetime="{{ fichier.date_prise|date:'Y-m-d' }}">{{ fichier.date_prise|date:'d/m/Y' }}</time>
+                    <a class="btn btn-sm btn-outline-danger" href="{% url 'piges:photo_delete' fichier.campagne_id fichier.pk %}?retour=lot" aria-label="Supprimer {{ fichier.nom_fichier }}"><i class="bi bi-trash" aria-hidden="true"></i></a>
+                  </div>
+                </li>
+              {% endfor %}
+            </ul>
+          {% endif %}
+          {% if face.places_photos == 0 %}<p class="small text-body-secondary mb-2">Pour ajouter une photo, gardez au plus une photo existante sur cette face.</p>{% endif %}
           {% include 'piges/champ_depot.html' with champ=face.champ only %}
           {% for erreur in face.champ.errors %}<div class="invalid-feedback d-block">{{ erreur }}</div>{% endfor %}
         </div>
       {% endfor %}
-    </div>
   </div>
 </fieldset>

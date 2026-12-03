@@ -287,7 +287,6 @@ class DemandeCreationViewTests(TestCase):
         )
         LigneCampagne.objects.create(campagne=campagne, face=self.face)
         renew_url = reverse('campagne_reconduire', args=[campagne.pk])
-        self.assertContains(self.client.get(reverse('campagne_detail', args=[campagne.pk])), renew_url)
 
         response = self.client.post(renew_url, follow=True)
 

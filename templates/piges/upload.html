@@ -6,7 +6,7 @@
 {% block extra_head %}
 <link rel="stylesheet" href="{% static 'css/gestion-listes.css' %}">
 <link rel="stylesheet" href="{% static 'css/geoad-form.css' %}">
-<link rel="stylesheet" href="{% static 'css/piges-upload.css' %}?v=progression-drive">
+<link rel="stylesheet" href="{% static 'css/piges-upload.css' %}?v=cartes-par-support">
 {% endblock %}
 
 {% block topbar_title %}
@@ -44,7 +44,7 @@
               {% for erreur in form.date_prise.errors %}<div class="invalid-feedback d-block">{{ erreur }}</div>{% endfor %}
             </div>
             <div class="col-sm-7 col-lg-9">
-              <p class="small text-body-secondary mb-0">Plusieurs fichiers par face. JPG, PNG et WEBP jusqu’à 10 Mo, MP4 jusqu’à 50 Mo. Maximum 20 fichiers par envoi.</p>
+              <p class="small text-body-secondary mb-0">Deux photos maximum par face. JPG, PNG et WEBP jusqu’à 10 Mo, MP4 jusqu’à 50 Mo. Maximum 20 fichiers par envoi.</p>
             </div>
           </div>
           <div class="piges-upload-grid mb-4">
@@ -59,9 +59,6 @@
             {% endfor %}
           </div>
         {% else %}
-        {% if pose %}
-        <div class="mb-3"><strong>Pose</strong> · {{ pose.emplacement }}</div>
-        {% else %}
         <div class="mb-3">
           <label class="form-label fw-semibold" for="{{ form.ligne.id_for_label }}">{{ form.ligne.label }}</label>
           {{ form.ligne }}
@@ -71,8 +68,6 @@
             Vous pouvez joindre jusqu’à 20 fichiers pour la ligne sélectionnée.
           </div>
         </div>
-        {% endif %}
-
         <div class="mb-3">
           <label class="form-label fw-semibold" for="{{ form.date_prise.id_for_label }}">{{ form.date_prise.label }}</label>
           {{ form.date_prise }}
@@ -107,11 +102,12 @@
           </div>
           <p id="upload-progress-label" class="small text-body-secondary text-break mt-3 mb-0" role="status"></p>
           <a id="upload-result-link" class="btn btn-sm btn-outline-primary mt-3" hidden>Voir les piges</a>
+          {% if retour_lot %}<a id="upload-refresh-link" href="{% url 'piges:upload_lot' campagne.pk %}" class="btn btn-sm btn-outline-secondary mt-3" hidden>Actualiser les fichiers par face</a>{% endif %}
         </section>
 
         <div class="d-flex justify-content-between flex-wrap gap-2">
-          <a href="{% if retour_lot %}{{ retour_lot }}{% elif pose %}{% url 'campagne_suivi' campagne.pk %}#piges{% else %}{% url 'campagne_detail' campagne.pk %}#piges{% endif %}" class="btn btn-outline-secondary">
-            <i class="bi bi-arrow-left me-1"></i>{% if pose %}Retour à la pige{% else %}Retour à la campagne{% endif %}
+          <a href="{% if retour_lot %}{{ retour_lot }}{% else %}{% url 'campagne_detail' campagne.pk %}#piges{% endif %}" class="btn btn-outline-secondary">
+            <i class="bi bi-arrow-left me-1"></i>Retour à la campagne
           </a>
           <button id="upload-submit" type="submit" class="btn btn-primary"{% if retour_lot and not groupes_piges %} disabled{% endif %}>
             <i class="bi bi-cloud-arrow-up-fill me-1"></i>Envoyer les preuves
@@ -134,6 +130,7 @@
     const driveBar = document.getElementById('drive-progress-bar');
     const driveCount = document.getElementById('drive-progress-count');
     const resultLink = document.getElementById('upload-result-link');
+    const refreshLink = document.getElementById('upload-refresh-link');
     const progressLabel = document.getElementById('upload-progress-label');
     const progressPercent = document.getElementById('upload-progress-percent');
     const errorBox = document.getElementById('upload-errors');
@@ -300,6 +297,7 @@
           if (donnees.envoyes > 0) {
             resultLink.href = donnees.destination;
             resultLink.hidden = false;
+            if (refreshLink) refreshLink.hidden = false;
           }
         }
       }

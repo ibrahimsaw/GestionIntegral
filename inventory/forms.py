@@ -422,8 +422,11 @@ class MaintenanceForm(forms.ModelForm):
 
     class Meta:
         model  = Maintenance
-        fields = ['support', 'face', 'equipment', 'effectue_par', 'date_intervention', 'etat_apres', 'description', 'photo']
+        fields = ['support', 'face', 'equipment', 'effectue_par', 'date_intervention', 'etat_apres', 'description', 'photo',
+                  'cout_deplacement_fcfa', 'cout_reparation_fcfa']
         widgets = {
+            'cout_deplacement_fcfa': forms.NumberInput(attrs=W),
+            'cout_reparation_fcfa': forms.NumberInput(attrs=W),
             'support'           : forms.Select(attrs={'class': 'form-select', 'id': 'id_support'}),
             'effectue_par'      : forms.Select(attrs={'class': 'form-select'}),
             'date_intervention' : forms.DateTimeInput(
@@ -592,6 +595,10 @@ class MaintenanceForm(forms.ModelForm):
                 if support:
                     cleaned_data['support'] = support
                     self.instance.support_id = support.pk
+
+        for champ in ('cout_deplacement_fcfa', 'cout_reparation_fcfa'):
+            if cleaned_data.get(champ) is not None and not face:
+                self.add_error(champ, 'Sélectionnez la face du panneau concernée par ce coût.')
 
         equipment = cleaned_data.get('equipment')
         if equipment:

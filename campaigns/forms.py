@@ -186,6 +186,22 @@ from .models import (
 # adaptez les imports ci-dessus selon vos vrais chemins (MultipleFileField, MultipleFileInput, S, W, D)
 
 
+class CampagneReconductionForm(forms.Form):
+    date_debut = forms.DateField(label='Nouvelle date de début', widget=forms.DateInput(
+        format='%Y-%m-%d', attrs={'type': 'date', 'class': 'form-control'},
+    ))
+    date_fin = forms.DateField(label='Nouvelle date de fin', widget=forms.DateInput(
+        format='%Y-%m-%d', attrs={'type': 'date', 'class': 'form-control'},
+    ))
+
+    def clean(self):
+        data = super().clean()
+        debut, fin = data.get('date_debut'), data.get('date_fin')
+        if debut and fin and fin < debut:
+            self.add_error('date_fin', 'La date de fin doit être égale ou postérieure à la date de début.')
+        return data
+
+
 class CampagneForm(forms.ModelForm):
     nombre_faces_temporaire = forms.IntegerField(
         required=False,

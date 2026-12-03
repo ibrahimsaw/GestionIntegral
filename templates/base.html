@@ -21,7 +21,7 @@
 
     
     <!-- Feuille de Style Centralisée Integral GeoAD ERP -->
-    <link rel="stylesheet" href="{% static 'css/style.css' %}?v=20261202-prestataires" />
+    <link rel="stylesheet" href="{% static 'css/style.css' %}?v=20261203-icone-charges-fixes" />
 
     <style>
       /* Surcharges dynamiques issues du context processor DESIGN */
@@ -78,6 +78,12 @@
               <a href="{% url 'dashboard' %}" class="nav-link {% if request.resolver_match.url_name == 'dashboard' %}active{% endif %}">
                 <i class="bi bi-speedometer2"></i>Dashboard
               </a>
+            {% endif %}
+            {% if user.is_staff_regie_role %}
+              {% with route=request.resolver_match.url_name %}
+              <div class="nav-label">Gestion financière</div>
+                <a href="{% url 'exploitation_finance' %}" class="nav-link{% if route == 'exploitation_finance' or exploitation_parent or route|slice:':7' == 'client_' or 'exploitation_prestataire' in route or 'exploitation_tarif_' in route or route|slice:':9' == 'confrere_' %} active{% endif %}"><i class="bi bi-cash-stack" aria-hidden="true"></i>Exploitation</a>
+              {% endwith %}
             {% endif %}
             
             <div class="nav-label">Inventaire</div>
@@ -168,32 +174,18 @@
                 </details>
               {% endif %}
             {% endfor %}
-            {% if user.is_staff_regie_role %}
-              <a href="{% url 'confrere_list' %}" class="nav-link {% if request.resolver_match.url_name|slice:':9' == 'confrere_' %}active{% endif %}">
-                <i class="bi bi-diagram-3" aria-hidden="true"></i>Réseau Confrère
-              </a>
-            {% endif %}
-
             {% if not user.is_technicien %}
               <div class="nav-label">Campagnes</div>
               <a href="{% url 'simulation_ecran' %}" class="nav-link {% if request.resolver_match.url_name == 'simulation_ecran' %}active{% endif %}">
                 <i class="bi bi-calculator-fill"></i>Simulateur Écran
               </a>
-              <a href="{% url 'client_list' %}" class="nav-link {% if 'client' in request.resolver_match.url_name %}active{% endif %}">
-                <i class="bi bi-people-fill"></i>Clients
-              </a>
               <a href="{% url 'demandes_liste' %}" class="nav-link {% if 'demande' in request.resolver_match.url_name %}active{% endif %}">
                 <i class="bi bi-file-earmark-text-fill"></i>Demandes
               </a>
               {% with route=request.resolver_match.url_name %}
-              <a href="{% url 'exploitation_list' %}" class="nav-link {% if 'exploitation_' in route and 'exploitation_prestataire' not in route and 'exploitation_tarif_' not in route %}active{% endif %}">
-                <i class="bi bi-folder2-open"></i>Exploitations
+              <a href="{% url 'exploitation_list' %}" class="nav-link {% if 'exploitation_' in route and route != 'exploitation_finance' and not exploitation_parent and 'exploitation_prestataire' not in route and 'exploitation_tarif_' not in route %}active{% endif %}">
+                <i class="bi bi-folder2-open"></i>Dossiers publicitaires
               </a>
-              {% if user.is_staff_regie_role %}
-              <a href="{% url 'exploitation_prestataires' %}" class="nav-link{% if 'exploitation_prestataire' in route or 'exploitation_tarif_' in route %} active{% endif %}">
-                <i class="bi bi-buildings" aria-hidden="true"></i>Prestataires
-              </a>
-              {% endif %}
               {% endwith %}
               <a href="{% url 'reservation_list' %}" class="nav-link {% if request.resolver_match.url_name == 'reservation_list' %}active{% endif %}">
                 <i class="bi bi-calendar-check" aria-hidden="true"></i>Réservations

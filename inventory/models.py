@@ -3,6 +3,7 @@ from django.db.models import Q
 from django.utils import timezone
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core.validators import MinValueValidator
 import re
 import unicodedata
 from datetime import date, datetime, time, timedelta
@@ -1035,6 +1036,10 @@ class FacePanneau(models.Model):
     etat      = models.CharField(max_length=20, choices=ETAT_CHOICES, default=ETAT_BON, verbose_name="État de la face")
     notes    = models.TextField(blank=True)
     photo = models.ImageField(upload_to='photos_faces/', blank=True, null=True, verbose_name="Photo de la face")
+    taxe_mensuelle_fcfa = models.DecimalField(
+        'Taxe mensuelle (FCFA)', max_digits=14, decimal_places=2, blank=True, null=True,
+        validators=[MinValueValidator(0)],
+    )
 
     class Meta:
         unique_together = [('support', 'label')]
@@ -1755,6 +1760,14 @@ class Maintenance(models.Model):
         upload_to=maintenance_photo_upload_path,
         blank=True, null=True,
         verbose_name="Photo"
+    )
+    cout_deplacement_fcfa = models.DecimalField(
+        'Déplacement (FCFA)', max_digits=14, decimal_places=2, blank=True, null=True,
+        validators=[MinValueValidator(0)],
+    )
+    cout_reparation_fcfa = models.DecimalField(
+        'Réparation (FCFA)', max_digits=14, decimal_places=2, blank=True, null=True,
+        validators=[MinValueValidator(0)],
     )
 
     class Meta:

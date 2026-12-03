@@ -50,6 +50,7 @@ from .forms import (
     ClientForm,
     ContratForm,
     CampagneForm,
+    CampagneReconductionForm,
     LigneCampagneForm,
     PreuveDiffusionForm,
     EcranParametresExploitationForm,
@@ -60,8 +61,8 @@ from .forms import (
     FraisDiffusionForm,
     normaliser_categorie_format,
 )
+from .reconduction import reconduire_campagne
 from piges.models import PigeFichier
-from piges.views import PigesUploadView
 from planning.models import LogDiffusion
 from portail.forms import Etape1Form
 # from .mixins import *
@@ -4670,9 +4671,9 @@ class CampagneDetailView(ClientStaffRequiredMixin, DetailView):
                 ligne.spots_calcules = 0
 
         context['lignes'] = lignes
-        context['peut_reconduire'] = (
-            not campagne.est_mere and campagne.type_support != 'ecran'
-            and (any(ligne.face_id for ligne in lignes) or bool(campagne.panneaux_confreres))
+        context['suivi_campagne_url'] = (
+            reverse('exploitation_detail', args=[campagne.exploitation_id], query={'campagne': campagne.pk})
+            if campagne.exploitation_id else reverse('campagne_suivi', args=[campagne.pk])
         )
         context['sous_campagnes'] = campagne.sous_campagnes.all()
         campagne_ids = [campagne.pk]
@@ -4684,7 +4685,6 @@ class CampagneDetailView(ClientStaffRequiredMixin, DetailView):
             'campagne', 'ligne__support', 'ligne__face__support',
             'ligne__emplacement__marche', 'cree_par',
         )
-        context['piges_par_pose'] = PigesUploadView.pige_par_pose(campagne, None)
         context['pige_fichiers_drive'] = PigeFichier.objects.filter(
             Q(campagne_id__in=campagne_ids) | Q(campagne__isnull=True, pose__campagne_id__in=campagne_ids)
         ).select_related(
@@ -5319,6 +5319,38 @@ def api_campagne_parente_info(request, campagne_id):
     })
 
 
+
+
+class CampagneReconductionView(StaffRequiredMixin, View):
+    template_name = 'campaigns/campagne_reconduction.html'
+
+    def get(self, request, pk):
+        campagne = get_object_or_404(Campagne.objects.select_related('client'), pk=pk)
+        debut = max(timezone.localdate(), campagne.date_fin + timedelta(days=1))
+        form = CampagneReconductionForm(initial={
+            'date_debut': debut, 'date_fin': debut + (campagne.date_fin - campagne.date_debut),
+        })
+        return render(request, self.template_name, {'campagne': campagne, 'form': form})
+
+    def post(self, request, pk):
+        campagne = get_object_or_404(Campagne.objects.select_related('client'), pk=pk)
+        form = CampagneReconductionForm(request.POST)
+        if form.is_valid():
+            try:
+                nouvelle = reconduire_campagne(
+                    campagne, form.cleaned_data['date_debut'], form.cleaned_data['date_fin'], request.user,
+                )
+            except ValidationError as erreur:
+                form.add_error(None, erreur)
+            except OSError:
+                logging.getLogger(__name__).exception('Copie des visuels impossible pour %s', campagne.reference)
+                form.add_error(None, 'Un visuel de la campagne d’origine est inaccessible. La campagne n’a pas été créée.')
+            else:
+                log_action(request, AuditLog.ACTION_CREATE, 'campaigns', obj=nouvelle,
+                           detail=f'Reconduction de {campagne.reference}')
+                messages.success(request, f'La campagne {nouvelle.reference} a été créée en brouillon.')
+                return redirect('campagne_detail', pk=nouvelle.pk)
+        return render(request, self.template_name, {'campagne': campagne, 'form': form})
 
 
 class CampagneLancerView(StaffRequiredMixin, View):
@@ -7791,6 +7823,15 @@ class DemandeCreationEtape3View(StaffDemandeWizardBase):
         return redirect('demande_creation_etape2')
 
 
+def recap_tarification_demande(demande, *, formats=None):
+    return recap_tarification_faces(
+        [face.support for face in demande.faces_souhaitees.all()],
+        demande.panneaux_confreres, demande.prix_faces_par_format, demande.remises_faces_par_format,
+        demande.frais_faces_par_format, demande.prix_affichage, demande.prix_impression,
+        formats=formats, multiplicateur=demande.coefficient_tarification,
+    )
+
+
 class DemandeDetailView(LoginRequiredMixin, View):
     """Détail d'une demande : emplacements, période, contact, actions."""
     template_name = 'campaigns/demande_detail.html'
@@ -7813,12 +7854,7 @@ class DemandeDetailView(LoginRequiredMixin, View):
             'faces_indisponibles': demande.ids_faces_indisponibles(),
             'statut_validation_confreres': statut_validation_confreres(demande),
             'confreres_lignes': lignes_recap_confreres(demande.panneaux_confreres, demande.tarifs_pour_transfert),
-            'tarification': recap_tarification_faces(
-                [face.support for face in demande.faces_souhaitees.all()],
-                demande.panneaux_confreres, demande.prix_faces_par_format, demande.remises_faces_par_format,
-                demande.frais_faces_par_format, demande.prix_affichage, demande.prix_impression,
-                multiplicateur=demande.coefficient_tarification,
-            ),
+            'tarification': recap_tarification_demande(demande),
         }
         client_reservations = (
             demande.client

@@ -3186,6 +3186,8 @@ class MaintenanceUpdateView(LoginRequiredMixin, UpdateView):
                 'photo',
                 'reparation_commencee_le',
                 'reparation_commencee_par',
+                'cout_deplacement_fcfa',
+                'cout_reparation_fcfa',
             ],
         )
         action = (

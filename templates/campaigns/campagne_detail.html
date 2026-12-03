@@ -15,15 +15,9 @@
       <i class="bi bi-calculator-fill me-1"></i>
       <span class="d-none d-md-inline">Modifier</span>
     </a>
-    {% if peut_reconduire %}
-      <form method="post" action="{% url 'campagne_reconduire' campagne.pk %}">
-        {% csrf_token %}
-        <button type="submit" class="btn btn-outline-primary btn-sm shadow-sm px-3 d-flex align-items-center gap-2">
-          <i class="bi bi-arrow-repeat" aria-hidden="true"></i>
-          Reconduire via une demande
-        </button>
-      </form>
-    {% endif %}
+    <a href="{% url 'campagne_reconduction' campagne.pk %}" class="btn btn-outline-primary btn-sm shadow-sm px-3 d-flex align-items-center gap-2">
+      <i class="bi bi-arrow-repeat" aria-hidden="true"></i>Reconduire
+    </a>
     <a href="{% url 'campagne_create' %}" class="btn btn-primary btn-sm shadow-sm px-3 d-flex align-items-center gap-1">
       <i class="bi bi-plus-lg me-1"></i>
       <span class="d-none d-md-inline">Nouvelle Campagne</span>
@@ -53,9 +47,9 @@
         </button>
         {% endif %}
         {% if campagne.exploitation_id %}
-          <a class="btn btn-outline-secondary" href="{% url 'exploitation_detail' campagne.exploitation_id %}"><i class="bi bi-folder2-open me-1" aria-hidden="true"></i> Voir l’exploitation</a>
+          <a class="btn btn-outline-secondary" href="{% url 'exploitation_detail' campagne.exploitation_id %}"><i class="bi bi-folder2-open me-1" aria-hidden="true"></i> Voir le dossier</a>
         {% endif %}
-        <a class="btn btn-outline-secondary" href="{% url 'campagne_suivi' campagne.pk %}"><i class="bi bi-signpost-split me-1" aria-hidden="true"></i> Impression, pose et piges</a>
+        <a class="btn btn-outline-secondary" href="{{ suivi_campagne_url }}{% if campagne.exploitation_id %}#suivi-campagne{% endif %}"><i class="bi bi-signpost-split me-1" aria-hidden="true"></i> Impression, pose et piges</a>
       {% endif %}
 
 
@@ -157,12 +151,11 @@
   {% if parcours_prestations or user.is_staff_regie_role %}
   <div class="cpd-campaign-followup">
     {% if parcours_prestations %}
-      {% url 'campagne_suivi' campagne.pk as suivi_url %}
-      {% with lien=suivi_url|add:parcours_prestations.ancre %}
-        <section class="cpd-parcours" aria-label="Parcours de l’exploitation">
+      {% with lien=suivi_campagne_url|add:parcours_prestations.ancre %}
+        <section class="cpd-parcours" aria-label="Parcours du dossier">
           <div class="cpd-parcours-head">
             <span class="cpd-parcours-icon"><i class="bi bi-signpost-split" aria-hidden="true"></i></span>
-            <h2>Parcours de l’exploitation</h2>
+            <h2>Parcours du dossier</h2>
           </div>
           <ol class="cpd-parcours-list">
             {% for jalon in parcours_prestations.jalons %}
@@ -1013,15 +1006,9 @@
       </div>
       {% if not campagne.est_mere %}
         {% if user.is_staff_regie_role %}
-          {% if piges_par_pose %}
-          <a href="{% url 'campagne_suivi' campagne.pk %}#piges" class="btn btn-sm btn-primary">
-            <i class="bi bi-camera me-1" aria-hidden="true"></i>Gérer les piges par pose
-          </a>
-          {% else %}
           <a href="{% url 'piges:upload_lot' campagne.pk %}" class="btn btn-sm btn-primary">
             <i class="bi bi-cloud-arrow-up me-1"></i>Ajouter des piges
           </a>
-          {% endif %}
         {% endif %}
       {% endif %}
     </div>
@@ -1092,9 +1079,6 @@
                   </a>{% endif %}
                   {% if user.is_staff_regie_role %}
                     <div class="d-flex flex-wrap gap-2 mt-2">
-                      {% if pige.pose_id and pige.pose.etat == 'posee' and pige.pose.date_pose %}
-                      <a href="{% url 'campagne_pose_pige' pige.pose.campagne_id pige.pose_id %}" class="btn btn-sm btn-outline-primary">Ouvrir la pige</a>
-                      {% endif %}
                       {% if pige.campagne_id %}
                       <a href="{% url 'piges:photo_update' pige.campagne_id pige.pk %}"
                          class="btn btn-sm btn-outline-primary">

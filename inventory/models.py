@@ -21,6 +21,9 @@ class Confrere(models.Model):
     telephone = models.CharField("Numéro de téléphone", max_length=40, blank=True)
     whatsapp = models.CharField("Numéro WhatsApp", max_length=40, blank=True)
     email = models.EmailField("Adresse e-mail", blank=True)
+    rccm = models.CharField('RCCM', max_length=100, blank=True)
+    boite_postale = models.CharField('Boîte postale', max_length=100, blank=True)
+    ifu = models.CharField('IFU', max_length=50, blank=True)
     confirmation_automatique = models.BooleanField(default=True)
     archive = models.BooleanField(default=False)
 

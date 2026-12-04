@@ -30,7 +30,7 @@ class CatalogForm(forms.ModelForm):
 class ConfrereForm(CatalogForm):
     class Meta:
         model = Confrere
-        fields = ('nom', 'nom_contact', 'prenom_contact', 'telephone', 'whatsapp', 'email')
+        fields = ('nom', 'rccm', 'ifu', 'boite_postale', 'nom_contact', 'prenom_contact', 'telephone', 'whatsapp', 'email')
         widgets = {
             'telephone': forms.TextInput(attrs={'type': 'tel'}),
             'whatsapp': forms.TextInput(attrs={'type': 'tel'}),

@@ -1,4 +1,4 @@
-from calendar import monthrange
+from calendar import isleap, monthrange
 from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
@@ -43,8 +43,18 @@ def periodes_regles_taxe(charges):
             yield charge, format_support, suivante
 
 
+def taxe_annuelle_sur_periode(taxe_annuelle, debut, fin):
+    total = Decimal('0')
+    while debut <= fin:
+        dernier_jour = min(fin, debut.replace(month=12, day=31))
+        total += taxe_annuelle * ((dernier_jour - debut).days + 1) / (366 if isleap(debut.year) else 365)
+        if dernier_jour == fin:
+            break
+        debut = dernier_jour + timedelta(days=1)
+    return total
+
+
 def montant_taxe_face(regles, periodes):
-    jours_couverts = sum((fin - debut).days + 1 for debut, fin in periodes)
     total = None
     for charge, format_support, suivante in regles:
         for debut, fin in periodes:
@@ -56,8 +66,8 @@ def montant_taxe_face(regles, periodes):
             if debut > fin:
                 continue
             if charge.montant_par_m2 is not None and format_support.superficie and format_support.superficie > 0:
-                jours = (fin - debut).days + 1
-                montant = charge.montant_par_m2 * Decimal(str(format_support.superficie)) * jours / jours_couverts
+                montant_annuel = charge.montant_par_m2 * Decimal(str(format_support.superficie))
+                montant = taxe_annuelle_sur_periode(montant_annuel, debut, fin)
             elif charge.montant_mensuel_par_face is not None:
                 montant = taxe_sur_periode(charge.montant_mensuel_par_face, debut, fin)
             else:

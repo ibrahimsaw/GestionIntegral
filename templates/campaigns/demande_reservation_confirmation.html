@@ -1,30 +1,118 @@
 {% extends 'base.html' %}
 {% load static %}
+
 {% block title %}Créer une réservation · {{ demande.reference }}{% endblock %}
-{% block topbar_title %}<i class="bi bi-calendar-check me-2 text-primary" aria-hidden="true"></i>Créer une réservation{% endblock %}
-{% block extra_head %}<link rel="stylesheet" href="{% static 'css/exploitation-recap.css' %}">{% endblock %}
+{% block topbar_title %}<i class="bi bi-calendar-check me-2" aria-hidden="true"></i>Créer une réservation{% endblock %}
+{% block extra_head %}
+  <link rel="stylesheet" href="{% static 'css/gestion-listes.css' %}">
+  <link rel="stylesheet" href="{% static 'css/exploitation-recap.css' %}?v=recap-campagne">
+{% endblock %}
+
 {% block content %}
-<div class="exploitation-recap">
-  <header class="dr-hero" data-rubrique-bandeau="reservation">
-    <span class="dr-hero-icon"><i class="bi bi-calendar-check" aria-hidden="true"></i></span>
-    <div class="dr-hero-main">
-      <h1 class="dr-hero-title">Confirmer la création de la réservation</h1>
-      <p class="dr-hero-sub">Demande <b>{{ demande.reference }}</b></p>
+{% if demande.exploitation %}
+  {% url 'exploitation_detail' demande.exploitation.pk as retour %}
+{% else %}
+  {% url 'demande_detail' demande.uuid as retour %}
+{% endif %}
+<div class="dl exploitation-recap">
+  <header class="dl-intro" data-rubrique-bandeau="reservation">
+    <div class="dl-intro-main">
+      <span class="dl-intro-icon"><i class="bi bi-calendar-check" aria-hidden="true"></i></span>
+      <div>
+        <h1>Créer une réservation</h1>
+        <p>{{ demande.reference }}{% if demande.exploitation %} · {{ demande.exploitation.reference }}{% endif %}</p>
+      </div>
     </div>
+    <a class="dl-total text-white text-decoration-none focus-ring focus-ring-light" href="{{ retour }}">
+      <span class="dl-total-icon" aria-hidden="true"><i class="bi bi-arrow-left"></i></span>
+      <span class="fw-semibold">{% if demande.exploitation %}Retour au dossier{% else %}Retour à la demande{% endif %}</span>
+    </a>
   </header>
-  <section class="dr-panel">
-    <div class="dr-panel-body">
-      <p>Du {{ demande.date_debut_souhaitee|date:"d/m/Y" }} au {{ demande.date_fin_souhaitee|date:"d/m/Y" }}</p>
-      <form method="post" action="{% url 'demande_valider' demande.uuid %}" class="d-flex flex-wrap gap-2">
-        {% csrf_token %}
-        <button class="btn btn-primary" type="submit">Confirmer la réservation</button>
-        {% if demande.exploitation %}
-        <a class="btn btn-outline-secondary" href="{% url 'exploitation_detail' demande.exploitation.pk %}">Annuler</a>
+
+  <div class="row g-3">
+    <div class="col-xl-8">
+      <section class="dr-panel" aria-labelledby="reservation-emplacements-titre">
+        <div class="dr-panel-head flex-wrap">
+          <div class="dr-panel-heading">
+            <span class="dr-panel-icon"><i class="bi bi-geo-alt" aria-hidden="true"></i></span>
+            <h2 class="dr-panel-title" id="reservation-emplacements-titre">Emplacements demandés</h2>
+          </div>
+          {% with total=demande.nb_emplacements %}
+            <span class="dr-pill is-brand">{{ total }} emplacement{{ total|pluralize }}</span>
+          {% endwith %}
+        </div>
+        {% if demande.nb_emplacements %}
+          <table class="cld-dashboard-table">
+            <thead><tr><th scope="col">Support et lieu</th><th scope="col" class="text-end">Face</th></tr></thead>
+            <tbody class="dl-st-en_cours">
+              {% for face in demande.faces_souhaitees.all %}
+                {% with support=face.support %}
+                  <tr class="dl-row">
+                    <td class="text-break">
+                      <strong>{{ support.code }}</strong>{% if support.nom %} · {{ support.nom }}{% endif %}
+                      <div class="small dr-muted">{{ support.ville }}{% if support.quartier %} · {{ support.quartier }}{% endif %}</div>
+                    </td>
+                    <td class="text-end"><span class="dr-pill">Face {{ face.label }}</span></td>
+                  </tr>
+                {% endwith %}
+              {% endfor %}
+              {% for emplacement in emplacements_confreres %}
+                <tr class="dl-row">
+                  <td class="text-break">
+                    <strong>{{ emplacement.reference|default:emplacement.nom }}</strong>{% if emplacement.nom_support %} · {{ emplacement.nom_support }}{% endif %}
+                    <div class="small dr-muted">{{ emplacement.ville }}{% if emplacement.emplacement %} · {{ emplacement.emplacement }}{% endif %}</div>
+                  </td>
+                  <td class="text-end"><span class="dr-pill">{% if emplacement.face %}Face {{ emplacement.face }}{% else %}{{ emplacement.nombre_faces }} face{{ emplacement.nombre_faces|pluralize }}{% endif %}</span></td>
+                </tr>
+              {% endfor %}
+              {% for support in demande.supports_souhaites.all %}
+                <tr class="dl-row">
+                  <td class="text-break">
+                    <strong>{{ support.code }}</strong>{% if support.nom %} · {{ support.nom }}{% endif %}
+                    <div class="small dr-muted">{{ support.ville }}</div>
+                  </td>
+                  <td class="text-end"><span class="dr-pill">Écran</span></td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
         {% else %}
-        <a class="btn btn-outline-secondary" href="{% url 'demande_detail' demande.uuid %}">Annuler</a>
+          <p class="dr-empty m-3">Aucun emplacement demandé</p>
         {% endif %}
-      </form>
+      </section>
     </div>
-  </section>
+
+    <div class="col-xl-4">
+      <section class="dr-panel dr-recap-sticky" aria-labelledby="reservation-recap-titre">
+        <div class="dr-panel-head">
+          <div class="dr-panel-heading">
+            <span class="dr-panel-icon"><i class="bi bi-clipboard-check" aria-hidden="true"></i></span>
+            <h2 class="dr-panel-title" id="reservation-recap-titre">Récapitulatif</h2>
+          </div>
+        </div>
+        <div class="dr-commercial-group">
+          <dl class="dr-commercial-data mt-0">
+            {% firstof demande.client demande.agence demande.societe demande.nom_contact as client %}
+            {% if client %}
+              <dt>Client</dt>
+              <dd>{{ client }}</dd>
+            {% endif %}
+            <dt>Période réservée</dt>
+            <dd>Du {{ demande.date_debut_souhaitee|date:"d/m/Y" }} au {{ demande.date_fin_souhaitee|date:"d/m/Y" }}</dd>
+            {% if tarification.tarifs_lignes or tarification.frais_lignes %}
+              <dt>Montant estimé</dt>
+              <dd>{{ tarification.total_estimatif|floatformat:"-2g" }} FCFA</dd>
+            {% endif %}
+          </dl>
+        </div>
+        <div class="dr-commercial-group">
+          <form method="post" action="{% url 'demande_valider' demande.uuid %}">
+            {% csrf_token %}
+            <button class="dr-btn dr-btn-submit" type="submit">Confirmer la réservation</button>
+          </form>
+        </div>
+      </section>
+    </div>
+  </div>
 </div>
 {% endblock %}

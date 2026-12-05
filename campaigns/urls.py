@@ -77,7 +77,6 @@ urlpatterns = [
     # API
     path('api/disponibilite/', views.ApiCheckDisponibiliteView.as_view(), name='api_disponibilite'),
     path('api/contrats-client/<int:client_id>/', views.GetClientContratsView.as_view(), name='get_client_contrats'),
-    path('api/campagnes-meres-client/<int:client_id>/', views.GetClientCampagnesMeresView.as_view(), name='get_client_campagnes_meres'),
     path('campagnes/simulation-ecran/', SimulationCampagneEcranView.as_view(), name='simulation_ecran'),
     
 
@@ -91,8 +90,9 @@ urlpatterns = [
     path('api/search-client/',views.AjaxSearchClientView.as_view(),name='ajax_search_client'),
 
     path('api/check-faces-dispo/',views.AjaxCheckFacesDispoView.as_view(),name='ajax_check_faces_dispo'),
-    path('api/campagne-parente-info/<int:campagne_id>/', views.api_campagne_parente_info, name='api_campagne_parente_info'),
     path('demandes/', views.DemandesListView.as_view(), name='demandes_liste'),
+    path('demandes/supprimer/', views.DemandeSuppressionView.as_view(), name='demandes_supprimer'),
+    path('demandes/<uuid:uuid_demande>/supprimer/', views.DemandeSuppressionView.as_view(), name='demande_supprimer'),
     path('demandes/nouvelle/', views.DemandeCreationView.as_view(), name='demande_creation'),
     path('demandes/nouvelle/etape2/', views.DemandeCreationEtape2View.as_view(), name='demande_creation_etape2'),
     path('demandes/nouvelle/etape3/', views.DemandeCreationEtape3View.as_view(), name='demande_creation_etape3'),

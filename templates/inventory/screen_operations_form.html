@@ -1,40 +1,64 @@
 {% extends 'base.html' %}
 {% load static %}
+
 {% block title %}{{ title }} · {{ screen.code }}{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/screen-operations.css' %}?v=2">{% endblock %}
+{% block topbar_title %}<i class="bi bi-display me-2" aria-hidden="true"></i>Exploitation des écrans{% endblock %}
+{% block extra_head %}
+  <link rel="stylesheet" href="{% static 'css/gestion-listes.css' %}">
+  <link rel="stylesheet" href="{% static 'css/screen-operations.css' %}?v=formulaire-inventaire">
+{% endblock %}
+
 {% block content %}
-<div class="container screen-operations screen-operation-form py-4">
-  <section class="sdp-card">
-    <header class="sdp-card-head">
-      <h1><i class="bi bi-pencil-square" aria-hidden="true"></i>{{ title }}</h1>
-      <span class="screen-status">{{ screen.code }}</span>
-    </header>
-    <form method="post">
-      <div class="sdp-card-body">
-        {% if order_operation %}
-        <p class="text-muted">{{ order_operation.get_kind_display }} du {{ order_operation.date|date:"d/m/Y" }}{% if order_operation.notes %} · {{ order_operation.notes }}{% endif %}</p>
-        {% endif %}
-        {% csrf_token %}
-        {{ form.non_field_errors }}
-        <div class="screen-form-fields">
-        {% for field in form %}
+{% url 'screen_operations_detail' screen.uuid as url_ecran %}
+<div class="dl screen-operations screen-operation-form">
+  <header class="dl-intro" data-rubrique-bandeau="support">
+    <div class="dl-intro-main">
+      <span class="dl-intro-icon"><i class="bi bi-display" aria-hidden="true"></i></span>
+      <div>
+        <h1>{{ title }}</h1>
+        <p>{{ screen.code }}{% if screen.nom %} · {{ screen.nom }}{% endif %}</p>
+      </div>
+    </div>
+    <a class="dl-total text-white text-decoration-none focus-ring focus-ring-light" href="{{ back_url|default:url_ecran }}">
+      <span class="dl-total-icon" aria-hidden="true"><i class="bi bi-arrow-left"></i></span>
+      <span class="fw-semibold">{{ back_label|default:"Retour à l’écran" }}</span>
+    </a>
+  </header>
+
+  <form method="post" class="dl-card">
+    {% csrf_token %}
+    {% for field in form.hidden_fields %}
+      {{ field }}
+      {% if field.errors %}<div class="alert alert-danger m-3" role="alert">{{ field.errors }}</div>{% endif %}
+    {% endfor %}
+    {% if order_operation %}
+      <div class="dl-card-head">
+        <p class="mb-0 small fw-semibold"><i class="bi bi-tools" aria-hidden="true"></i>{{ order_operation.get_kind_display }} du {{ order_operation.date|date:"d/m/Y" }}</p>
+      </div>
+    {% endif %}
+    <div class="p-3">
+      {% if order_operation.notes %}<p class="small text-body-secondary mb-3">{{ order_operation.notes }}</p>{% endif %}
+      {% if form.non_field_errors %}
+        <div class="alert alert-danger" role="alert">{{ form.non_field_errors }}</div>
+      {% endif %}
+      <div class="screen-form-fields">
+        {% for field in form.visible_fields %}
           <div class="screen-form-field{% if field.widget_type == 'textarea' or field.widget_type == 'checkbox' %} screen-form-wide{% endif %}">
             {% if field.widget_type == 'checkbox' %}
-            <div class="screen-form-checkbox">{{ field }} {{ field.label_tag }}</div>
+              <div class="screen-form-checkbox">{{ field }} {{ field.label_tag }}</div>
             {% else %}
-            {{ field.label_tag }}
-            {{ field }}
+              {{ field.label_tag }}
+              {{ field }}
             {% endif %}
-            {% if field.help_text %}<small id="{{ field.auto_id }}_helptext" class="text-muted">{{ field.help_text }}</small>{% endif %}
+            {% if field.help_text %}<div id="{{ field.auto_id }}_helptext" class="form-text">{{ field.help_text }}</div>{% endif %}
             {{ field.errors }}
           </div>
         {% endfor %}
-        </div>
       </div>
-      <footer class="screen-form-footer">
-        <button class="btn btn-primary" type="submit"><i class="bi bi-check-lg me-1" aria-hidden="true"></i>{{ submit_label|default:"Enregistrer" }}</button>
-      </footer>
-    </form>
-  </section>
+    </div>
+    <footer class="screen-form-footer">
+      <button class="btn btn-primary" type="submit"><i class="bi bi-check-lg me-1" aria-hidden="true"></i>{{ submit_label|default:"Enregistrer" }}</button>
+    </footer>
+  </form>
 </div>
 {% endblock %}

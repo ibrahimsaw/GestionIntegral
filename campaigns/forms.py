@@ -250,7 +250,7 @@ class CampagneForm(forms.ModelForm):
     class Meta:
         model = Campagne
         fields = [
-            'client', 'agence', 'nom', 'prix', 'prix_affichage', 'prix_impression', 'campagne_parente', 'est_mere',
+            'client', 'agence', 'nom', 'prix', 'prix_affichage', 'prix_impression',
             'date_debut', 'date_fin', 'statut',
             'type_support', 'nombre_faces_temporaire',
             'duree_passage', 'frequence', 'nombre_visuels',
@@ -263,10 +263,8 @@ class CampagneForm(forms.ModelForm):
             'prix': forms.TextInput(attrs={**W, 'inputmode': 'decimal', 'data-currency-input': 'true'}),
             'prix_affichage': forms.TextInput(attrs={**W, 'inputmode': 'decimal', 'data-currency-input': 'true'}),
             'prix_impression': forms.TextInput(attrs={**W, 'inputmode': 'decimal', 'data-currency-input': 'true'}),
-            'campagne_parente': forms.Select(attrs=S),
-            'est_mere': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
-            'date_debut': forms.DateInput(attrs=D),
-            'date_fin': forms.DateInput(attrs=D),
+            'date_debut': forms.DateInput(attrs=D, format='%Y-%m-%d'),
+            'date_fin': forms.DateInput(attrs=D, format='%Y-%m-%d'),
             'statut': forms.Select(attrs=S),
             'type_support': forms.Select(attrs=S),
             'duree_passage': forms.Select(attrs=S),
@@ -305,17 +303,14 @@ class CampagneForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         if self.initial.get('type_support') not in ('', None, 'panneau', 'ecran'):
             self.initial['type_support'] = 'panneau'
+        client_id_existant = self.demande_source.client_id if self.demande_source else self.instance.client_id
         self.fields['client'].queryset = Client.objects.filter(
-            type_entite=Client.TYPE_CLIENT
+            Q(type_entite=Client.TYPE_CLIENT) | Q(pk=client_id_existant)
         )
-        agences = Client.objects.filter(type_entite=Client.TYPE_AGENCE)
-        if self.instance.agence_id:
-            agences = agences.filter(
-                Q(actif=True) | Q(pk=self.instance.agence_id)
-            )
-        else:
-            agences = agences.filter(actif=True)
-        self.fields['agence'].queryset = agences.order_by('nom')
+        agence_id = self.demande_source.agence_id if self.demande_source else self.instance.agence_id
+        self.fields['agence'].queryset = Client.objects.filter(
+            Q(type_entite=Client.TYPE_AGENCE, actif=True) | Q(pk=agence_id)
+        ).order_by('nom')
         if not self.is_bound:
             for field_name in ('prix', 'prix_affichage', 'prix_impression'):
                 initial_price = self.initial.get(
@@ -327,12 +322,7 @@ class CampagneForm(forms.ModelForm):
                     self.fields[field_name].initial = None
         self.demande_client = None
         if self.demande_source:
-            self.demande_client = (
-                self.demande_source.client
-                if self.demande_source.client
-                and self.demande_source.client.type_entite == Client.TYPE_CLIENT
-                else None
-            ) or (
+            self.demande_client = self.demande_source.client or (
                 Client.objects.filter(
                     email__iexact=self.demande_source.email or '\0',
                     type_entite=Client.TYPE_CLIENT,
@@ -386,23 +376,19 @@ class CampagneForm(forms.ModelForm):
                 choice for choice in self.fields['statut'].choices
                 if choice[0] not in statuts_geres_par_actions
             ]
-        if self.demande_source:
-            self.fields['client'].disabled = True
-            self.fields['client'].help_text = (
-                "Le client est repris depuis la demande et ne peut pas être remplacé."
-            )
+        self.formulaire_simplifie = bool(self.demande_source or self.instance.exploitation_id)
+        if self.formulaire_simplifie:
+            champs_modifiables = {'nom', 'date_debut', 'date_fin', 'visuels_multiples'}
+            for nom, champ in self.fields.items():
+                if nom not in champs_modifiables:
+                    champ.disabled = True
         else:
-            self.fields['client'].help_text = ""
+            self.fields['date_fin'].widget.attrs['readonly'] = True
         self.reservation_source = None
         self.demande_reference_selected = False
 
-        # 1. Déterminer le client à utiliser pour filtrer contrat / campagne_parente
-        #    Ordre de priorité :
-        #    a) POST soumis (formulaire re-soumis après erreur)
-        #    b) instance existante (mode édition)
-        #    c) valeur initiale (mode création via lien "?client=" ou "?campagne_parente=")
         client_id = (
-            self.data.get('client')
+            (None if self.demande_source else self.data.get('client'))
             or (self.instance.client_id if self.instance.pk else None)
             or self.initial.get('client')
         )
@@ -414,13 +400,8 @@ class CampagneForm(forms.ModelForm):
                 f"{contrat.reference} — {contrat.nom or contrat.get_type_document_display()} "
                 f"({contrat.date_debut:%d/%m/%Y} – {contrat.date_fin:%d/%m/%Y})"
             )
-            self.fields['campagne_parente'].queryset = Campagne.objects.filter(
-                client_id=client_id,
-                est_mere=True,
-            ).exclude(pk=self.instance.pk if self.instance.pk else None)
         else:
             self.fields['contrat'].queryset = Contrat.objects.none()
-            self.fields['campagne_parente'].queryset = Campagne.objects.none()
 
     def clean_visuels_multiples(self):
         return self.cleaned_data.get('visuels_multiples', [])
@@ -488,7 +469,6 @@ class CampagneForm(forms.ModelForm):
         type_support = cleaned.get('type_support')
         contrat = cleaned.get('contrat')
         bon_commande_en_attente = cleaned.get('bon_commande_en_attente')
-        parent = cleaned.get('campagne_parente')
         reservation_reference = cleaned.get('reservation_reference', '').strip()
         client = cleaned.get('client')
         nombre_faces_temporaire = cleaned.get('nombre_faces_temporaire')
@@ -542,11 +522,6 @@ class CampagneForm(forms.ModelForm):
                 self.add_error(
                     'reservation_reference',
                     "Sélectionnez d’abord le client propriétaire de la réservation.",
-                )
-            elif cleaned.get('est_mere'):
-                self.add_error(
-                    'reservation_reference',
-                    "Une campagne mère ne peut pas importer directement des faces.",
                 )
             elif cleaned.get('type_support') in {'ecran', 'marche'}:
                 self.add_error(
@@ -613,11 +588,6 @@ class CampagneForm(forms.ModelForm):
                     'nombre_faces_temporaire',
                     "La sélection automatique est disponible uniquement à la création.",
                 )
-            elif cleaned.get('est_mere'):
-                self.add_error(
-                    'nombre_faces_temporaire',
-                    "Une campagne mère ne peut pas recevoir directement des faces.",
-                )
             elif type_support == 'ecran' or categorie == normaliser_categorie_format('Marché'):
                 self.add_error(
                     'nombre_faces_temporaire',
@@ -653,37 +623,6 @@ class CampagneForm(forms.ModelForm):
         # 1. Validation des dates de campagne
         if d1 and d2 and d1 > d2:
             raise forms.ValidationError("La date de fin doit être après la date de début.")
-
-        # 1.5 Validation de la hiérarchie
-        if parent and cleaned.get('client') and parent.client_id != cleaned.get('client').id:
-            raise forms.ValidationError("La campagne mère doit appartenir au même client.")
-
-        if cleaned.get('est_mere') and parent:
-            raise forms.ValidationError("Une campagne mère ne peut pas être rattachée à une autre campagne mère.")
-
-        if parent and not parent.est_mere:
-            raise forms.ValidationError("La campagne sélectionnée comme campagne mère doit être marquée comme campagne mère.")
-
-        # 1.6 La sous-campagne doit être comprise dans la période de la mère
-        if parent and d1 and d2:
-            if parent.date_debut and d1 < parent.date_debut:
-                raise forms.ValidationError(
-                    f"La date de début ({d1.strftime('%d/%m/%Y')}) ne peut pas être antérieure "
-                    f"à celle de la campagne mère ({parent.date_debut.strftime('%d/%m/%Y')})."
-                )
-            if parent.date_fin and d2 > parent.date_fin:
-                raise forms.ValidationError(
-                    f"La date de fin ({d2.strftime('%d/%m/%Y')}) ne peut pas dépasser "
-                    f"celle de la campagne mère ({parent.date_fin.strftime('%d/%m/%Y')})."
-                )
-
-        if parent and not cleaned.get('type_support'):
-            if parent.type_support:
-                cleaned['type_support'] = parent.type_support
-            else:
-                raise forms.ValidationError(
-                    "Le type de support est obligatoire pour une sous-campagne lorsque la campagne mère n'a pas de type défini."
-                )
 
         # 2. Validation spécifique au support écran
         if type_support == 'ecran':

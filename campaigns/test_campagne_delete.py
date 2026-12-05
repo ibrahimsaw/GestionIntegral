@@ -12,12 +12,12 @@ from inventory.models import Support
 
 class CampagneDeleteTests(TransactionTestCase):
     def setUp(self):
-        staff = get_user_model().objects.create_user(
-            username="campaign-delete-staff",
+        admin = get_user_model().objects.create_user(
+            username="campaign-delete-admin",
             password="test-password",
-            role="staff",
+            role="admin",
         )
-        self.client.force_login(staff)
+        self.client.force_login(admin)
         self.agency = Client.objects.create(
             nom="Agence suppression test",
             telephone="70000000",
@@ -50,6 +50,17 @@ class CampagneDeleteTests(TransactionTestCase):
 
         self.assertRedirects(response, reverse("campagne_list"))
         self.assertFalse(Campagne.objects.filter(pk=campagne.pk).exists())
+
+    def test_staff_ne_peut_pas_supprimer_une_campagne(self):
+        staff = get_user_model().objects.create_user(username="campaign-delete-staff", role="staff")
+        self.client.force_login(staff)
+        campagne = self.create_campaign()
+        url = reverse("campagne_delete", args=[campagne.pk])
+
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.assertEqual(self.client.post(url).status_code, 403)
+        self.assertEqual(self.client.post(reverse("campagne_selected_delete")).status_code, 403)
+        self.assertTrue(Campagne.objects.filter(pk=campagne.pk).exists())
 
     def test_post_deletes_campaign_with_lines_and_audits_without_error(self):
         campagne = self.create_campaign()

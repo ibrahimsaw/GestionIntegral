@@ -209,7 +209,7 @@ class ScreenOperationsForm(StaffTechnicienRequiredMixin, View):
                 if operation_kind not in equipment_actions(item):
                     raise Http404
                 instance = ScreenOperation(equipment=item, kind=operation_kind)
-            if instance.kind in (K.FAILURE, K.SERVICE):
+            if instance.kind in (K.FAILURE, K.SIGNAL, K.SERVICE):
                 if instance.pk:
                     if not instance.maintenance_id:
                         raise Http404

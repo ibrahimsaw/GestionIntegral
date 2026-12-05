@@ -384,14 +384,23 @@ class DemandeCreationViewTests(TestCase):
         self.assertEqual(demande.frais_faces_par_format[cle]['impressions'], impressions)
         exploitation = demande.exploitation
         self.assertEqual(exploitation.responsable, self.staff)
-        self.assertContains(
+        self.assertRedirects(
             self.client.get(reverse('demande_detail', args=[demande.uuid])),
             reverse('exploitation_detail', args=[exploitation.pk]),
         )
+        fiche = self.client.get(reverse('exploitation_detail', args=[exploitation.pk]))
+        self.assertNotContains(fiche, 'Impression groupée')
+        self.assertEqual(
+            sorted(frais['impression'] for _, _, frais in fiche.context['faces_chiffrees']),
+            [5000, 5000, 12000, 12000, 12000],
+        )
         self.assertEqual(self.client.post(reverse('demande_valider', args=[demande.uuid])).status_code, 302)
         reservation = Reservation.objects.get()
+        self.assertEqual(reservation.statut, STATUT_CONFIRMEE)
         exploitation.refresh_from_db()
         self.assertEqual(reservation.exploitation_id, exploitation.pk)
+        fiche = self.client.get(reverse('exploitation_detail', args=[exploitation.pk]))
+        self.assertContains(fiche, f"{reverse('campagne_create')}?reservation={reservation.reference}")
         self.assertEqual(reservation.montant_total(), 46000)
         response = self.client.post(reverse('campagne_create'), {
             'reservation_reference': reservation.reference,
@@ -406,6 +415,7 @@ class DemandeCreationViewTests(TestCase):
         self.assertEqual(response.status_code, 302)
         campagne = Campagne.objects.get()
         self.assertEqual(campagne.montant_total_impression(), 46000)
+        self.client.force_login(get_user_model().objects.create_user(username='client-impression', role='client'))
         detail = self.client.get(reverse('campagne_detail', args=[campagne.pk]))
         self.assertEqual(detail.context['totaux_campagne']['impression'], 46000)
         self.assertContains(detail, 'Impression Dos bleu')
@@ -539,6 +549,7 @@ class DemandeCreationViewTests(TestCase):
         self.assertRedirects(
             response,
             reverse('demande_detail', kwargs={'uuid': demande.uuid}),
+            fetch_redirect_response=False,
         )
         self.assertEqual(demande.client, agence)
         self.assertEqual(demande.agence, client)
@@ -653,9 +664,16 @@ class DemandeCreationViewTests(TestCase):
         self.complete_step_two()
         demande = DemandeReservation.objects.get()
         self.assertEqual(demande.prix_faces_par_format, prix)
-        detail = self.client.get(reverse('demande_detail', kwargs={'uuid': demande.uuid}))
+        detail = self.client.get(reverse('demande_detail', kwargs={'uuid': demande.uuid}), follow=True)
         self.assertEqual(detail.context['tarification']['total_estimatif'], 165000)
-        self.assertContains(detail, 'Tarification par ville et format')
+        self.assertNotContains(detail, 'Tarification par ville et format')
+        self.assertContains(detail, 'Total par prestation')
+        self.assertContains(detail, '>Pose</span>')
+        self.assertContains(detail, '>Impression</span>')
+        self.assertEqual(
+            {face.support.ville: montant for face, montant, _ in detail.context['faces_chiffrees']},
+            {'Ouagadougou': 100000, 'Bobo-Dioulasso': 58000},
+        )
         campagne_form = self.client.get(reverse('campagne_create'), {'demande': demande.uuid})
         self.assertEqual(
             {ligne['ville']: ligne['prix'] for ligne in campagne_form.context['tarifs_demande_par_format']},
@@ -663,11 +681,12 @@ class DemandeCreationViewTests(TestCase):
         )
         self.assertEqual(campagne_form.context['totaux_tarifs_categories'], [('12m²', 165000)])
         self.assertEqual(campagne_form.context['total_tarifs_estimatif'], 165000)
-        self.assertContains(campagne_form, 'Total estimatif général')
+        self.assertNotContains(campagne_form, '>Tarification</h2>')
         self.client.post(reverse('demande_valider', kwargs={'uuid': demande.uuid}))
         reservation = Reservation.objects.get()
         self.assertEqual(reservation.montant_total(), 165000)
-        detail = self.client.get(reverse('reservation_detail', args=[reservation.client_id, reservation.pk]))
+        detail = self.client.get(reverse('reservation_detail', args=[reservation.client_id, reservation.pk]), follow=True)
+        self.assertEqual(detail.context['exploitation'].pk, reservation.exploitation_id)
         self.assertEqual(detail.context['tarification']['total_estimatif'], 165000)
         response = self.client.post(reverse('campagne_create'), {
             'reservation_reference': reservation.reference,
@@ -682,6 +701,7 @@ class DemandeCreationViewTests(TestCase):
         self.assertEqual(response.status_code, 302, response.context['form'].errors if response.status_code == 200 else '')
         campagne = Campagne.objects.get(nom='Campagne tarifs par ville')
         self.assertEqual(campagne.prix_faces_par_format, reservation.prix_faces_par_format)
+        self.client.force_login(get_user_model().objects.create_user(username='client-tarifs', role='client'))
         detail = self.client.get(reverse('campagne_detail', args=[campagne.pk]))
         self.assertEqual(
             {ligne['support'].ville: ligne['prix_unitaire'] for ligne in detail.context['support_rows']},
@@ -747,6 +767,7 @@ class DemandeCreationViewTests(TestCase):
                 'demande_detail',
                 kwargs={'uuid': DemandeReservation.objects.get().uuid},
             ),
+            fetch_redirect_response=False,
         )
         demande = DemandeReservation.objects.get()
         self.assertEqual(demande.prix_faces_par_format, tarifs)
@@ -766,6 +787,7 @@ class DemandeCreationViewTests(TestCase):
         self.assertRedirects(
             response,
             reverse('demande_detail', kwargs={'uuid': demande.uuid}),
+            fetch_redirect_response=False,
         )
         reservation = Reservation.objects.get()
         self.assertEqual(reservation.prix_faces_par_format, {
@@ -783,7 +805,8 @@ class DemandeCreationViewTests(TestCase):
                     'client_pk': reservation.client_id,
                     'resa_pk': reservation.pk,
                 },
-            )
+            ),
+            follow=True,
         )
         self.assertEqual(detail_response.status_code, 200)
         self.assertContains(detail_response, 'Tarif / face')
@@ -985,6 +1008,7 @@ class DemandeCreationViewTests(TestCase):
         self.assertRedirects(
             response,
             reverse('demande_detail', kwargs={'uuid': DemandeReservation.objects.get().uuid}),
+            fetch_redirect_response=False,
         )
         demande = DemandeReservation.objects.get()
         self.assertEqual(demande.statut, DemandeReservation.STATUT_EN_COURS)
@@ -999,7 +1023,7 @@ class DemandeCreationViewTests(TestCase):
         self.assertEqual(list(demande.faces_souhaitees.all()), [self.face])
 
         detail_response = self.client.get(
-            reverse('demande_detail', kwargs={'uuid': demande.uuid})
+            reverse('demande_detail', kwargs={'uuid': demande.uuid}), follow=True
         )
         self.assertContains(detail_response, 'Autoriser la modification client')
         self.assertContains(detail_response, 'Autoriser la modification client')
@@ -1018,11 +1042,12 @@ class DemandeCreationViewTests(TestCase):
         self.assertRedirects(
             response,
             reverse('demande_detail', kwargs={'uuid': demande.uuid}),
+            fetch_redirect_response=False,
         )
         demande.refresh_from_db()
         self.assertEqual(demande.statut, DemandeReservation.STATUT_BROUILLON)
         detail_response = self.client.get(
-            reverse('demande_detail', kwargs={'uuid': demande.uuid})
+            reverse('demande_detail', kwargs={'uuid': demande.uuid}), follow=True
         )
         self.assertContains(detail_response, 'id="demande-share-url"')
         self.assertContains(detail_response, 'Désactiver la modification client')
@@ -1034,6 +1059,7 @@ class DemandeCreationViewTests(TestCase):
                 reverse('demande_modifier', kwargs={'uuid': demande.uuid})
             ),
             reverse('demande_detail', kwargs={'uuid': demande.uuid}),
+            fetch_redirect_response=False,
         )
         self.client.post(
             reverse('demande_autoriser_modification', kwargs={'uuid': demande.uuid}),
@@ -1041,7 +1067,7 @@ class DemandeCreationViewTests(TestCase):
         demande.refresh_from_db()
         self.assertEqual(demande.statut, DemandeReservation.STATUT_EN_COURS)
         detail_response = self.client.get(
-            reverse('demande_detail', kwargs={'uuid': demande.uuid})
+            reverse('demande_detail', kwargs={'uuid': demande.uuid}), follow=True
         )
         self.assertContains(detail_response, 'Autoriser la modification client')
         self.assertContains(detail_response, 'Modifier')
@@ -1209,7 +1235,7 @@ class DemandeCreationViewTests(TestCase):
 
         self.client.force_login(self.staff)
         detail_response = self.client.get(
-            reverse('demande_detail', kwargs={'uuid': demande.uuid})
+            reverse('demande_detail', kwargs={'uuid': demande.uuid}), follow=True
         )
         self.assertContains(detail_response, 'Créer une réservation')
         self.assertContains(detail_response, 'Refuser la demande')
@@ -1219,7 +1245,7 @@ class DemandeCreationViewTests(TestCase):
             reverse('demande_autoriser_modification', kwargs={'uuid': demande.uuid}),
         )
         detail_response = self.client.get(
-            reverse('demande_detail', kwargs={'uuid': demande.uuid})
+            reverse('demande_detail', kwargs={'uuid': demande.uuid}), follow=True
         )
         self.assertNotContains(detail_response, 'Modification gestionnaire')
         self.assertContains(detail_response, 'Désactiver la modification client')
@@ -1228,6 +1254,7 @@ class DemandeCreationViewTests(TestCase):
                 reverse('demande_modifier', kwargs={'uuid': demande.uuid})
             ),
             reverse('demande_detail', kwargs={'uuid': demande.uuid}),
+            fetch_redirect_response=False,
         )
         self.client.post(
             reverse('demande_autoriser_modification', kwargs={'uuid': demande.uuid}),
@@ -1284,6 +1311,7 @@ class DemandeCreationViewTests(TestCase):
         self.assertRedirects(
             response,
             reverse('demande_detail', kwargs={'uuid': demande.uuid}),
+            fetch_redirect_response=False,
         )
         demande.refresh_from_db()
         self.assertEqual(demande.statut, DemandeReservation.STATUT_VALIDEE)
@@ -1300,6 +1328,7 @@ class DemandeCreationViewTests(TestCase):
         self.assertRedirects(
             response,
             reverse('demande_detail', kwargs={'uuid': demande.uuid}),
+            fetch_redirect_response=False,
         )
         self.assertEqual(demande.statut, DemandeReservation.STATUT_EN_COURS)
         self.assertIsNotNone(demande.client)
@@ -1315,7 +1344,7 @@ class DemandeCreationViewTests(TestCase):
         self.assertEqual(demande.nom_campagne, '')
         self.assertEqual(list(demande.faces_souhaitees.all()), [self.face])
         detail_response = self.client.get(
-            reverse('demande_detail', kwargs={'uuid': demande.uuid})
+            reverse('demande_detail', kwargs={'uuid': demande.uuid}), follow=True
         )
         self.assertContains(detail_response, 'Créer une réservation')
         self.assertContains(detail_response, 'Refuser la demande')
@@ -1344,6 +1373,7 @@ class DemandeCreationViewTests(TestCase):
         self.assertRedirects(
             response,
             reverse('demande_detail', kwargs={'uuid': demande.uuid}),
+            fetch_redirect_response=False,
         )
         demande.refresh_from_db()
         self.assertEqual(demande.client, client_cree)
@@ -1375,7 +1405,7 @@ class DemandeCreationViewTests(TestCase):
         detail_url = reverse('demande_detail', kwargs={'uuid': demande.uuid})
         token = demande.token_partage
 
-        self.assertContains(self.client.get(detail_url), 'Modifier')
+        self.assertContains(self.client.get(detail_url, follow=True), 'Modifier')
         self.assertRedirects(
             self.client.get(reverse('portail:demande_partage', kwargs={'token': token})),
             reverse('portail:confirmation', kwargs={'uuid': demande.uuid}),
@@ -1413,7 +1443,7 @@ class DemandeCreationViewTests(TestCase):
         self.assertContains(self.client.get(reverse('demande_creation_etape2')), 'Modifier les informations')
         response = self.complete_step_two()
 
-        self.assertRedirects(response, detail_url)
+        self.assertRedirects(response, detail_url, fetch_redirect_response=False)
         demande.refresh_from_db()
         self.assertEqual(demande.nom_contact, 'Nom corrigé par le gestionnaire')
         self.assertEqual(demande.societe, 'Société corrigée')
@@ -1461,6 +1491,7 @@ class DemandeCreationViewTests(TestCase):
         self.assertRedirects(
             response,
             reverse('demande_detail', kwargs={'uuid': created.uuid}),
+            fetch_redirect_response=False,
         )
         existing.refresh_from_db()
         self.assertEqual(existing.nom_contact, 'Prospect existant')
@@ -1511,7 +1542,7 @@ class DemandeCreationViewTests(TestCase):
 
         response = self.complete_step_two()
         demande = DemandeReservation.objects.get()
-        self.assertRedirects(response, reverse('demande_detail', kwargs={'uuid': demande.uuid}))
+        self.assertRedirects(response, reverse('demande_detail', kwargs={'uuid': demande.uuid}), fetch_redirect_response=False)
         self.assertEqual((demande.nom_contact, demande.telephone, demande.email, demande.whatsapp), ('', '', '', ''))
 
     def test_staff_can_save_a_request_with_a_partner_panel_only(self):
@@ -1541,7 +1572,7 @@ class DemandeCreationViewTests(TestCase):
 
         response = self.complete_step_two()
         demande = DemandeReservation.objects.get()
-        self.assertRedirects(response, reverse('demande_detail', kwargs={'uuid': demande.uuid}))
+        self.assertRedirects(response, reverse('demande_detail', kwargs={'uuid': demande.uuid}), fetch_redirect_response=False)
         self.assertEqual(demande.panneaux_confreres, panneaux)
         self.assertEqual(demande.prix_faces_par_format, tarifs)
         self.assertEqual(demande.remises_faces_par_format, remises)
@@ -1625,7 +1656,7 @@ class DemandeCreationViewTests(TestCase):
         demande.save(update_fields=['statut'])
         detail_url = reverse('demande_detail', args=[demande.uuid])
         approval_url = reverse('demande_valider', args=[demande.uuid])
-        self.assertContains(self.client.get(detail_url), 'Créer une réservation')
+        self.assertContains(self.client.get(detail_url, follow=True), 'Créer une réservation')
         dossier_url = reverse('confrere_dossier', args=[dossier.pk])
         mode_url = reverse('confrere_mode_confirmation', args=[dossier.pk])
         fiche_url = reverse('confrere_detail', args=[confrere.pk])
@@ -1645,8 +1676,8 @@ class DemandeCreationViewTests(TestCase):
         self.assertNotEqual(dossier.token_validation, old_token)
         self.assertRedirects(self.client.post(mode_url, {'mode': 'lien'}), dossier_url)
         dossier.refresh_from_db()
-        self.assertContains(self.client.get(detail_url), 'En attente de la confirmation de tous les confrères')
-        self.assertRedirects(self.client.post(approval_url), detail_url)
+        self.assertContains(self.client.get(detail_url, follow=True), 'En attente de la confirmation de tous les confrères')
+        self.assertRedirects(self.client.post(approval_url), detail_url, fetch_redirect_response=False)
         self.assertFalse(Reservation.objects.exists())
         self.assertContains(self.client.get(reverse('confrere_detail', args=[confrere.pk])), dossier_url)
         self.assertContains(self.client.get(dossier_url), support.reference)
@@ -1686,10 +1717,10 @@ class DemandeCreationViewTests(TestCase):
         dossier.refresh_from_db()
         self.assertEqual(dossier.reponse_confrere, 'confirmee')
         self.client.force_login(self.staff)
-        confirmed = self.client.get(detail_url)
+        confirmed = self.client.get(detail_url, follow=True)
         self.assertContains(confirmed, 'Disponibilité confirmée')
         self.assertContains(confirmed, 'Créer une réservation')
-        self.assertRedirects(self.client.post(approval_url), detail_url)
+        self.assertRedirects(self.client.post(approval_url), detail_url, fetch_redirect_response=False)
         demande.refresh_from_db()
         self.assertEqual(demande.statut, DemandeReservation.STATUT_VALIDEE)
         reservation = demande.reservation
@@ -1700,45 +1731,49 @@ class DemandeCreationViewTests(TestCase):
         occupations = self.client.get(disponibilite_url, dates).json()['faces_confreres']
         self.assertIn(reservation.reference, occupations[face_key]['info'])
         self.assertContains(
-            self.client.get(reverse('reservation_detail', args=[reservation.client_id, reservation.pk])),
+            self.client.get(reverse('reservation_detail', args=[reservation.client_id, reservation.pk]), follow=True),
             support.reference,
         )
-        campaign_url = f"{reverse('campagne_create')}?demande={demande.uuid}"
-        self.assertContains(self.client.get(detail_url), campaign_url)
+        campaign_url = f"{reverse('campagne_create')}?reservation={reservation.reference}"
+        self.assertContains(self.client.get(detail_url, follow=True), campaign_url)
         formulaire = self.client.get(campaign_url)
         self.assertEqual(formulaire.status_code, 200)
-        self.assertEqual(formulaire.context['form'].initial['prix'], 200000)
-        self.assertEqual(formulaire.context['form'].initial['prix_affichage'], 5000)
-        self.assertEqual(formulaire.context['form'].initial['prix_impression'], 2500)
+        self.assertEqual(formulaire.context['form'].initial['reservation_reference'], reservation.reference)
         response = self.client.post(campaign_url, {
-            'demande_uuid': str(demande.uuid),
             'client': str(reservation.client_id),
             'nom': 'Campagne confrère',
             'date_debut': self.start.isoformat(),
             'date_fin': self.end.isoformat(),
             'type_support': format_support.categorie,
             'nombre_visuels': '1',
-            'reservation_reference': demande.reference,
+            'reservation_reference': reservation.reference,
         })
         self.assertEqual(response.status_code, 302, response.context['form'].errors if response.status_code == 200 else '')
         demande.refresh_from_db()
         self.assertEqual(demande.reservation_id, reservation.pk)
-        self.assertEqual(demande.campagne.panneaux_confreres, dossier.lignes)
-        self.assertEqual(demande.campagne.montant_total(), 200000)
+        campagne = Campagne.objects.get(reservation_origine=reservation)
+        self.assertEqual(campagne.exploitation_id, demande.exploitation.pk)
+        self.assertEqual(
+            [{cle: valeur for cle, valeur in ligne.items() if cle != 'reservation_source_id'}
+             for ligne in campagne.panneaux_confreres],
+            dossier.lignes,
+        )
+        self.assertEqual(campagne.montant_total(), 200000)
+        self.assertEqual(campagne.frais_faces_par_format, reservation.frais_faces_par_format)
         occupations = self.client.get(disponibilite_url, dates).json()['faces_confreres']
-        self.assertIn(demande.campagne.reference, occupations[face_key]['info'])
-        self.assertContains(self.client.get(response.url), support.reference)
+        self.assertIn(campagne.reference, occupations[face_key]['info'])
+        self.assertContains(self.client.get(response.url, follow=True), support.reference)
         support_url = reverse('confrere_support_detail', args=[confrere.pk, support.pk])
         self.assertContains(self.client.get(fiche_url), support_url)
         for historique_url in (fiche_url, support_url):
             historique = self.client.get(historique_url)
             self.assertContains(historique, dossier_url)
             self.assertContains(historique, reservation.reference)
-            self.assertContains(historique, demande.campagne.reference)
+            self.assertContains(historique, campagne.reference)
         autre_support = confrere.supports.create(nom='Autre support')
         autre_historique = self.client.get(reverse('confrere_support_detail', args=[confrere.pk, autre_support.pk]))
         self.assertNotContains(autre_historique, reservation.reference)
-        self.assertNotContains(autre_historique, demande.campagne.reference)
+        self.assertNotContains(autre_historique, campagne.reference)
 
     def test_confrere_catalogue_groups_formats_and_keeps_multiple_partners_in_one_request(self):
         standard = FormatSupport.objects.create(code='standard-test', dimensions='4 × 3 m', categorie='12m²')
@@ -1845,7 +1880,7 @@ class DemandeCreationViewTests(TestCase):
         demande.supports_souhaites.add(screen)
 
         detail_url = reverse('demande_detail', kwargs={'uuid': demande.uuid})
-        detail_response = self.client.get(detail_url)
+        detail_response = self.client.get(detail_url, follow=True)
         self.assertContains(
             detail_response,
             'Cette demande comprend un écran numérique',
@@ -1856,12 +1891,31 @@ class DemandeCreationViewTests(TestCase):
             reverse('demande_valider', kwargs={'uuid': demande.uuid}),
         )
 
-        self.assertRedirects(response, detail_url)
+        self.assertRedirects(response, detail_url, fetch_redirect_response=False)
         demande.refresh_from_db()
         self.assertEqual(demande.statut, DemandeReservation.STATUT_EN_COURS)
         self.assertFalse(Reservation.objects.exists())
 
-    def test_request_can_create_campaign_from_same_client_reservation_without_changing_it(self):
+    def test_creation_campagne_conserve_les_comptes_choisis_dans_la_demande(self):
+        client = Client.objects.create(nom='Compte agence utilisé comme client', type_entite=Client.TYPE_AGENCE)
+        agence = Client.objects.create(nom='Compte client utilisé comme agence', type_entite=Client.TYPE_CLIENT)
+        demande = DemandeReservation.objects.create(
+            client=client, agence=agence, statut=DemandeReservation.STATUT_EN_COURS,
+            date_debut_souhaitee=self.start, date_fin_souhaitee=self.end,
+        )
+        demande.faces_souhaitees.add(self.face)
+        url = reverse('campagne_create', query={'demande': demande.uuid})
+        response = self.client.post(url, {
+            'nom': 'Campagne avec les comptes de la demande',
+            'date_debut': self.start.isoformat(),
+            'date_fin': self.end.isoformat(),
+        })
+        self.assertEqual(response.status_code, 302, response.context and response.context['form'].errors)
+        campagne = Campagne.objects.get()
+        self.assertEqual(campagne.client, client)
+        self.assertEqual(campagne.agence, agence)
+
+    def test_creation_campagne_conserve_les_donnees_de_la_demande(self):
         agency = Client.objects.create(
             nom='Agence de la demande',
             contact_nom='Awa Contact',
@@ -1942,10 +1996,11 @@ class DemandeCreationViewTests(TestCase):
             statut=DemandeReservation.STATUT_EN_COURS,
             prix_faces_par_format={format_support.code: '12500'},
         )
-        demande.faces_souhaitees.add(self.face)
+        face_demande = FacePanneau.objects.create(support=self.panel, label='B')
+        demande.faces_souhaitees.add(face_demande)
 
         detail_response = self.client.get(
-            reverse('demande_detail', kwargs={'uuid': demande.uuid})
+            reverse('demande_detail', kwargs={'uuid': demande.uuid}), follow=True
         )
         self.assertContains(detail_response, 'Réservations du client sur cette période')
         self.assertContains(detail_response, reservation.reference)
@@ -1955,38 +2010,25 @@ class DemandeCreationViewTests(TestCase):
         campaign_url = f"{reverse('campagne_create')}?demande={demande.uuid}"
         form_response = self.client.get(campaign_url)
         self.assertEqual(form_response.status_code, 200)
-        form_reservations = form_response.context['form'].reservations_existantes
-        self.assertEqual([item.pk for item in form_reservations], [reservation.pk])
-
-        invalid_response = self.client.post(
-            campaign_url,
-            {
-                'demande_uuid': str(demande.uuid),
-                'client': str(other_agency.pk),
-                'nom': 'Campagne depuis demande',
-                'date_debut': self.start.isoformat(),
-                'date_fin': self.end.isoformat(),
-                'type_support': format_support.code,
-                'nombre_visuels': '1',
-                'reservation_reference': other_reservation.reference,
-            },
-        )
-        self.assertEqual(invalid_response.status_code, 200)
-        self.assertIn('reservation_reference', invalid_response.context['form'].errors)
-        self.assertFalse(Campagne.objects.exists())
+        self.assertNotContains(form_response, 'Hiérarchie de la campagne')
+        self.assertNotContains(form_response, '>Tarification</h2>')
+        self.assertNotContains(form_response, 'name="reservation_reference"')
+        self.assertContains(form_response, 'name="visuels_multiples"')
 
         response = self.client.post(
             campaign_url,
             {
                 'demande_uuid': str(demande.uuid),
-                'client': str(agency.pk),
+                'client': str(other_agency.pk),
                 'annonceur': agency.nom,
                 'nom': 'Campagne depuis demande',
                 'date_debut': self.start.isoformat(),
                 'date_fin': self.end.isoformat(),
                 'type_support': 'Standard',
                 'nombre_visuels': '1',
-                'reservation_reference': reservation.reference,
+                'reservation_reference': other_reservation.reference,
+                'prix': '99000',
+                'est_mere': 'on',
             },
         )
         self.assertEqual(response.status_code, 302)
@@ -1995,6 +2037,7 @@ class DemandeCreationViewTests(TestCase):
         self.assertRedirects(
             response,
             reverse('campagne_detail', kwargs={'pk': campagne.pk}),
+            fetch_redirect_response=False,
         )
         demande.refresh_from_db()
         reservation.refresh_from_db()
@@ -2002,17 +2045,19 @@ class DemandeCreationViewTests(TestCase):
         self.assertEqual(demande.campagne, campagne)
         self.assertIsNone(demande.reservation)
         self.assertEqual(campagne.client, agency)
+        self.assertFalse(campagne.est_mere)
+        self.assertIsNone(campagne.reservation_origine_id)
         self.assertEqual(
             campagne.prix_faces_par_format,
             {format_support.code: '12500'},
         )
         self.assertEqual(campagne.montant_total(), 12500)
-        self.assertTrue(LigneCampagne.objects.filter(campagne=campagne, face=self.face).exists())
+        self.assertTrue(LigneCampagne.objects.filter(campagne=campagne, face=face_demande).exists())
         self.assertEqual(reservation.lignes.count(), 1)
         self.assertEqual(Reservation.objects.count(), 2)
         self.assertContains(
-            self.client.get(reverse('demande_detail', kwargs={'uuid': demande.uuid})),
-            f'Voir la campagne {campagne.reference}',
+            self.client.get(reverse('demande_detail', kwargs={'uuid': demande.uuid}), follow=True),
+            campagne.reference,
         )
 
     def test_demand_reference_in_reservation_field_prefills_campaign(self):

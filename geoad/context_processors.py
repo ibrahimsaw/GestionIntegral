@@ -21,6 +21,7 @@ def inventory_villes(request):
     ville_support_counts = {}
     global_categories = {}
     global_category_labels = set()
+    villes_du_parc = set()
 
     supports = Support.objects.filter(actif=True).select_related('ecran_info').values(
         'ville',
@@ -30,6 +31,8 @@ def inventory_villes(request):
     )
     for support in supports:
         ville = (support['ville'] or '').strip()
+        if ville:
+            villes_du_parc.add(ville)
         is_screen = support['type_support'] == Support.TYPE_ECRAN
         format_code = (
             support['ecran_info__cellule'] if is_screen else support['format']
@@ -128,6 +131,7 @@ def inventory_villes(request):
 
     return {
         'inventory_villes': inventory_villes,
+        'inventory_menu_villes': sorted(villes_du_parc, key=str.casefold),
         'inventory_categories': inventory_categories,
         'inventory_global_categories': inventory_global_categories,
     }

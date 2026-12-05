@@ -7,7 +7,8 @@ from django.db import transaction
 from inventory.models import FacePanneau, SupportConfrere
 
 from .confrere_disponibilite import verifier_disponibilite_confreres
-from .models import Campagne, CampagneVisuel, LigneCampagne, normaliser_panneaux_confreres
+from .exploitation_progression import verifier_periode_campagne
+from .models import Campagne, CampagneVisuel, DemandeReservation, LigneCampagne, Reservation, normaliser_panneaux_confreres
 
 logger = logging.getLogger(__name__)
 
@@ -40,13 +41,13 @@ def copier_media(source, destination, fichiers_crees):
         fichiers_crees.append((destination.storage, destination.name))
 
 
-def verifier_supports(lignes, panneaux, debut, fin):
+def verifier_supports(lignes, panneaux, debut, fin, reservation_id=None):
     faces = FacePanneau.objects.select_for_update().filter(
         pk__in={ligne.face_id for ligne in lignes if ligne.face_id},
     ).order_by('pk').select_related('support')
     indisponibles = [
         str(face) for face in faces
-        if not face.support.actif or not face.is_disponibles(debut, fin)
+        if not face.support.actif or not face.is_disponibles(debut, fin, exclude_reservation_id=reservation_id)
     ]
     for ligne in lignes:
         if not ligne.face_id and ligne.support_id and not ligne.support.actif:
@@ -72,7 +73,7 @@ def verifier_supports(lignes, panneaux, debut, fin):
             support = supports.get(panneau['support_id'])
             if not support or not set(panneau['faces']).issubset(support.codes_faces):
                 raise ValidationError('Un support ou une face confrère de la campagne d’origine a été retiré.')
-    verifier_disponibilite_confreres(panneaux, debut, fin)
+    verifier_disponibilite_confreres(panneaux, debut, fin, reservation_id=reservation_id)
 
 
 def reconduire_campagne(source, debut, fin, utilisateur):
@@ -84,10 +85,11 @@ def reconduire_campagne(source, debut, fin, utilisateur):
             {cle: valeur for cle, valeur in panneau.items() if cle != 'reservation_source_id'}
             for panneau in normaliser_panneaux_confreres(original.panneaux_confreres)
         ]
-        verifier_supports(lignes, panneaux, date_debut, date_fin)
+        verifier_supports(lignes, panneaux, date_debut, date_fin, original.reservation_origine_id)
         nouvelle = Campagne.objects.create(
             **{champ: getattr(original, champ) for champ in CHAMPS_CAMPAGNE},
             date_debut=date_debut, date_fin=date_fin, campagne_parente=parente,
+            reservation_origine_id=original.reservation_origine_id,
             statut=Campagne.STATUT_BROUILLON, actif=False, created_by=utilisateur,
             panneaux_confreres=panneaux, impression_par_client=original.affiches_fournies_par_client,
         )
@@ -118,6 +120,16 @@ def reconduire_campagne(source, debut, fin, utilisateur):
 
     try:
         with transaction.atomic():
+            if source.exploitation_id or source.reservation_origine_id:
+                dossier = source.exploitation
+                reservation = source.reservation_origine
+                demande = DemandeReservation.objects.select_for_update().get(pk=dossier.demande_id) if dossier else None
+                if reservation:
+                    reservation = Reservation.objects.select_for_update().get(pk=reservation.pk)
+                verifier_periode_campagne(
+                    debut, fin, dossier.campagnes.all() if dossier else reservation.campagnes_issues.all(),
+                    demande=demande, reservation=reservation,
+                )
             source = Campagne.objects.select_for_update().get(pk=source.pk)
             if (debut, fin) == (source.date_debut, source.date_fin):
                 raise ValidationError('Choisissez une nouvelle période pour reconduire la campagne.')

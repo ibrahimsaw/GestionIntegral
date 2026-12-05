@@ -5,72 +5,37 @@
 
 {% block topbar_title %}
   <div class="d-flex align-items-center gap-2">
-    <i class="bi bi-tools" style="color:#d97706;"></i>
+    <i class="bi bi-tools"></i>
     <span class="fw-bold">{{ title }}</span>
   </div>
 {% endblock %}
-{% block contentbouton %}
-  <a href="{% url 'maintenance_list' %}" class="btn btn-outline-secondary btn-sm" style="border-radius:8px; font-size:0.78rem; font-weight:600;">
-    <i class="bi bi-list-check me-1"></i>Historique des maintenances
-  </a>
+{% block extra_head %}
+  <link rel="stylesheet" href="{% static 'css/gestion-listes.css' %}">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/select2/4.1.0-rc.0/css/select2.min.css">
 {% endblock %}
 {% block content %}
-<!-- jQuery & Select2 -->
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
-<link href="https://cdnjs.cloudflare.com/ajax/libs/select2/4.1.0-rc.0/css/select2.min.css" rel="stylesheet">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/select2/4.1.0-rc.0/js/select2.min.js"></script>
-
-<div>
-
-  {# ── HERO BANDEAU ── #}
-  <div class="mb-4 p-4 d-flex align-items-center justify-content-between flex-wrap gap-3"
-       style="background:linear-gradient(135deg,#0f172a 0%,#1e293b 100%); border-radius:8px !important; color:#fff; box-shadow:0 8px 24px rgba(15,23,42,0.12); position:relative; overflow:hidden;">
-    <div style="position:absolute;right:-20px;top:-20px;width:150px;height:150px;border-radius:50%;background:rgba(217,119,6,0.12);pointer-events:none;"></div>
-    
-    <div class="d-flex align-items-center gap-3">
-      <div class="d-flex align-items-center justify-content-center flex-shrink-0"
-           style="width:58px;height:58px;border-radius:8px !important;background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.15);font-size:1.6rem;color:#fbbf24;">
-        <i class="bi bi-tools"></i>
-      </div>
+<div class="dl maintenance-form">
+  <header class="dl-intro" data-rubrique-bandeau="{% if signalement_panne %}panne{% else %}maintenance{% endif %}">
+    <div class="dl-intro-main">
+      <span class="dl-intro-icon"><i class="bi {% if signalement_panne %}bi-exclamation-triangle{% else %}bi-tools{% endif %}" aria-hidden="true"></i></span>
       <div>
-        <div style="font-size:0.7rem;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:rgba(255,255,255,0.55);">
-          Maintenance & Service Technique
-        </div>
-        <h1 class="mb-0 fw-bold" style="font-size:1.5rem;letter-spacing:-0.03em;color:#fff;">
-          {{ title }}
-        </h1>
-        <div class="mt-1" style="font-size:0.8rem;color:rgba(255,255,255,0.7);">
-          {% if form.instance.pk %}
-            Support : <strong class="text-white font-monospace">{{ form.instance.support.code }}</strong> — {{ form.instance.support.nom }}
-          {% else %}
-            Renseignez les détails de l'intervention, la date et l'état final du panneau publicitaire.
-          {% endif %}
-        </div>
+        <h1>{{ title }}</h1>{% if form.instance.pk %}<p>{{ form.instance.support.code }} · {{ form.instance.support.nom }}</p>{% endif %}
       </div>
     </div>
-
-    <div class="d-none d-md-block text-end">
-      <span class="badge" style="background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.2);color:#fff;border-radius:8px;font-size:0.75rem;padding:6px 12px;">
-        <i class="bi bi-check-circle me-1 text-warning"></i>Rapport d'intervention technique
-      </span>
-    </div>
-  </div>
-
-  {# ── GRILLE PRINCIPALE ── #}
-  <div class="row g-4">
-
-    {# ── COLONNE FORMULAIRE (GAUCHE) ── #}
-    <div class="col-lg-7 col-xl-8">
-
+    <a class="dl-total text-white text-decoration-none focus-ring focus-ring-light" href="{% url 'maintenance_list' %}">
+      <span class="dl-total-icon"><i class="bi bi-arrow-left" aria-hidden="true"></i></span>
+      <span class="fw-semibold">Retour aux maintenances</span>
+    </a>
+  </header>
       <form method="post" enctype="multipart/form-data" novalidate id="maintenanceForm">
         {% csrf_token %}
 
         {% if form.errors %}
-          <div class="alert alert-danger mb-4 p-3 d-flex align-items-start gap-3" style="border-radius:8px !important;font-size:0.85rem;">
-            <i class="bi bi-exclamation-triangle-fill fs-5 flex-shrink-0 mt-0.5"></i>
+          <div class="alert alert-danger mb-4 p-3 d-flex align-items-start gap-3">
+            <i class="bi bi-exclamation-triangle-fill fs-5 flex-shrink-0" aria-hidden="true"></i>
             <div class="flex-grow-1">
-              <strong>Des erreurs sont survenues lors de la validation :</strong>
-              <ul class="mb-0 mt-1 ps-3" style="font-size:0.8rem;">
+              <strong>Vérifiez les champs suivants.</strong>
+              <ul class="mb-0 mt-1 ps-3">
                 {% for field in form %}
                   {% if field.errors %}
                     <li><strong>{{ field.label }}</strong> : {{ field.errors|striptags }}</li>
@@ -87,41 +52,39 @@
         <input type="hidden" name="effectue_par" value="{{ request.user.pk }}">
         {% if support_pk %}<input type="hidden" name="support" value="{{ support_pk }}">{% endif %}
 
+        <div class="row g-3">
+          <div class="col-lg-5">
         {# ── SECTION 1 : CIBLE DE L'INTERVENTION ── #}
-        <div class="card shadow-sm mb-4" style="border-radius:8px !important; border:1px solid #e2e8f0; overflow:hidden;">
-          <div class="card-header bg-white py-3 px-4 d-flex align-items-center justify-content-between border-bottom">
+        <div class="dl-card mb-3">
+          <div class="dl-card-head flex-wrap">
             <div class="d-flex align-items-center gap-2">
-              <div class="d-flex align-items-center justify-content-center"
-                   style="width:32px;height:32px;border-radius:8px !important;background:rgba(147,46,43,0.08);color:#932e2b;font-size:0.95rem;">
-                <i class="bi bi-geo-alt-fill"></i>
-              </div>
-              <span class="fw-bold text-dark" style="font-size:0.92rem;">1. Cible de l'Intervention</span>
+              <i class="bi bi-geo-alt-fill"></i>
+              <h2 class="h6 fw-bold mb-0">Équipement et emplacement</h2>
             </div>
-            <span class="badge bg-light text-muted border" style="font-size:0.7rem; border-radius:8px;">Équipement *</span>
           </div>
 
-          <div class="card-body p-4">
-            <div class="row g-4">
+          <div class="p-3">
+            <div class="row g-3">
 
               {# Support #}
               <div class="col-12">
-                <label class="form-label" for="{{ form.support.id_for_label }}" style="font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.4px;color:#475569;">
+                <label class="form-label fw-semibold" for="{{ form.support.id_for_label }}">
                   Support concerné <span class="text-danger">*</span>
                 </label>
                 {{ form.support }}
                 {% if form.support.errors %}
                   <div class="text-danger small mt-1 fw-semibold"><i class="bi bi-exclamation-circle-fill me-1"></i>{{ form.support.errors }}</div>
                 {% endif %}
-                <div class="form-text text-muted mt-1" style="font-size:0.75rem;">
-                  Recherchez par code (ex: <code>OUA-001</code>), quartier ou type de support.
+                <div class="form-text text-muted mt-1">
+                  Recherchez un support par code, quartier ou type.
                 </div>
                 <div id="support-repair-action" {% if not blocked_support %}hidden{% endif %} class="alert alert-warning mt-3 mb-0" role="alert" style="{% if blocked_support %}display:block;{% else %}display:none;{% endif %}">
                   {% if blocked_support %}
                     <strong>{{ blocked_support.code }} est en état « {{ blocked_support.get_etat_display }} ».</strong>
-                    Réparez ce support avant de créer une nouvelle intervention.
+                    {% if blocked_support.etat == 'deplacement' %}Terminez le déplacement avant de modifier l’état du support.{% else %}Réparez ce support avant de créer une nouvelle intervention.{% endif %}
                     {% if blocked_support_repair_id %}
                     <a href="{% url 'maintenance_detail' blocked_support_repair_id %}" class="btn btn-sm btn-success d-inline-flex align-items-center gap-1 mt-2">
-                      <i class="bi bi-wrench-adjustable-circle"></i>Réparer ce support
+                      <i class="bi bi-wrench-adjustable-circle" aria-hidden="true"></i>{% if blocked_support.etat == 'deplacement' %}Voir le déplacement{% else %}Réparer ce support{% endif %}
                     </a>
                     {% endif %}
                   {% endif %}
@@ -129,97 +92,42 @@
               </div>
 
               <div class="col-12" id="maintenance-equipment" hidden>
-                <label class="form-label" for="{{ form.equipment.id_for_label }}">Équipement</label>
+                <label class="form-label fw-semibold" for="{{ form.equipment.id_for_label }}">Équipement</label>
                 {{ form.equipment }}{{ form.equipment.errors }}
+                <div class="form-text" id="maintenance-equipment-help">Choisissez un équipement installé sur cet écran, ou laissez « Support entier ».</div>
               </div>
-              {% if not form.instance.pk %}
-              <div class="col-12" id="bloc-faces" style="display:none;">
-                <div class="p-3" style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;">
-                  <div class="fw-bold text-dark mb-1">Faces concernées</div>
-                  <div class="text-muted mb-2" style="font-size:0.78rem;">
-                    Toutes les faces et tous les états sont affichés. Choisissez un bouton d’état uniquement pour les faces à modifier.
-                  </div>
-                  <div id="face-state-rows" class="d-grid gap-2">
-                    {% for row in form.face_rows %}
-                    <div class="row align-items-center g-2 p-2 bg-white border rounded">
-                      <label class="form-label fw-semibold mb-0 col-sm-4">Face {{ row.face.label }}</label>
-                      <div class="col-sm-8 d-flex flex-wrap gap-1">
-                        {% if row.blocked %}
-                        <span class="badge {% if row.face.etat == 'panne' %}text-bg-danger{% else %}text-bg-warning{% endif %} align-self-center">
-                          {{ row.face.get_etat_display }}
-                        </span>
-                        {% if row.repair_id %}
-                        <a href="{% url 'maintenance_detail' row.repair_id %}" class="btn btn-sm btn-success">
-                          <i class="bi bi-wrench-adjustable-circle me-1"></i>Réparer cette face
-                        </a>
-                        {% else %}
-                        <span class="text-danger small">Intervention de réparation introuvable.</span>
-                        {% endif %}
-                        {% else %}
-                        {% for radio in row.etat %}
-                        <input type="radio" class="btn-check" data-face-id="{{ row.face.pk }}" name="{{ row.etat.html_name }}" id="{{ radio.id_for_label }}" value="{{ radio.data.value }}" {% if radio.is_checked %}checked{% endif %}>
-                        <label class="btn btn-sm {% if radio.data.value == 'bon' %}btn-outline-success{% elif radio.data.value == 'a_maintenir' %}btn-outline-warning{% elif radio.data.value == 'panne' %}btn-outline-danger{% else %}btn-outline-secondary{% endif %}" for="{{ radio.id_for_label }}">{{ radio.choice_label }}</label>
-                        {% endfor %}
-                        {% endif %}
-                        {% if row.etat.errors %}<div class="w-100 text-danger small mt-1">{{ row.etat.errors }}</div>{% endif %}
-                      </div>
-                    </div>
-                    {% empty %}
-                    <span class="text-muted small">Sélectionnez un panneau pour afficher ses faces.</span>
-                    {% endfor %}
-                  </div>
-                  <div id="faces-load-error" class="text-danger small mt-2" role="alert" aria-live="polite"></div>
-                </div>
-              </div>
-              {% endif %}
-
-              {# Face spécifique lors de la modification d'une maintenance existante #}
-              {% if form.instance.pk %}
               <div class="col-12">
-                <label class="form-label" style="font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.4px;color:#475569;">
-                  Équipement modifié
-                </label>
-                <div class="p-3 bg-light border rounded d-flex align-items-center gap-2">
-                  <i class="bi bi-signpost-split text-primary"></i>
-                  <strong>
-                    {% if form.instance.face %}
-                      Face {{ form.instance.face.label }}
-                    {% else %}
-                      Support complet
-                    {% endif %}
-                  </strong>
-                  <span class="text-muted small">— cette intervention reste rattachée à cet équipement.</span>
-                </div>
+                <label class="form-label fw-semibold" for="{{ form.nature.id_for_label }}">{{ form.nature.label }}</label>
+                {{ form.nature }}
+                <div class="small text-danger">{{ form.nature.errors }}</div>
+                <div class="form-text" id="maintenance-nature-help" aria-live="polite"></div>
               </div>
-              {% endif %}
 
             </div>
           </div>
         </div>
 
+          </div>
+          <div class="col-lg-7">
         {# ── SECTION 2 : RAPPORT TECHNIQUE & ÉTAT RÉSULTANT ── #}
-        <div id="bloc-rapport" class="card shadow-sm mb-4" {% if all_faces_blocked or blocked_support %}hidden{% endif %} style="{% if all_faces_blocked or blocked_support %}display:none;{% endif %}border-radius:8px !important; border:1px solid #e2e8f0; overflow:hidden;">
-          <div class="card-header bg-white py-3 px-4 d-flex align-items-center justify-content-between border-bottom">
+        <div id="bloc-rapport" class="dl-card mb-3" {% if blocked_support %}hidden{% endif %} style="{% if blocked_support %}display:none;{% endif %}">
+          <div class="dl-card-head flex-wrap">
             <div class="d-flex align-items-center gap-2">
-              <div class="d-flex align-items-center justify-content-center"
-                   style="width:32px;height:32px;border-radius:8px !important;background:rgba(217,119,6,0.1);color:#d97706;font-size:0.95rem;">
-                <i class="bi bi-clipboard2-check-fill"></i>
-              </div>
-              <span class="fw-bold text-dark" style="font-size:0.92rem;">2. Rapport d'Intervention & État</span>
+              <i class="bi bi-clipboard2-check-fill"></i>
+              <h2 class="h6 fw-bold mb-0">Rapport et état constaté</h2>
             </div>
-            <span class="badge bg-light text-muted border" style="font-size:0.7rem; border-radius:8px;">Résultat *</span>
           </div>
 
-          <div class="card-body p-4">
-            <div class="row g-4">
+          <div class="p-3">
+            <div class="row g-3">
 
               {# Technicien #}
               <div class="col-md-6">
-                <label class="form-label" style="font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.4px;color:#475569;">
+                <label class="form-label fw-semibold" for="{{ form.effectue_par.id_for_label }}">
                   Technicien intervenant
                 </label>
                 <div class="input-group">
-                  <span class="input-group-text bg-light text-muted border-end-0" style="border-radius:8px 0 0 8px;">
+                  <span class="input-group-text text-body-secondary">
                     <i class="bi bi-person-fill"></i>
                   </span>
                   {{ form.effectue_par }}
@@ -231,11 +139,11 @@
 
               {# Date & Heure #}
               <div class="col-md-6">
-                <label class="form-label" for="{{ form.date_intervention.id_for_label }}" style="font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.4px;color:#475569;">
-                  Date & Heure d'intervention <span class="text-danger">*</span>
+                <label class="form-label fw-semibold" for="{{ form.date_intervention.id_for_label }}">
+                  Date et heure <span class="text-danger">*</span>
                 </label>
                 <div class="input-group">
-                  <span class="input-group-text bg-light text-muted border-end-0" style="border-radius:8px 0 0 8px;">
+                  <span class="input-group-text text-body-secondary">
                     <i class="bi bi-calendar-event"></i>
                   </span>
                   {{ form.date_intervention }}
@@ -248,52 +156,38 @@
               {# État après travaux (Radio Cards) #}
               <div class="col-12" id="maintenance-equipment-fields" hidden>
                 <div class="row g-3">
-                  <div class="col-md-6">{{ form.equipment_kind.label_tag }}{{ form.equipment_kind }}{{ form.equipment_kind.errors }}</div>
+                  <div class="col-md-6" id="maintenance-equipment-kind">{{ form.equipment_kind.label_tag }}{{ form.equipment_kind }}{{ form.equipment_kind.errors }}</div>
                   <div class="col-12" data-equipment-kind="panne">{{ form.affects_broadcast }} {{ form.affects_broadcast.label_tag }}{{ form.affects_broadcast.errors }}</div>
                   {% if form.instance.pk %}
                   <div class="col-md-6" data-equipment-kind="panne">{{ form.repair_started.label_tag }}{{ form.repair_started }}{{ form.repair_started.errors }}</div>
                   <div class="col-md-6" data-equipment-kind="panne" id="equipment-restored">{{ form.restored.label_tag }}{{ form.restored }}{{ form.restored.errors }}</div>
-                  <div class="col-md-6">{{ form.cost.label_tag }}{{ form.cost }}{{ form.cost.errors }}</div>
                   {% endif %}
                   <div class="col-md-6" data-equipment-kind="entretien">{{ form.next_service.label_tag }}{{ form.next_service }}{{ form.next_service.errors }}</div>
                   <div class="col-md-6" data-equipment-kind="entretien" data-generator-only>{{ form.next_service_hours.label_tag }}{{ form.next_service_hours }}{{ form.next_service_hours.errors }}</div>
                 </div>
               </div>
-              <div class="col-12" id="bloc-etat-global">
-                <label class="form-label mb-2" style="font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.4px;color:#475569;">
-                  État après intervention <span class="text-danger">*</span>
-                </label>
+              <div class="col-12" id="bloc-etat-global"{% if not form.etat_apres.errors %} hidden{% endif %}>
+                <div class="form-label fw-semibold mb-2" id="maintenance-state-label">
+                  État constaté <span class="text-danger">*</span>
+                </div>
 
-                <div class="row g-3">
+                <div class="row g-2" role="group" aria-labelledby="maintenance-state-label">
                   {% for radio in form.etat_apres %}
-                  <div class="col-sm-6">
+                  <div class="col-sm">
                     <label for="{{ radio.id_for_label }}"
-                           class="d-flex align-items-center gap-3 p-3 w-100 border cursor-pointer position-relative text-decoration-none"
-                           style="border-radius:8px !important; transition:all 0.2s ease; background:#fff; cursor:pointer;"
-                           id="label-{{ radio.id_for_label }}">
+                           class="maintenance-state-option d-flex align-items-center gap-2 p-2 h-100 rounded border">
                       <div class="form-check m-0 pe-none">
                         {{ radio.tag }}
                       </div>
                       <div class="d-flex align-items-center gap-2">
                         {% if radio.data.value == 'panne' %}
-                          <i class="bi bi-exclamation-triangle-fill fs-5 text-danger"></i>
-                          <div>
-                            <strong class="text-danger" style="font-size:0.88rem;">{{ radio.choice_label }}</strong>
-                            <div class="text-muted" style="font-size:0.72rem;">Équipement hors service</div>
-                          </div>
+                          <i class="bi bi-exclamation-triangle text-danger" aria-hidden="true"></i>
                         {% elif radio.data.value == 'a_maintenir' %}
-                          <i class="bi bi-wrench-adjustable-circle-fill fs-5 text-warning"></i>
-                          <div>
-                            <strong class="text-warning" style="font-size:0.88rem;">{{ radio.choice_label }}</strong>
-                            <div class="text-muted" style="font-size:0.72rem;">Équipement fonctionnel, signalé à surveiller</div>
-                          </div>
+                          <i class="bi bi-wrench-adjustable text-warning-emphasis" aria-hidden="true"></i>
                         {% else %}
-                          <i class="bi bi-check-circle-fill fs-5 text-success"></i>
-                          <div>
-                            <strong class="text-success" style="font-size:0.88rem;">{{ radio.choice_label }}</strong>
-                            <div class="text-muted" style="font-size:0.72rem;">Équipement opérationnel</div>
-                          </div>
+                          <i class="bi bi-check-circle text-success" aria-hidden="true"></i>
                         {% endif %}
+                        <span class="small fw-semibold">{{ radio.choice_label }}</span>
                       </div>
                     </label>
                   </div>
@@ -303,25 +197,14 @@
                 {% if form.etat_apres.errors %}
                   <div class="text-danger small mt-2 fw-semibold">{{ form.etat_apres.errors }}</div>
                 {% endif %}
-                <div class="form-text text-muted mt-2" id="maintenance-state-help" style="font-size:0.75rem;">
-                  <i class="bi bi-info-circle me-1"></i><span>L’état du support sera synchronisé sur la carte et dans l’inventaire.</span>
-                </div>
               </div>
 
-              {# Description des travaux #}
-              <div class="col-sm-6">{{ form.cout_deplacement_fcfa.label_tag }}{{ form.cout_deplacement_fcfa }}<div class="text-danger small">{{ form.cout_deplacement_fcfa.errors }}</div></div>
-              <div class="col-sm-6">{{ form.cout_reparation_fcfa.label_tag }}{{ form.cout_reparation_fcfa }}<div class="text-danger small">{{ form.cout_reparation_fcfa.errors }}</div></div>
               <div class="col-12">
-                <label class="form-label" for="{{ form.description.id_for_label }}" style="font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.4px;color:#475569;">
-                  Description des travaux / Diagnostics & Pièces remplacées
-                </label>
+                <label class="form-label fw-semibold" id="maintenance-description-label" for="{{ form.description.id_for_label }}">Observations</label>
                 {{ form.description }}
                 {% if form.description.errors %}
                   <div class="text-danger small mt-1 fw-semibold">{{ form.description.errors }}</div>
                 {% endif %}
-                <div class="form-text text-muted mt-1" style="font-size:0.75rem;">
-                  Précisez les interventions effectuées (ex: <em>Remplacement transformateur LED, redressement de la tôle, graissage serrure</em>).
-                </div>
               </div>
 
             </div>
@@ -329,38 +212,29 @@
         </div>
 
         {# ── SECTION 3 : PREUVE PHOTOGRAPHIQUE ── #}
-        <div id="bloc-preuve" class="card shadow-sm mb-4" {% if all_faces_blocked or blocked_support %}hidden{% endif %} style="{% if all_faces_blocked or blocked_support %}display:none;{% endif %}border-radius:8px !important; border:1px solid #e2e8f0; overflow:hidden;">
-          <div class="card-header bg-white py-3 px-4 d-flex align-items-center justify-content-between border-bottom">
+        <div id="bloc-preuve" class="dl-card mb-3" {% if blocked_support %}hidden{% endif %} style="{% if blocked_support %}display:none;{% endif %}">
+          <div class="dl-card-head flex-wrap">
             <div class="d-flex align-items-center gap-2">
-              <div class="d-flex align-items-center justify-content-center"
-                   style="width:32px;height:32px;border-radius:8px !important;background:rgba(30,64,175,0.08);color:#1e40af;font-size:0.95rem;">
-                <i class="bi bi-camera-fill"></i>
-              </div>
-              <span class="fw-bold text-dark" style="font-size:0.92rem;">3. Photo de Preuve sur Site</span>
+              <i class="bi bi-camera-fill"></i>
+              <h2 class="h6 fw-bold mb-0">Photo de l’intervention</h2>
             </div>
-            <span class="badge bg-light text-muted border" style="font-size:0.7rem; border-radius:8px;">Justificatif</span>
           </div>
 
-          <div class="card-body p-4">
-            <div class="p-4 text-center border-dashed"
-                 style="background:#f8fafc; border:2px dashed #cbd5e1; border-radius:8px !important; position:relative;">
-              
+          <div class="p-3">
+            <div class="maintenance-upload">
               {% if form.instance.photo %}
                 <img id="image-preview" src="{{ form.instance.photo.url }}" alt="Aperçu photo"
-                     class="img-fluid mb-3 shadow-sm"
-                     style="max-height:220px; border-radius:8px !important; border:2px solid var(--color-primary);">
+                     class="maintenance-preview img-fluid mb-3 rounded">
               {% else %}
-                <img id="image-preview" src="" alt="Aperçu photo"
-                     class="img-fluid mb-3 shadow-sm d-none"
-                     style="max-height:220px; border-radius:8px !important; border:2px solid var(--color-primary);">
-                <div id="upload-placeholder">
-                  <i class="bi bi-cloud-arrow-up text-muted" style="font-size:2.4rem; opacity:0.6;"></i>
-                  <div class="fw-bold text-dark mt-2" style="font-size:0.88rem;">Sélectionnez une photo attestant des travaux</div>
-                  <p class="text-muted small mb-3">Formats acceptés : JPG, PNG, WEBP</p>
+                <img id="image-preview" alt="Aperçu photo"
+                     class="maintenance-preview img-fluid mb-3 rounded d-none">
+                <div id="upload-placeholder" class="d-flex align-items-center gap-2 mb-2">
+                  <i class="bi bi-image" aria-hidden="true"></i>
+                  <label class="small text-body-secondary" for="{{ form.photo.id_for_label }}">Ajouter une photo du constat ou de l’intervention (facultatif)</label>
                 </div>
               {% endif %}
 
-              <div class="d-inline-block">
+              <div class="w-100">
                 {{ form.photo }}
               </div>
 
@@ -370,79 +244,28 @@
             </div>
           </div>
 
-          {# ── PIED DE FORMULAIRE (ACTIONS) ── #}
-          <div id="submit-footer" class="card-footer bg-light py-3 px-4 d-flex align-items-center justify-content-between flex-wrap gap-2 border-top" {% if all_faces_blocked or blocked_support %}hidden{% endif %} style="{% if all_faces_blocked or blocked_support %}display:none;{% endif %}">
-            <a href="{% url 'maintenance_list' %}" class="btn btn-outline-secondary px-3" style="border-radius:8px;font-size:0.83rem;font-weight:600;">
+        </div>
+          </div>
+        </div>
+          <div id="submit-footer" class="dl-card p-3 d-flex align-items-center justify-content-end flex-wrap gap-2" {% if blocked_support %}hidden{% endif %} style="{% if blocked_support %}display:none;{% endif %}">
+            <a href="{% url 'maintenance_list' %}" class="btn btn-outline-secondary px-3">
               <i class="bi bi-x me-1"></i>Annuler
             </a>
             
-            <button type="submit" class="btn btn-primary px-4 shadow-sm d-flex align-items-center gap-2" style="border-radius:8px;font-size:0.83rem;font-weight:700;" {% if blocked_support %}disabled{% endif %}>
-              <i class="bi bi-cloud-arrow-up-fill"></i>
+            <button type="submit" class="btn btn-primary px-4 d-inline-flex align-items-center gap-2" {% if blocked_support %}disabled{% endif %}>
+              <i class="bi bi-check-lg"></i>
               <span>{% if form.instance.pk %}Mettre à jour le rapport{% else %}Enregistrer l'intervention{% endif %}</span>
             </button>
           </div>
-        </div>
 
       </form>
-
-    </div>
-
-    {# ── COLONNE CONSEILS & INSTRUCTIONS (DROITE) ── #}
-    <div class="col-lg-5 col-xl-4">
-
-      {# ── CARTE CONSIGNES RAPIDES ── #}
-      <div class="card shadow-sm mb-4" style="border-radius:8px !important; border:1px solid #e2e8f0; overflow:hidden;">
-        <div class="card-header bg-white py-3 px-4 d-flex align-items-center gap-2 border-bottom">
-          <div class="d-flex align-items-center justify-content-center"
-               style="width:30px;height:30px;border-radius:8px !important;background:rgba(217,119,6,0.1);color:#d97706;font-size:0.9rem;">
-            <i class="bi bi-lightbulb-fill"></i>
-          </div>
-          <span class="fw-bold text-dark" style="font-size:0.88rem;">Consignes d'Intervention</span>
-        </div>
-        <div class="card-body p-4" style="font-size:0.8rem;color:#475569;line-height:1.6;">
-          <div class="d-flex align-items-start gap-2 mb-3">
-            <span class="badge bg-primary-subtle text-primary border border-primary-subtle font-monospace mt-0.5">1</span>
-            <div><strong>Ciblage :</strong> Précisez si l'intervention concerne la structure globale ou une face particulière.</div>
-          </div>
-          <div class="d-flex align-items-start gap-2 mb-3">
-            <span class="badge bg-primary-subtle text-primary border border-primary-subtle font-monospace mt-0.5">2</span>
-            <div><strong>État après travaux :</strong> choisissez « Bon état », « Signal » ou « En panne ».</div>
-          </div>
-          <div class="d-flex align-items-start gap-2">
-            <span class="badge bg-primary-subtle text-primary border border-primary-subtle font-monospace mt-0.5">3</span>
-            <div><strong>Photo de preuve :</strong> Obligatoire pour valider le rapport auprès de la régie commerciale.</div>
-          </div>
-        </div>
-      </div>
-
-      {# ── CARTE SYNCHRONISATION SYSTÈME ── #}
-      <div class="card shadow-sm" style="border-radius:8px !important; border:1px solid #e2e8f0; overflow:hidden;">
-        <div class="card-header bg-white py-3 px-4 d-flex align-items-center gap-2 border-bottom">
-          <div class="d-flex align-items-center justify-content-center"
-               style="width:30px;height:30px;border-radius:8px !important;background:rgba(16,185,129,0.1);color:#10b981;font-size:0.9rem;">
-            <i class="bi bi-arrow-repeat"></i>
-          </div>
-          <span class="fw-bold text-dark" style="font-size:0.88rem;">Effet sur l'Inventaire</span>
-        </div>
-        <div class="card-body p-4" style="font-size:0.8rem;color:#475569;line-height:1.6;">
-          <div class="p-3 mb-3" style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px !important;color:#166534;">
-            <i class="bi bi-check-circle-fill me-1"></i>
-            La mise à jour de l'état clôturera ou créera automatiquement la période d'indisponibilité correspondante dans le planning.
-          </div>
-          <a href="{% url 'carte' %}" class="btn btn-outline-secondary w-100 btn-sm d-flex align-items-center justify-content-center gap-2" style="border-radius:8px;font-weight:600;">
-            <i class="bi bi-map"></i>
-            <span>Vérifier sur la carte</span>
-          </a>
-        </div>
-      </div>
-
-    </div>
-  </div>
 
 </div>
 {% endblock %}
 
 {% block extra_js %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/select2/4.1.0-rc.0/js/select2.min.js"></script>
 {{ maintenance_equipment_options|json_script:"maintenance-equipment-options" }}
 <script>
   const supportTypes = {{ support_types_json|safe }};
@@ -457,60 +280,11 @@
       });
     }
 
-    // ── Style Bootstrap des contrôles ──
-    document.querySelectorAll('#maintenanceForm input[type="text"], #maintenanceForm input[type="datetime-local"], #maintenanceForm select, #maintenanceForm textarea').forEach(el => {
-      if (el.tagName === 'SELECT') {
-        el.classList.add('form-select');
-      } else {
-        el.classList.add('form-control');
-      }
-      el.style.borderRadius = '8px';
-      el.style.fontSize = '0.85rem';
-    });
-
-    const descInput = document.getElementById('id_description');
-    if (descInput) {
-      descInput.rows = 4;
-      descInput.placeholder = "Indiquez les actions entreprises, les anomalies observées et les pièces éventuellement changées...";
-    }
-
-    // ── Highlight interactif des boutons radio état ──
-    function updateRadioCards() {
-      document.querySelectorAll('input[type="radio"][name="etat_apres"]').forEach(radio => {
-        const label = document.getElementById('label-' + radio.id);
-        if (label) {
-          if (radio.checked) {
-            if (radio.value === 'panne') {
-              label.style.borderColor = '#ef4444';
-              label.style.background = '#fef2f2';
-              label.style.boxShadow = '0 0 0 2px rgba(239,68,68,0.2)';
-            } else {
-              label.style.borderColor = '#10b981';
-              label.style.background = '#f0fdf4';
-              label.style.boxShadow = '0 0 0 2px rgba(16,185,129,0.2)';
-            }
-          } else {
-            label.style.borderColor = '#e2e8f0';
-            label.style.background = '#ffffff';
-            label.style.boxShadow = 'none';
-          }
-        }
-      });
-    }
-
-    document.querySelectorAll('input[type="radio"][name="etat_apres"]').forEach(r => {
-      r.addEventListener('change', updateRadioCards);
-    });
-    updateRadioCards();
-
-    // ── Photo Preview ──
     const photoInput = document.querySelector('input[type="file"][name="photo"]');
     const previewImg = document.getElementById('image-preview');
     const placeholder = document.getElementById('upload-placeholder');
     if (photoInput && previewImg) {
       photoInput.classList.add('form-control');
-      photoInput.style.borderRadius = '8px';
-      photoInput.style.fontSize = '0.82rem';
 
       photoInput.addEventListener('change', function () {
         const file = this.files[0];
@@ -528,14 +302,8 @@
 
     // ── Sélection des faces du panneau ──
     const supportSelect    = document.getElementById('id_support');
-    const faceSelect       = document.getElementById('id_face');
-    const blocFace         = document.getElementById('bloc-face');
-    const blocFaces        = document.getElementById('bloc-faces');
     const blocEtatGlobal   = document.getElementById('bloc-etat-global');
-    const faceStateRows    = document.getElementById('face-state-rows');
-    const facesLoadError   = document.getElementById('faces-load-error');
     const isEditing        = {{ form.instance.pk|yesno:"true,false" }};
-    const maintenanceStates = {{ maintenance_states_json|safe }};
     const supportStates = {{ support_states_json|safe }};
     const maintenanceDetailBase = "{% url 'maintenance_list' %}";
     const reportBlock = document.getElementById('bloc-rapport');
@@ -548,30 +316,51 @@
     const equipmentSelect = document.getElementById('id_equipment');
     const equipmentKind = document.getElementById('id_equipment_kind');
     const equipmentBlock = document.getElementById('maintenance-equipment');
+    const equipmentHelp = document.getElementById('maintenance-equipment-help');
     const equipmentFields = document.getElementById('maintenance-equipment-fields');
+    const equipmentKindBlock = document.getElementById('maintenance-equipment-kind');
     const equipmentOptions = JSON.parse(document.getElementById('maintenance-equipment-options').textContent);
     const restoredField = document.getElementById('equipment-restored');
     const stateRadios = [...blocEtatGlobal.querySelectorAll('input[type="radio"]')];
+    const natureSelect = document.getElementById('id_nature');
+    const natureHelp = document.getElementById('maintenance-nature-help');
+    const descriptionLabel = document.getElementById('maintenance-description-label');
+    const descriptionLabels = {
+      constat: 'Constat et symptômes observés',
+      entretien: 'Opérations d’entretien',
+      panne: 'Constat et diagnostic de la panne',
+      deplacement: 'Motif et emplacement de destination',
+    };
+    const natureHints = {
+      constat: 'Le support passe à l’état Signal.',
+      entretien: 'L’état actuel du support est conservé.',
+      panne: 'Le rapport est enregistré à l’état En panne.',
+      deplacement: 'Toutes les faces du support deviennent indisponibles jusqu’à la fin du déplacement.',
+    };
+    natureSelect.addEventListener('change', () => onSupportChange());
+    function updateNature() {
+      descriptionLabel.textContent = descriptionLabels[natureSelect.value] || 'Observations';
+      natureHelp.textContent = natureHints[natureSelect.value] || '';
+      blocEtatGlobal.hidden = Boolean(natureSelect.value) || !blocEtatGlobal.querySelector('.text-danger.small');
+    }
 
     function updateEquipmentFields() {
       const selected = supportTypes[supportSelect.value] === 'ecran' && Boolean(equipmentSelect.value);
       equipmentFields.hidden = !selected;
+      equipmentKindBlock.hidden = Boolean(natureSelect.value) && !equipmentKindBlock.querySelector('.errorlist');
       equipmentFields.querySelectorAll('[data-equipment-kind]').forEach(field => {
         const item = (equipmentOptions[supportSelect.value] || []).find(option => String(option.id) === equipmentSelect.value);
         field.hidden = field.dataset.equipmentKind !== equipmentKind.value
           || (field.hasAttribute('data-generator-only') && item?.kind !== 'groupe' && !isEditing);
       });
       if (supportTypes[supportSelect.value] === 'ecran') {
-        blocEtatGlobal.style.display = selected && equipmentKind.value !== 'panne' ? 'none' : '';
-        document.querySelector('#maintenance-state-help span').textContent = selected
-          ? 'L’état choisi concerne cet équipement.'
-          : 'L’état du support sera synchronisé sur la carte et dans l’inventaire.';
         if (restoredField) {
           const state = stateRadios.find(radio => radio.checked)?.value;
-          restoredField.hidden = !selected || equipmentKind.value !== 'panne' || !state || state === 'panne';
+          restoredField.hidden = !selected || equipmentKind.value !== 'panne'
+            || (natureSelect.value !== 'panne' && (!state || state === 'panne'));
         }
         const status = supportStates[supportSelect.value];
-        const blocked = !isEditing && !selected && ['panne', 'a_maintenir'].includes(status?.state);
+        const blocked = !isEditing && !selected && shouldBlockSupport(status?.state);
         setSubmissionBlocked(blocked);
         showSupportRepairAction(blocked ? status.state : null, status?.repair_id);
       }
@@ -609,186 +398,60 @@
         return;
       }
       const message = document.createElement('strong');
-      message.textContent = `Ce support est en état « ${state === 'panne' ? 'En panne' : 'Signal'} ». Réparez-le avant de créer une nouvelle intervention.`;
+      message.textContent = state === 'deplacement'
+        ? 'Le support est en déplacement. Terminez-le pour modifier son état.'
+        : `Ce support est en état « ${state === 'panne' ? 'En panne' : 'Signal'} ». Réparez-le avant de créer une nouvelle intervention.`;
       supportRepairAction.appendChild(message);
       if (repairId) {
         const link = document.createElement('a');
         link.href = `${maintenanceDetailBase}${repairId}/`;
         link.className = 'btn btn-sm btn-success d-inline-flex align-items-center gap-1 mt-2';
-        link.innerHTML = '<i class="bi bi-wrench-adjustable-circle"></i>Réparer ce support';
+        link.textContent = state === 'deplacement' ? 'Voir le déplacement' : 'Réparer ce support';
         supportRepairAction.appendChild(link);
       }
       supportRepairAction.hidden = false;
       supportRepairAction.style.display = 'block';
     }
 
-    function chargerFaces(supportId, faceSelectionnee = null) {
-      if (!supportId) return Promise.resolve();
-      if (facesLoadError) facesLoadError.textContent = '';
-      if (faceStateRows) {
-        faceStateRows.replaceChildren();
-        const loading = document.createElement('span');
-        loading.className = 'text-muted small';
-        loading.textContent = 'Chargement des faces...';
-        faceStateRows.appendChild(loading);
-      }
-      return fetch(`/gestion/inventory/api/faces/${supportId}/`)
-        .then(response => {
-          if (!response.ok) throw new Error('Impossible de charger les faces du panneau.');
-          return response.json();
-        })
-        .then(data => {
-          if (isEditing && faceSelect) {
-            faceSelect.innerHTML = '<option value="">Sélectionnez une face...</option>';
-            (data.faces || []).forEach(face => {
-              const option = document.createElement('option');
-              option.value = face.id;
-              option.textContent = `Face ${face.label}`;
-              if (faceSelectionnee && face.id == faceSelectionnee) option.selected = true;
-              faceSelect.appendChild(option);
-            });
-            return;
-          }
-          if (!faceStateRows) return;
-          faceStateRows.replaceChildren();
-          const faces = data.faces || [];
-          let blockedFaceCount = 0;
-          faces.forEach(face => {
-            const row = document.createElement('div');
-            row.className = 'row align-items-center g-2 p-2 bg-white border rounded';
-            const label = document.createElement('label');
-            label.className = 'form-label fw-semibold mb-0 col-sm-4';
-            label.textContent = `Face ${face.label}`;
-
-            const stateColumn = document.createElement('div');
-            stateColumn.className = 'col-sm-8 d-flex flex-wrap gap-1';
-            const blocked = ['a_maintenir', 'panne'].includes(face.etat);
-            if (blocked) {
-              blockedFaceCount += 1;
-              const stateBadge = document.createElement('span');
-              stateBadge.className = face.etat === 'panne'
-                ? 'badge text-bg-danger align-self-center'
-                : 'badge text-bg-warning align-self-center';
-              stateBadge.textContent = face.etat === 'panne' ? 'En panne' : 'Signal';
-              stateColumn.appendChild(stateBadge);
-              if (face.repair_id) {
-                const repairLink = document.createElement('a');
-                repairLink.href = `${maintenanceDetailBase}${face.repair_id}/`;
-                repairLink.className = 'btn btn-sm btn-success';
-                repairLink.innerHTML = '<i class="bi bi-wrench-adjustable-circle me-1"></i>Réparer cette face';
-                stateColumn.appendChild(repairLink);
-              } else {
-                const missingRepair = document.createElement('span');
-                missingRepair.className = 'text-danger small';
-                missingRepair.textContent = 'Intervention de réparation introuvable.';
-                stateColumn.appendChild(missingRepair);
-              }
-              row.append(label, stateColumn);
-              faceStateRows.appendChild(row);
-              return;
-            }
-            const choices = [{value: '', label: 'Ne pas modifier'}, ...maintenanceStates];
-            choices.forEach((state, index) => {
-              const inputId = `id_etat_face_${face.id}_${index}`;
-              const input = document.createElement('input');
-              input.type = 'radio';
-              input.name = `etat_face_${face.id}`;
-              input.value = state.value;
-              input.id = inputId;
-              input.className = 'btn-check';
-              input.dataset.faceId = face.id;
-              input.checked = state.value === '';
-              const button = document.createElement('label');
-              button.htmlFor = inputId;
-              button.className = state.value === 'bon'
-                ? 'btn btn-sm btn-outline-success'
-                : state.value === 'a_maintenir'
-                  ? 'btn btn-sm btn-outline-warning'
-                  : state.value === 'panne'
-                    ? 'btn btn-sm btn-outline-danger'
-                    : 'btn btn-sm btn-outline-secondary';
-              button.textContent = state.label;
-              stateColumn.append(input, button);
-            });
-            row.append(label, stateColumn);
-            faceStateRows.appendChild(row);
-          });
-          const hasFaces = faces.length > 0;
-          if (!hasFaces) {
-            const emptyMessage = document.createElement('span');
-            emptyMessage.className = 'text-muted small';
-            emptyMessage.textContent = 'Aucune face configurée sur ce panneau.';
-            faceStateRows.appendChild(emptyMessage);
-          }
-          const allFacesBlocked = hasFaces && blockedFaceCount === faces.length;
-          setSubmissionBlocked(allFacesBlocked);
-          showSupportRepairAction(null, null);
-          if (blocEtatGlobal) blocEtatGlobal.style.display = hasFaces ? 'none' : '';
-          if (!hasFaces) {
-            const supportState = supportStates[supportId];
-            const blockedState = supportState && ['a_maintenir', 'panne'].includes(supportState.state)
-              ? supportState.state
-              : null;
-            setSubmissionBlocked(Boolean(blockedState));
-            showSupportRepairAction(blockedState, supportState && supportState.repair_id);
-          }
-        })
-        .catch(error => {
-          if (facesLoadError) facesLoadError.textContent = error.message;
-          if (faceStateRows) faceStateRows.replaceChildren();
-        });
-    }
-
-    function onSupportChange(changed = false, faceSelectionnee = null) {
+    function onSupportChange(changed = false) {
+      updateNature();
       const supportId = supportSelect.value;
       const type = supportTypes[supportId];
       if (equipmentBlock) {
-        equipmentBlock.hidden = type !== 'ecran';
+        const supportOnly = natureSelect.value === 'deplacement';
+        const items = equipmentOptions[supportId] || [];
+        equipmentBlock.hidden = type !== 'ecran' || supportOnly;
         if (changed && !isEditing) {
           equipmentSelect.replaceChildren(new Option('Support entier', ''));
-          (equipmentOptions[supportId] || []).forEach(item => equipmentSelect.add(new Option(item.label, item.id)));
+          items.forEach(item => equipmentSelect.add(new Option(item.label, item.id)));
+        }
+        equipmentHelp.textContent = items.length || isEditing
+          ? 'Choisissez un équipement installé sur cet écran, ou laissez « Support entier ».'
+          : 'Aucun équipement installé n’est enregistré pour cet écran.';
+        if (supportOnly && !isEditing) equipmentSelect.value = '';
+        if (!isEditing && ['panne', 'constat', 'entretien'].includes(natureSelect.value)) {
+          equipmentKind.value = natureSelect.value;
         }
         equipmentFields.hidden = true;
       }
       const selectedState = supportStates[supportId];
-      const blockedSupportState = selectedState && ['a_maintenir', 'panne'].includes(selectedState.state)
+      const blockedSupportState = shouldBlockSupport(selectedState?.state)
         ? selectedState.state
         : null;
-      if (type === 'panneau') {
-        if (isEditing) {
-          if (blocFace) blocFace.style.display = '';
-          if (blocEtatGlobal) blocEtatGlobal.style.display = '';
-          if (changed) chargerFaces(supportId, faceSelectionnee);
-        } else {
-          if (blocFaces) blocFaces.style.display = '';
-          showSupportRepairAction(null, null);
-          if (changed) {
-            if (blocEtatGlobal) blocEtatGlobal.style.display = 'none';
-            setSubmissionBlocked(false);
-            chargerFaces(supportId);
-          } else if (faceStateRows && faceStateRows.children.length) {
-            if (blocEtatGlobal) blocEtatGlobal.style.display = 'none';
-            const currentFaces = Array.from(faceStateRows.querySelectorAll('.row'));
-            const blockedFaces = currentFaces.filter(row => row.querySelector('.btn-success, .text-bg-warning, .text-bg-danger'));
-            setSubmissionBlocked(currentFaces.length > 0 && currentFaces.length === blockedFaces.length);
-          } else {
-            setSubmissionBlocked(Boolean(blockedSupportState));
-            showSupportRepairAction(blockedSupportState, selectedState && selectedState.repair_id);
-          }
-        }
-      } else if (type === 'ecran') {
-        if (blocFaces) blocFaces.style.display = 'none';
-        if (blocEtatGlobal) blocEtatGlobal.style.display = '';
-        if (blocFace) blocFace.style.display = 'none';
-        if (faceSelect) faceSelect.innerHTML = '<option value="">---------</option>';
-        if (equipmentSelect) updateEquipmentFields();
+      if (type === 'ecran') {
+        updateEquipmentFields();
       } else {
-        if (blocFaces) blocFaces.style.display = 'none';
-        if (blocEtatGlobal) blocEtatGlobal.style.display = '';
-        if (blocFace) blocFace.style.display = 'none';
-        setSubmissionBlocked(Boolean(blockedSupportState));
-        showSupportRepairAction(blockedSupportState, selectedState && selectedState.repair_id);
+        setSubmissionBlocked(!isEditing && Boolean(blockedSupportState));
+        showSupportRepairAction(isEditing ? null : blockedSupportState, selectedState?.repair_id);
       }
+    }
+
+    function shouldBlockSupport(state) {
+      const nature = natureSelect.value;
+      if (nature === 'entretien') return false;
+      if (state === 'deplacement') return true;
+      if (nature === 'deplacement') return false;
+      return state === 'panne' || (state === 'a_maintenir' && nature !== 'panne');
     }
 
     if (window.jQuery) {
@@ -797,8 +460,7 @@
       supportSelect.addEventListener('change', () => onSupportChange(true));
     }
 
-    const faceInitiale = faceSelect ? faceSelect.value : null;
-    onSupportChange(false, faceInitiale);
+    onSupportChange();
   });
 </script>
 {% endblock %}

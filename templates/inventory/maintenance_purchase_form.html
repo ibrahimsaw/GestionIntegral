@@ -1,0 +1,78 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}Bon de commande de maintenance{% endblock %}
+{% block topbar_title %}Bon de commande de maintenance{% endblock %}
+{% block extra_head %}
+  <link rel="stylesheet" href="{% static 'css/gestion-listes.css' %}">
+{% endblock %}
+{% block content %}
+<div class="dl">
+  <header class="dl-intro" data-rubrique-bandeau="maintenance">
+    <div class="dl-intro-main">
+      <span class="dl-intro-icon"><i class="bi bi-box-seam" aria-hidden="true"></i></span>
+      <div><h1>{% if order %}Modifier {{ order.reference }}{% else %}Créer un bon de commande{% endif %}</h1><p>{{ maintenance.support.code }} · Rapport n° {{ maintenance.pk }}</p></div>
+    </div>
+    <a href="{% url 'maintenance_detail' maintenance.pk %}" class="dl-total text-white text-decoration-none">
+      <i class="bi bi-arrow-left" aria-hidden="true"></i>Retour à la maintenance
+    </a>
+  </header>
+  <form method="post" class="dl-card" id="purchase-form">
+    {% csrf_token %}
+    {{ lines.management_form }}
+    <div class="p-3 border-bottom">
+      {{ form.prestataire.label_tag }}{{ form.prestataire }}
+      <div class="small text-danger">{{ form.prestataire.errors }}</div>
+      {% if user.is_staff_regie_role %}
+        <a class="small d-inline-block mt-2" href="{% url 'exploitation_prestataire_create' %}" target="_blank" rel="noopener">Enregistrer un prestataire (nouvel onglet)</a>
+        <p class="form-text mb-0">Actualisez cette page après l’enregistrement pour afficher le nouveau prestataire.</p>
+      {% endif %}
+    </div>
+    <div class="dl-card-head"><h2 class="h6 mb-0">Matériel et prestations</h2></div>
+    {% if lines.non_form_errors %}<div class="alert alert-danger m-3" role="alert">{{ lines.non_form_errors }}</div>{% endif %}
+    <div id="purchase-lines">
+      {% for line in lines %}
+        {% include 'inventory/partials/maintenance_purchase_line.html' with line=line only %}
+      {% endfor %}
+    </div>
+    <template id="purchase-line-template">
+      {% include 'inventory/partials/maintenance_purchase_line.html' with line=lines.empty_form only %}
+    </template>
+    <div class="p-3 d-flex justify-content-between flex-wrap gap-2">
+      <button type="button" class="btn btn-outline-secondary" id="purchase-add"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Ajouter un article</button>
+      <div class="d-flex align-items-center flex-wrap gap-3">
+        <output class="fw-semibold" id="purchase-total" aria-live="polite"></output>
+        <button class="btn btn-primary" type="submit">{% if order %}Enregistrer les modifications{% else %}Créer le bon de commande{% endif %}</button>
+      </div>
+    </div>
+  </form>
+</div>
+<script>
+  const purchaseLines = document.getElementById('purchase-lines');
+  const purchaseCount = document.getElementById('id_form-TOTAL_FORMS');
+  const purchaseAdd = document.getElementById('purchase-add');
+  const purchaseTemplate = document.getElementById('purchase-line-template');
+  const purchaseTotal = document.getElementById('purchase-total');
+  const purchaseNumberFormat = new Intl.NumberFormat('fr-FR', {maximumFractionDigits: 2});
+  function updatePurchaseTotal() {
+    let total = 0;
+    for (const line of purchaseLines.querySelectorAll('fieldset')) {
+      if (line.querySelector('[name$="-DELETE"]').checked) continue;
+      const quantity = Number(line.querySelector('[name$="-quantity"]').value);
+      const price = Number(line.querySelector('[name$="-price"]').value);
+      total += quantity * price;
+    }
+    purchaseTotal.textContent = `Total · ${purchaseNumberFormat.format(total)} FCFA`;
+    purchaseAdd.disabled = Number(purchaseCount.value) >= 20;
+  }
+  purchaseAdd.addEventListener('click', () => {
+    if (Number(purchaseCount.value) >= 20) return;
+    const index = Number(purchaseCount.value);
+    purchaseLines.insertAdjacentHTML('beforeend', purchaseTemplate.innerHTML.replaceAll('__prefix__', index));
+    purchaseCount.value = index + 1;
+    purchaseLines.lastElementChild.querySelector('input').focus();
+    updatePurchaseTotal();
+  });
+  purchaseLines.addEventListener('input', updatePurchaseTotal);
+  updatePurchaseTotal();
+</script>
+{% endblock %}

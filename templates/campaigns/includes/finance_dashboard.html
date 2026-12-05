@@ -1,0 +1,175 @@
+<div class="dl exploitation-recap finance-dashboard">
+  <header class="dl-intro" data-rubrique-bandeau="exploitation">
+    <div class="dl-intro-main">
+      <span class="dl-intro-icon" aria-hidden="true"><i class="bi bi-cash-stack"></i></span>
+      <div><div class="dl-intro-eyebrow">Exploitation</div><h1>Finance — Vue globale</h1></div>
+    </div>
+    <div class="dl-total finance-period"><i class="bi bi-calendar3" aria-hidden="true"></i><span>Du {{ debut|date:'d/m/Y' }} au {{ fin|date:'d/m/Y' }}</span></div>
+  </header>
+
+  <form id="finance-filtres" class="dl-card finance-filters mb-3" method="get" aria-label="Filtres de la vue Finance">
+    <div class="dl-card-head flex-wrap gap-2">
+      <h2 class="h6 mb-0"><i class="bi bi-sliders" aria-hidden="true"></i>Filtres</h2>
+      {% if request.GET %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'exploitation_finance' %}">Réinitialiser</a>{% endif %}
+    </div>
+    <div class="p-3">
+      {% if formulaire.errors %}<div class="alert alert-danger" role="alert">{{ formulaire.errors }}</div>{% endif %}
+      <div class="row row-cols-1 row-cols-sm-2 row-cols-md-3 row-cols-xl-5 g-2">
+        <div class="col">{{ formulaire.periode.label_tag }}{{ formulaire.periode }}</div>
+        <div class="col">{{ formulaire.ville.label_tag }}{{ formulaire.ville }}</div>
+        <div class="col">{{ formulaire.format.label_tag }}{{ formulaire.format }}</div>
+        <div class="col">{{ formulaire.support.label_tag }}{{ formulaire.support }}</div>
+        <div class="col">{{ formulaire.client.label_tag }}{{ formulaire.client }}</div>
+      </div>
+      <div class="mt-3" data-finance-dates{% if formulaire.periode.value != 'personnalisee' %} hidden{% endif %}>
+        <div class="d-flex flex-wrap align-items-end gap-3">
+          <div>{{ formulaire.debut.label_tag }}{{ formulaire.debut }}</div>
+          <div>{{ formulaire.fin.label_tag }}{{ formulaire.fin }}</div>
+          <button type="submit" class="btn btn-primary">Appliquer la période</button>
+        </div>
+      </div>
+      <noscript><button type="submit" class="btn btn-primary mt-3">Appliquer les filtres</button></noscript>
+    </div>
+  </form>
+  {% if ciblage_support %}<p class="small text-body-secondary">Le filtre de parc sélectionne les campagnes liées aux supports. Les prix et les bons sont affichés à l’échelle de ces campagnes.</p>{% endif %}
+  {% if taxes_demo and not analyse_client %}<p class="small text-body-secondary">Les taxes de démonstration actives sont comprises dans les calculs.</p>{% endif %}
+
+  <section class="dr-kpis finance-kpis" aria-label="Indicateurs de la période">
+    <div class="dr-kpi">
+      <span class="dr-kpi-icon"><i class="bi bi-graph-up-arrow" aria-hidden="true"></i></span>
+      <div><span class="dr-kpi-label">Diffusion valorisée à date</span><span class="dr-kpi-value">{{ activite.periode|floatformat:'-2g' }} <small>FCFA</small></span></div>
+    </div>
+    <div class="dr-kpi">
+      <span class="dr-kpi-icon"><i class="bi bi-receipt" aria-hidden="true"></i></span>
+      <div><span class="dr-kpi-label">Charges connues</span><span class="dr-kpi-value">{{ charges_connues|floatformat:'-2g' }} <small>FCFA</small></span></div>
+    </div>
+    <div class="dr-kpi">
+      <span class="dr-kpi-icon"><i class="bi bi-calculator" aria-hidden="true"></i></span>
+      <div><span class="dr-kpi-label">Solde indicatif</span><span class="dr-kpi-value{% if solde_partiel < 0 %} text-danger{% elif solde_partiel > 0 %} text-success{% endif %}">{{ solde_partiel|floatformat:'-2g' }} <small>FCFA</small></span></div>
+    </div>
+    <div class="dr-kpi">
+      <span class="dr-kpi-icon"><i class="bi bi-wallet2" aria-hidden="true"></i></span>
+      <div><span class="dr-kpi-label">Prestataires à régler</span><span class="dr-kpi-value">{{ totaux.a_regler|floatformat:'-2g' }} <small>FCFA</small></span></div>
+    </div>
+  </section>
+
+  <div class="finance-layout">
+    <div class="finance-main">
+      <section class="dl-card" aria-labelledby="finance-rentabilite">
+        <div class="dl-card-head"><h2 class="h6 mb-0" id="finance-rentabilite"><i class="bi bi-bar-chart" aria-hidden="true"></i>Évolution de la diffusion</h2></div>
+        <div class="finance-trend-body">
+          <ul class="list-unstyled mb-0">
+            {% for mois, montant, part in evolution %}
+              <li class="finance-chart-row small">
+                <span>{{ mois|date:'M' }}</span><meter min="0" max="100" value="{{ part }}" aria-label="{{ mois|date:'F' }}"></meter><span class="text-end">{{ montant|floatformat:'-2g' }} FCFA</span>
+              </li>
+            {% empty %}
+              <li class="text-body-secondary small">Aucune donnée pour cette période.</li>
+            {% endfor %}
+          </ul>
+        </div>
+      </section>
+      <section class="dl-card" aria-labelledby="finance-activite">
+        <div class="dl-card-head"><h2 class="h6 mb-0" id="finance-activite"><i class="bi bi-graph-up" aria-hidden="true"></i>Activité commerciale</h2></div>
+        <dl class="row row-cols-2 row-cols-lg-4 g-3 p-3 mb-0 finance-metrics">
+          <div class="col"><dt class="small text-body-secondary">Diffusion valorisée depuis janvier</dt><dd class="fw-bold mb-0">{{ activite.cumule|floatformat:'-2g' }} FCFA</dd></div>
+          <div class="col"><dt class="small text-body-secondary">CA annuel sécurisé</dt><dd class="fw-bold mb-0">{{ activite.securise|floatformat:'-2g' }} FCFA</dd></div>
+          <div class="col"><dt class="small text-body-secondary">Demandes en cours</dt><dd class="fw-bold mb-0"><a href="{% url 'demandes_liste' %}">{{ demandes_montant|floatformat:'-2g' }} FCFA</a></dd></div>
+          <div class="col"><dt class="small text-body-secondary">Réservations à confirmer</dt><dd class="fw-bold mb-0"><a href="{% url 'reservation_list' %}">{{ reservations_montant|floatformat:'-2g' }} FCFA</a></dd></div>
+        </dl>
+        <p class="px-3 pb-3 mb-0 small text-body-secondary">La diffusion est valorisée au prorata des dates des campagnes enregistrées.</p>
+      </section>
+      <section class="dl-card" aria-labelledby="finance-prestataires">
+        <div class="dl-card-head"><h2 class="h6 mb-0" id="finance-prestataires"><i class="bi bi-receipt" aria-hidden="true"></i>Prestataires et engagements</h2></div>
+        <dl class="row row-cols-2 row-cols-md-3 g-3 p-3 mb-0 finance-metrics">
+          <div class="col"><dt class="small text-body-secondary">Commandes en cours</dt><dd class="fw-bold mb-0"><a href="#finance-commandes">{{ commandes_montant|floatformat:'-2g' }} FCFA</a></dd></div>
+          <div class="col"><dt class="small text-body-secondary">Bons terminés sans facture</dt><dd class="fw-bold mb-0"><a href="#finance-commandes">{{ prestations_sans_facture }}</a></dd></div>
+          <div class="col"><dt class="small text-body-secondary">Total facturé</dt><dd class="fw-bold mb-0"><a href="{% url 'exploitation_finance' %}{% querystring etat_facture=None page=None %}#factures-titre">{{ totaux.facture|floatformat:'-2g' }} FCFA</a></dd></div>
+          <div class="col"><dt class="small text-body-secondary">À vérifier</dt><dd class="fw-bold mb-0"><a href="{% url 'exploitation_finance' %}{% querystring etat_facture='verifier' page=None %}#factures-titre">{{ totaux.a_verifier|floatformat:'-2g' }} FCFA</a></dd></div>
+          <div class="col"><dt class="small text-body-secondary">À régler</dt><dd class="fw-bold mb-0"><a href="{% url 'exploitation_finance' %}{% querystring etat_facture='validee' page=None %}#factures-titre">{{ totaux.a_regler|floatformat:'-2g' }} FCFA</a></dd></div>
+          <div class="col"><dt class="small text-body-secondary">Factures marquées payées</dt><dd class="fw-bold mb-0"><a href="{% url 'exploitation_finance' %}{% querystring etat_facture='payee' page=None %}#factures-titre">{{ totaux.paye|floatformat:'-2g' }} FCFA</a></dd></div>
+        </dl>
+      </section>
+      <section class="dl-card" aria-labelledby="factures-titre">
+        <div class="dl-card-head flex-wrap gap-2">
+          <h2 id="factures-titre" class="h6 mb-0"><i class="bi bi-file-earmark-text" aria-hidden="true"></i>Factures prestataires</h2>
+          <span class="finance-count">{{ page.paginator.count }} facture{{ page.paginator.count|pluralize }}</span>
+        </div>
+        <nav class="finance-invoice-filters" aria-label="État des factures">
+          <a class="finance-chip" href="{% url 'exploitation_finance' %}{% querystring etat_facture=None page=None %}#factures-titre"{% if not request.GET.etat_facture %} aria-current="true"{% endif %}>Toutes</a>
+          <a class="finance-chip" href="{% url 'exploitation_finance' %}{% querystring etat_facture='verifier' page=None %}#factures-titre"{% if request.GET.etat_facture == 'verifier' %} aria-current="true"{% endif %}>À vérifier</a>
+          <a class="finance-chip" href="{% url 'exploitation_finance' %}{% querystring etat_facture='validee' page=None %}#factures-titre"{% if request.GET.etat_facture == 'validee' %} aria-current="true"{% endif %}>À régler</a>
+          <a class="finance-chip" href="{% url 'exploitation_finance' %}{% querystring etat_facture='payee' page=None %}#factures-titre"{% if request.GET.etat_facture == 'payee' %} aria-current="true"{% endif %}>Payées</a>
+        </nav>
+        {% if page.object_list %}
+          <div class="table-responsive finance-table">
+            <table class="table dl-table align-middle mb-0">
+              <thead><tr><th scope="col">Facture</th><th scope="col">Prestataire</th><th scope="col">Bon</th><th scope="col">Échéance</th><th scope="col">État</th><th scope="col" class="text-end">Montant</th></tr></thead>
+              <tbody>
+                {% for facture in page %}
+                  <tr class="dl-row {% if facture.etat == 'payee' %}dl-st-validee{% elif facture.etat == 'validee' %}dl-st-en_cours{% else %}dl-st-nouvelle{% endif %}">
+                    <td data-label="Facture"><div class="fw-semibold">{{ facture.numero }}</div><div class="dl-sub">{{ facture.date|date:'d/m/Y' }}</div></td>
+                    <td data-label="Prestataire">{{ facture.commande.prestataire }}</td>
+                    <td data-label="Bon"><a class="dl-ref" href="{% url 'exploitation_commande_detail' facture.commande.campagne_id facture.commande_id %}">{{ facture.commande.reference }}</a></td>
+                    <td data-label="Échéance">{{ facture.echeance|date:'d/m/Y'|default:'—' }}</td>
+                    <td data-label="État"><span class="dl-pill">{{ facture.get_etat_display }}</span></td>
+                    <td data-label="Montant" class="text-end fw-semibold">{{ facture.montant|floatformat:'-2g' }} FCFA</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% include 'partials/gestion_liste_pagination.html' with page=page %}
+        {% else %}
+          <div class="dl-empty"><i class="bi bi-receipt" aria-hidden="true"></i><h3>Aucune facture prestataire pour cette sélection</h3></div>
+        {% endif %}
+      </section>
+      <details class="dl-card finance-orders" id="finance-commandes">
+        <summary class="dl-card-head fw-semibold"><span><i class="bi bi-clipboard-check" aria-hidden="true"></i>Commandes en cours et prestations sans facture</span><i class="bi bi-chevron-down" aria-hidden="true"></i></summary>
+        <div class="list-group list-group-flush">
+          {% for bon in commandes %}
+            <a class="list-group-item list-group-item-action d-flex flex-wrap justify-content-between gap-2" href="{% url 'exploitation_commande_detail' bon.campagne_id bon.pk %}"><span>{{ bon.reference }} · {{ bon.prestataire }}</span><span>{{ bon.etape_prestation }} · {{ bon.total|floatformat:'-2g' }} FCFA</span></a>
+          {% empty %}<p class="text-body-secondary m-3">Aucune commande concernée.</p>{% endfor %}
+        </div>
+      </details>
+    </div>
+    <aside class="finance-side" aria-label="Charges et suivi">
+      <section class="dl-card" aria-labelledby="finance-charges">
+        <div class="dl-card-head"><h2 class="h6 mb-0" id="finance-charges"><i class="bi bi-calculator" aria-hidden="true"></i>Charges de la période</h2></div>
+        <table class="table dl-table align-middle mb-0">
+          <tbody>
+            <tr><th scope="row">Taxes municipales</th><td class="text-end">{% if charges.taxes is not None %}{{ charges.taxes|floatformat:'-2g' }} FCFA{% else %}—{% endif %}</td></tr>
+            <tr><th scope="row">Impression réalisée</th><td class="text-end">{{ prestations.impression|floatformat:'-2g' }} FCFA</td></tr>
+            <tr><th scope="row">Pose réalisée</th><td class="text-end">{{ prestations.pose|floatformat:'-2g' }} FCFA</td></tr>
+            <tr><th scope="row">Charges LED renseignées</th><td class="text-end">{% if charges.led is not None %}{{ charges.led|floatformat:'-2g' }} FCFA{% else %}—{% endif %}</td></tr>
+            <tr><th scope="row">Déplacements et réparations</th><td class="text-end">{% if charges.interventions is not None %}{{ charges.interventions|floatformat:'-2g' }} FCFA{% else %}—{% endif %}</td></tr>
+          </tbody>
+          <tfoot><tr><th scope="row" class="p-3">Total des charges connues</th><td class="text-end fw-bold p-3">{{ charges_connues|floatformat:'-2g' }} FCFA</td></tr></tfoot>
+        </table>
+        {% if analyse_client %}<p class="small text-body-secondary px-3 pb-3 mb-0">Les charges de parc ne sont pas ventilées par client.</p>{% endif %}
+      </section>
+      <section class="dl-card" aria-labelledby="finance-alertes">
+        <div class="dl-card-head"><h2 class="h6 mb-0" id="finance-alertes"><i class="bi bi-bell" aria-hidden="true"></i>Alertes et contrôles</h2></div>
+        <div class="list-group list-group-flush">
+          {% if prestations_sans_facture %}<a class="list-group-item list-group-item-action" href="#finance-commandes">{{ prestations_sans_facture }} bons terminés sans facture</a>{% endif %}
+          {% if not prestations_sans_facture and not charges.taxes_manquantes %}<p class="m-3 text-body-secondary"><i class="bi bi-check-circle me-2 text-success" aria-hidden="true"></i>Aucune alerte pour cette sélection.</p>{% endif %}
+          {% if charges.taxes_manquantes %}<a class="list-group-item list-group-item-action" href="{% url 'exploitation_taxes_fixes' %}">{{ charges.taxes_manquantes }} faces ou écrans sans taxe renseignée</a>{% endif %}
+        </div>
+      </section>
+      <section class="dl-card" aria-labelledby="finance-classement">
+        <div class="dl-card-head"><h2 class="h6 mb-0" id="finance-classement"><i class="bi bi-people" aria-hidden="true"></i>Principaux clients depuis janvier</h2></div>
+        <div class="list-group list-group-flush">
+          {% for client, montant in classement %}<a class="list-group-item list-group-item-action d-flex flex-wrap justify-content-between gap-2" href="{% url 'exploitation_finance' %}{% querystring client=client.pk page=None %}"><span>{{ client.nom }}</span><strong class="text-nowrap">{{ montant|floatformat:'-2g' }} FCFA</strong></a>
+          {% empty %}<p class="text-body-secondary m-3">Aucune diffusion valorisée dans cette sélection.</p>{% endfor %}
+        </div>
+      </section>
+      <section class="dl-card" aria-labelledby="finance-clients">
+        <div class="dl-card-head"><h2 class="h6 mb-0" id="finance-clients"><i class="bi bi-people" aria-hidden="true"></i>Facturation et recouvrement</h2></div>
+        <div class="p-3">
+          <p class="mb-2">Factures clients, encaissements et créances</p>
+          <span class="text-body-secondary small">Données indisponibles. Le suivi des bons clients existe dans les dossiers publicitaires.</span>
+        </div>
+      </section>
+    </aside>
+  </div>
+</div>

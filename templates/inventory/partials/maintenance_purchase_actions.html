@@ -1,0 +1,18 @@
+<div class="d-flex align-items-center gap-1 flex-wrap justify-content-end">
+  <a class="btn btn-sm btn-outline-secondary" href="{% url 'maintenance_purchase_pdf' maintenance.pk order.pk %}" title="Télécharger {{ order.reference }}" aria-label="Télécharger le PDF de {{ order.reference }}"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i></a>
+  {% if not order.cancelled_at %}
+    <a class="btn btn-sm btn-outline-secondary" href="{% url 'maintenance_purchase_edit' maintenance.pk order.pk %}" title="Modifier {{ order.reference }}" aria-label="Modifier {{ order.reference }}"><i class="bi bi-pencil" aria-hidden="true"></i>{% if not compact %} Modifier{% endif %}</a>
+    {% if user.is_admin %}
+      <form method="post" action="{% url 'maintenance_purchase_cancel' maintenance.pk order.pk %}" onsubmit="return confirm('Annuler le bon {{ order.reference }} ?');">
+        {% csrf_token %}
+        <button class="btn btn-sm btn-outline-secondary" type="submit" title="Annuler {{ order.reference }}" aria-label="Annuler {{ order.reference }}"><i class="bi bi-slash-circle" aria-hidden="true"></i>{% if not compact %} Annuler{% endif %}</button>
+      </form>
+    {% endif %}
+  {% endif %}
+  {% if user.is_admin %}
+    <form method="post" action="{% url 'maintenance_purchase_delete' maintenance.pk order.pk %}" onsubmit="return confirm('Supprimer définitivement le bon {{ order.reference }} ?');">
+      {% csrf_token %}
+      <button class="btn btn-sm btn-outline-danger" type="submit" title="Supprimer {{ order.reference }}" aria-label="Supprimer {{ order.reference }}"><i class="bi bi-trash" aria-hidden="true"></i>{% if not compact %} Supprimer{% endif %}</button>
+    </form>
+  {% endif %}
+</div>

@@ -1390,7 +1390,6 @@ class Campagne(models.Model):
         null=True,
         blank=True,
         related_name='campagnes_agence',
-        limit_choices_to={'type_entite': Client.TYPE_AGENCE},
         verbose_name="Agence",
     )
     annonceur    = models.CharField(

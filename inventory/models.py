@@ -229,6 +229,7 @@ TYPE_CHOICES = [
 ETAT_BON         = 'bon'
 ETAT_A_MAINTENIR = 'a_maintenir'
 ETAT_PANNE       = 'panne'
+ETAT_DEPLACEMENT = 'deplacement'
 ETAT_CHOICES = [
     (ETAT_BON,         'Bon état'),
     (ETAT_A_MAINTENIR, 'Signal'),
@@ -483,8 +484,9 @@ class Support(models.Model):
     ETAT_BON = ETAT_BON
     ETAT_A_MAINTENIR = ETAT_A_MAINTENIR
     ETAT_PANNE = ETAT_PANNE
+    ETAT_DEPLACEMENT = ETAT_DEPLACEMENT
     ETATS_OPERATIONNELS = ETATS_OPERATIONNELS
-    ETAT_CHOICES = ETAT_CHOICES
+    ETAT_CHOICES = [*ETAT_CHOICES, (ETAT_DEPLACEMENT, 'En déplacement')]
     
         # Identité
 
@@ -598,6 +600,8 @@ class Support(models.Model):
             return cfg['COLOR_PANNE']
         if self.etat == self.ETAT_A_MAINTENIR:
             return cfg['COLOR_MAINTENANCE']
+        if self.etat == self.ETAT_DEPLACEMENT:
+            return cfg['COLOR_OCCUPE']
 
         # Vérifier si au moins une face/slot est occupé(e)
         if self.is_occupe():
@@ -1058,6 +1062,9 @@ class FacePanneau(models.Model):
         from campaigns.models import DemandeReservation, LigneCampagne
         from django.utils import timezone
 
+        if self.support.etat == ETAT_DEPLACEMENT:
+            return False
+
         if date_debut is None:
             date_debut = timezone.now().date()
         if date_fin is None:
@@ -1092,10 +1099,13 @@ class FacePanneau(models.Model):
             )
         ).exists()
         
-    def is_disponibles(self, date_debut=None, date_fin=None, exclude_demande_id=None):
+    def is_disponibles(self, date_debut=None, date_fin=None, exclude_demande_id=None, *, exclude_reservation_id=None):
         """Vérifie si la face est libre sur une période donnée (campagnes + réservations)."""
         from campaigns.models import DemandeReservation, LigneCampagne, ReservationLigne
         from django.utils import timezone
+
+        if self.support.etat == ETAT_DEPLACEMENT:
+            return False
  
         if date_debut is None:
             date_debut = timezone.now()
@@ -1128,13 +1138,16 @@ class FacePanneau(models.Model):
         ).exists()
  
         # 2. Vérification via ReservationLigne (nouveau modèle)
-        occupee_reservation = ReservationLigne.objects.filter(
+        reservations = ReservationLigne.objects.filter(
             face=self,
             reservation__date_debut__lt=date_fin,
             reservation__date_fin__gt=date_debut,
             #reservation__statut__in=['en_attente', 'confirmee'],
             reservation__statut__in=['confirmee'],
-        ).exists()
+        )
+        if exclude_reservation_id is not None:
+            reservations = reservations.exclude(reservation_id=exclude_reservation_id)
+        occupee_reservation = reservations.exists()
  
         return not blocage_actif and not occupee_campagne and not occupee_reservation
  
@@ -1163,7 +1176,7 @@ class FacePanneau(models.Model):
         """
         Retourne le statut consolidé de la face :
         - 'panne'   : la face est physiquement en panne
-        - 'occupe'  : une campagne est en cours sur cette période
+        - 'occupe'  : une campagne est en cours ou le support est en déplacement
         - 'reserve' : une réservation existe (ReservationLigne) mais pas de campagne
         - 'libre'   : ni campagne ni réservation
         """
@@ -1173,6 +1186,8 @@ class FacePanneau(models.Model):
         # État physique en priorité absolue
         if self.etat == ETAT_PANNE:
             return 'panne'
+        if self.support.etat == ETAT_DEPLACEMENT:
+            return 'occupe'
  
         if date_debut is None:
             date_debut = timezone.now()
@@ -1706,12 +1721,54 @@ def maintenance_photo_upload_path(instance, filename):
     return f"proofs/{instance.support.code}/{now:%Y/%m/%d}/{now:%H%M%S}{ext}"
 
 
+class MaintenancePurchaseOrder(models.Model):
+    maintenance = models.ForeignKey(
+        'Maintenance', on_delete=models.CASCADE, related_name='purchase_orders',
+    )
+    prestataire = models.ForeignKey(
+        'campaigns.Prestataire', on_delete=models.PROTECT,
+        related_name='commandes_materiel', null=True, blank=True,
+    )
+    supplier = models.CharField('Nom du prestataire sur le bon', max_length=180)
+    lines = models.JSONField()
+    total = models.DecimalField(max_digits=18, decimal_places=2)
+    issued_at = models.DateField(default=timezone.localdate)
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-pk']
+
+    @property
+    def reference(self):
+        return f'BC-MAINT-{self.pk:06d}'
+
+
 class Maintenance(models.Model):
     """Intervention de maintenance effectuée par un technicien sur un support."""
-    ETAT_CHOICES = ETAT_CHOICES
+    ETAT_CHOICES = Support.ETAT_CHOICES
     ETAT_BON = ETAT_BON
     ETAT_A_MAINTENIR = ETAT_A_MAINTENIR
     ETAT_PANNE = ETAT_PANNE
+    ETAT_DEPLACEMENT = ETAT_DEPLACEMENT
+    ETATS_SUIVIS = (*ETATS_INCIDENTS, ETAT_DEPLACEMENT)
+
+    class Nature(models.TextChoices):
+        CONSTAT = 'constat', 'Constat ou signalement'
+        ENTRETIEN = 'entretien', 'Entretien'
+        PANNE = 'panne', 'Panne'
+        REPARATION = 'reparation', 'Réparation suite à une panne'
+        DEPLACEMENT = 'deplacement', 'Déplacement du support'
+        AUTRE = 'autre', 'Autre intervention'
+
+    nature = models.CharField('Nature du rapport', max_length=12, choices=Nature.choices, blank=True)
+
+    @classmethod
+    def bloque_nouveau_rapport(cls, etat, nature):
+        if etat not in cls.ETATS_SUIVIS or nature == cls.Nature.ENTRETIEN:
+            return False
+        if etat != cls.ETAT_DEPLACEMENT and nature == cls.Nature.DEPLACEMENT:
+            return False
+        return not (etat == cls.ETAT_A_MAINTENIR and nature == cls.Nature.PANNE)
 
     support           = models.ForeignKey(
         Support, on_delete=models.CASCADE,
@@ -1739,7 +1796,7 @@ class Maintenance(models.Model):
         verbose_name="Date d'intervention"
     )
     etat_apres        = models.CharField(
-        max_length=20, choices=ETAT_CHOICES,
+        max_length=20, choices=ETAT_CHOICES, blank=True,
         verbose_name="État enregistré"
     )
     reparation_commencee_le = models.DateTimeField(
@@ -2011,7 +2068,7 @@ class Maintenance(models.Model):
         """
         face    = self.face
         support = self.support
-        impacted = not self.equipment_id or self.has_equipment_outage(support.pk)
+        impacted = self.has_equipment_outage(support.pk) if self.equipment_id else bool(self.etat_apres)
 
         super().delete(*args, **kwargs)  # suppression réelle
 
@@ -2038,7 +2095,8 @@ class Maintenance(models.Model):
         elif impacted:
             # Écran numérique : recalcule depuis la dernière maintenance du support
             derniere = (
-                Maintenance.objects.filter(support=support, equipment__isnull=True)
+                Maintenance.objects.filter(support=support, equipment__isnull=True, face__isnull=True)
+                    .exclude(etat_apres='')
                     .order_by('-date_intervention')
                     .values_list('etat_apres', flat=True)
                     .first()

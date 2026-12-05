@@ -4,7 +4,8 @@ from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 
 from .exploitation_models import ChargeFixe
-from .models import Campagne, LigneCampagne
+from .models import Campagne, EcranBilanMensuel, LigneCampagne
+from inventory.models import Support
 
 
 def fusionner_periodes(periodes):
@@ -73,7 +74,19 @@ def montant_taxe_face(regles, periodes):
             else:
                 continue
             total = (total or Decimal('0')) + montant
-    return None if total is None else total.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    return total
+
+
+def arrondir_taxe(montant):
+    return None if montant is None else montant.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+
+
+def regles_taxe_par_format(codes):
+    regles = defaultdict(list)
+    charges = ChargeFixe.objects.filter(active=True, formats__code__in=codes).distinct().prefetch_related('formats')
+    for charge, format_support, suivante in periodes_regles_taxe(charges):
+        regles[charge.ville.strip().casefold(), format_support.code].append((charge, format_support, suivante))
+    return regles
 
 
 def taxes_faces_dossier(dossier, campagnes):
@@ -93,14 +106,60 @@ def taxes_faces_dossier(dossier, campagnes):
             faces[face.pk] = face
             periodes[face.pk].append((demande.date_debut_souhaitee, demande.date_fin_souhaitee))
 
-    regles = defaultdict(list)
-    formats_utilises = {face.support.format for face in faces.values()}
-    charges = ChargeFixe.objects.filter(active=True, formats__code__in=formats_utilises).distinct().prefetch_related('formats')
-    for charge, format_support, suivante in periodes_regles_taxe(charges):
-        regles[charge.ville.strip().casefold(), format_support.code].append((charge, format_support, suivante))
+    regles = regles_taxe_par_format({face.support.format for face in faces.values()})
 
     taxes = {}
     for pk, face in faces.items():
         cle = face.support.ville.strip().casefold(), face.support.format
-        taxes[pk] = (face, montant_taxe_face(regles[cle], fusionner_periodes(periodes[pk])))
+        taxes[pk] = (face, arrondir_taxe(montant_taxe_face(regles[cle], fusionner_periodes(periodes[pk]))))
+    return taxes
+
+
+def taxes_ecrans_dossier(dossier, campagnes):
+    ecrans = {}
+    periodes = defaultdict(list)
+    actives = [campagne for campagne in campagnes if campagne.statut != Campagne.STATUT_ANNULEE]
+    if actives:
+        lignes = LigneCampagne.objects.filter(
+            campagne__in=actives, support__type_support=Support.TYPE_ECRAN, support__ecran_info__isnull=False,
+        ).select_related('campagne', 'support__ecran_info')
+        for ligne in lignes:
+            debut = max(ligne.campagne.date_debut, ligne.date_debut or ligne.campagne.date_debut)
+            fin = min(ligne.campagne.date_fin, ligne.date_fin or ligne.campagne.date_fin)
+            if debut <= fin:
+                ecrans[ligne.support_id] = ligne.support
+                periodes[ligne.support_id].append((debut, fin))
+    else:
+        demande = dossier.demande
+        for support in demande.supports_souhaites.all():
+            if support.type_support == Support.TYPE_ECRAN and hasattr(support, 'ecran_info'):
+                ecrans[support.pk] = support
+                periodes[support.pk].append((demande.date_debut_souhaitee, demande.date_fin_souhaitee))
+
+    return taxes_ecrans_sur_periodes(ecrans, periodes)
+
+
+def taxes_ecrans_sur_periodes(ecrans, periodes):
+    regles = regles_taxe_par_format({support.ecran_info.cellule for support in ecrans.values()})
+    bilans = EcranBilanMensuel.objects.filter(ecran__support_id__in=ecrans, taxes_publicitaires_fcfa__isnull=False)
+    taxes_mensuelles = {
+        (ecran_id, annee, mois): montant for ecran_id, annee, mois, montant in
+        bilans.values_list('ecran_id', 'annee', 'mois', 'taxes_publicitaires_fcfa')
+    }
+    taxes = {}
+    for pk, support in ecrans.items():
+        ecran = support.ecran_info
+        cle = support.ville.strip().casefold(), ecran.cellule
+        total = None
+        for debut, fin in fusionner_periodes(periodes[pk]):
+            while debut <= fin:
+                fin_mois = min(fin, debut.replace(day=monthrange(debut.year, debut.month)[1]))
+                mensuel = taxes_mensuelles.get((ecran.pk, debut.year, debut.month))
+                montant = taxe_sur_periode(mensuel, debut, fin_mois) if mensuel is not None else montant_taxe_face(regles[cle], [(debut, fin_mois)])
+                if montant is not None:
+                    total = (total or Decimal('0')) + montant
+                if fin_mois == fin:
+                    break
+                debut = fin_mois + timedelta(days=1)
+        taxes[pk] = (support, arrondir_taxe(total))
     return taxes

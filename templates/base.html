@@ -85,107 +85,17 @@
                 <a href="{% url 'exploitation_finance' %}" class="nav-link{% if route == 'exploitation_finance' or exploitation_parent or route|slice:':7' == 'client_' or 'exploitation_prestataire' in route or 'exploitation_tarif_' in route or route|slice:':9' == 'confrere_' %} active{% endif %}"><i class="bi bi-cash-stack" aria-hidden="true"></i>Exploitation</a>
               {% endwith %}
             {% endif %}
-            
-            <div class="nav-label">Inventaire</div>
-            {% if not request.user.is_technicien %}
-              <a href="{% url 'format_list' %}" class="nav-link {% if request.resolver_match.url_name == 'format_list' %}active{% endif %}">
-                <i class="bi bi-aspect-ratio me-1" aria-hidden="true"></i>Formats
-              </a>
-            {% endif %}
-            <a href="{% url 'support_list' %}" class="nav-link {% if request.resolver_match.url_name == 'support_list' and not request.GET.type and not request.GET.categorie and not request.GET.type_panneau and not request.GET.ville %}active{% endif %}">
-              <i class="bi bi-signpost-2" aria-hidden="true"></i>Tous les Supports
-            </a>
-
-
-            {% for ville_data in inventory_categories %}
-              {% if ville_data.categories|length == 1 and ville_data.categories.0.formats|length == 1 %}
-                {% with category=ville_data.categories.0 format=ville_data.categories.0.formats.0 %}
-                  <a href="{% url 'support_list' %}?ville={{ ville_data.ville|urlencode }}&categorie={{ category.label|urlencode }}&type_panneau={{ format.code|urlencode }}&desactif=ville" class="nav-link {% if request.GET.ville == ville_data.ville %}active{% endif %}">
-                    <i class="bi bi-pin-map"></i><span>{{ ville_data.ville }}</span>
-                  </a>
-                {% endwith %}
-              {% else %}
-              <details class="nav-submenu" {% if request.GET.ville == ville_data.ville %}open{% endif %}>
-                <summary class="nav-link nav-submenu-header {% if request.GET.ville == ville_data.ville %}parent-active{% endif %}">
-                  <i class="bi bi-pin-map"></i><span class="nav-submenu-label">{{ ville_data.ville }}</span>
-                  <i class="bi bi-chevron-down submenu-chevron"></i>
-                </summary>
-                <div class="nav-submenu-items">
-                  {% for category in ville_data.categories %}
-                    {% if category.formats|length == 1 %}
-                      {% with format=category.formats.0 %}
-                        <a href="{% url 'support_list' %}?ville={{ ville_data.ville|urlencode }}&categorie={{ category.label|urlencode }}&type_panneau={{ format.code|urlencode }}&desactif=ville" class="nav-link {% if request.GET.ville == ville_data.ville and request.GET.categorie == category.label and request.GET.type_panneau == format.code %}active{% endif %}">
-                          <i class="bi bi-grid"></i><span>{% if category.label == '12m²' %}12 m²{% else %}{{ category.label }}{% if category.label|lower != 'sucette' %} · {{ format.label }}{% endif %}{% endif %}</span>
-                        </a>
-                      {% endwith %}
-                    {% else %}
-                      {% if ville_data.categories|length > 1 %}
-                      <details class="nav-submenu" {% if request.GET.ville == ville_data.ville and request.GET.categorie == category.label %}open{% endif %}>
-                        <summary class="nav-link nav-submenu-header {% if request.GET.ville == ville_data.ville and request.GET.categorie == category.label %}parent-active{% endif %}">
-                          <i class="bi bi-grid"></i><span class="nav-submenu-label">{% if category.label == '12m²' %}12 m²{% else %}{{ category.label }}{% endif %}</span>
-                          <i class="bi bi-chevron-down submenu-chevron"></i>
-                        </summary>
-                        <div class="nav-submenu-items">
-                      {% endif %}
-                          <a href="{% url 'support_list' %}?ville={{ ville_data.ville|urlencode }}&categorie={{ category.label|urlencode }}&desactif=ville" class="nav-link {% if request.GET.ville == ville_data.ville and request.GET.categorie == category.label and not request.GET.type_panneau %}active{% endif %}">
-                            <i class="bi bi-collection"></i>Tous les formats
-                          </a>
-                          {% for format in category.formats %}
-                            <a href="{% url 'support_list' %}?ville={{ ville_data.ville|urlencode }}&categorie={{ category.label|urlencode }}&type_panneau={{ format.code|urlencode }}&desactif=ville" class="nav-link {% if request.GET.ville == ville_data.ville and request.GET.categorie == category.label and request.GET.type_panneau == format.code %}active{% endif %}">
-                              <i class="bi bi-aspect-ratio"></i>{{ format.label }}
-                            </a>
-                          {% endfor %}
-                      {% if ville_data.categories|length > 1 %}
-                        </div>
-                      </details>
-                      {% endif %}
-                    {% endif %}
-                  {% endfor %}
-                </div>
-              </details>
-              {% endif %}
-            {% endfor %}
-            <a href="{% url 'marche_list' %}" class="nav-link {% if request.resolver_match.url_name == 'marche_list' %}active{% endif %}">
-              <i class="bi bi-cart"></i>Marchés
-            </a>
-            {% for category in inventory_global_categories %}
-              {% if category.formats|length == 1 %}
-                {% with format=category.formats.0 %}
-                  <a href="{% url 'support_list' %}?categorie={{ category.label|urlencode }}&type_panneau={{ format.code|urlencode }}" class="nav-link {% if not request.GET.ville and request.GET.categorie == category.label and request.GET.type_panneau == format.code %}active{% endif %}">
-                    <i class="bi {% if category.label == 'Ecran' %}bi-display{% else %}bi-aspect-ratio{% endif %}"></i><span>{% if category.label == '12m²' %}12 m²{% else %}{{ category.label }}{% if category.label|lower != 'sucette' %} · {{ format.label }}{% endif %}{% endif %}</span>
-                  </a>
-                {% endwith %}
-              {% else %}
-                <details class="nav-submenu" {% if not request.GET.ville and request.GET.categorie == category.label %}open{% endif %}>
-                  <summary class="nav-link nav-submenu-header {% if not request.GET.ville and request.GET.categorie == category.label %}parent-active{% endif %}">
-                    <i class="bi {% if category.label == 'Ecran' %}bi-display{% else %}bi-aspect-ratio{% endif %}"></i><span class="nav-submenu-label">{% if category.label == '12m²' %}12 m²{% else %}{{ category.label }}{% endif %}</span>
-                    <i class="bi bi-chevron-down submenu-chevron"></i>
-                  </summary>
-                  <div class="nav-submenu-items">
-                    <a href="{% url 'support_list' %}?categorie={{ category.label|urlencode }}" class="nav-link {% if not request.GET.ville and request.GET.categorie == category.label and not request.GET.type_panneau %}active{% endif %}">
-                      <i class="bi bi-collection"></i>Tous les formats
-                    </a>
-                    {% for format in category.formats %}
-                      <a href="{% url 'support_list' %}?categorie={{ category.label|urlencode }}&type_panneau={{ format.code|urlencode }}" class="nav-link {% if not request.GET.ville and request.GET.categorie == category.label and request.GET.type_panneau == format.code %}active{% endif %}">
-                        <i class="bi bi-aspect-ratio"></i>{{ format.label }}
-                      </a>
-                    {% endfor %}
-                  </div>
-                </details>
-              {% endif %}
-            {% endfor %}
             {% if not user.is_technicien %}
               <div class="nav-label">Campagnes</div>
-              <a href="{% url 'simulation_ecran' %}" class="nav-link {% if request.resolver_match.url_name == 'simulation_ecran' %}active{% endif %}">
-                <i class="bi bi-calculator-fill"></i>Simulateur Écran
-              </a>
               <a href="{% url 'demandes_liste' %}" class="nav-link {% if 'demande' in request.resolver_match.url_name %}active{% endif %}">
                 <i class="bi bi-file-earmark-text-fill"></i>Demandes
               </a>
               {% with route=request.resolver_match.url_name %}
-              <a href="{% url 'exploitation_list' %}" class="nav-link {% if 'exploitation_' in route and route != 'exploitation_finance' and not exploitation_parent and 'exploitation_prestataire' not in route and 'exploitation_tarif_' not in route %}active{% endif %}">
-                <i class="bi bi-folder2-open"></i>Dossiers publicitaires
-              </a>
+              {% comment %}
+                <a href="{% url 'exploitation_list' %}" class="nav-link {% if 'exploitation_' in route and route != 'exploitation_finance' and not exploitation_parent and 'exploitation_prestataire' not in route and 'exploitation_tarif_' not in route %}active{% endif %}">
+                  <i class="bi bi-folder2-open"></i>Dossiers publicitaires
+                </a>
+              {% endcomment %}
               {% endwith %}
               <a href="{% url 'reservation_list' %}" class="nav-link {% if request.resolver_match.url_name == 'reservation_list' %}active{% endif %}">
                 <i class="bi bi-calendar-check" aria-hidden="true"></i>Réservations
@@ -193,18 +103,53 @@
               <a href="{% url 'campagne_list' %}" class="nav-link {% if 'campagne' in request.resolver_match.url_name %}active{% endif %}">
                 <i class="bi bi-megaphone-fill"></i>Campagnes
               </a>
+              <a href="{% url 'simulation_ecran' %}" class="nav-link {% if request.resolver_match.url_name == 'simulation_ecran' %}active{% endif %}">
+                <i class="bi bi-calculator-fill"></i>Simulateur Écran
+              </a>
+            {% endif %}
 
+            <div class="nav-label">Inventaire</div>
+            {% url 'support_list' as url_supports %}
+            {% with route=request.resolver_match.url_name %}
+              <a href="{{ url_supports }}" class="nav-link {% if route == 'support_list' and not request.GET.type and not request.GET.categorie and not request.GET.type_panneau and not request.GET.ville %}active{% endif %}">
+                <i class="bi bi-signpost-2" aria-hidden="true"></i>Tous les supports
+              </a>
+              <a href="{{ url_supports }}?type=ecran" class="nav-link {% if route == 'support_list' and request.GET.type == 'ecran' and not request.GET.ville %}active{% endif %}">
+                <i class="bi bi-display" aria-hidden="true"></i>Écrans
+              </a>
+              {% if not request.user.is_technicien %}
+                <a href="{% url 'format_list' %}" class="nav-link {% if route == 'format_list' %}active{% endif %}">
+                  <i class="bi bi-aspect-ratio" aria-hidden="true"></i>Formats
+                </a>
+              {% endif %}
+              <a href="{% url 'marche_list' %}" class="nav-link {% if route == 'marche_list' %}active{% endif %}">
+                <i class="bi bi-shop" aria-hidden="true"></i>Marchés
+              </a>
+              {% for category in inventory_global_categories %}
+                {% if category.label == 'Sucette' %}
+                  <a href="{{ url_supports }}?categorie=Sucette" class="nav-link {% if route == 'support_list' and request.GET.categorie == 'Sucette' and not request.GET.ville %}active{% endif %}">
+                    <i class="bi bi-aspect-ratio" aria-hidden="true"></i>Sucettes
+                  </a>
+                {% endif %}
+              {% endfor %}
+              {% if inventory_menu_villes %}
+                <div class="nav-label">Villes</div>
+                {% for ville in inventory_menu_villes %}
+                  <a href="{{ url_supports }}?ville={{ ville|urlencode }}" class="nav-link {% if route == 'support_list' and request.GET.ville == ville %}active{% endif %}">
+                    <i class="bi bi-pin-map" aria-hidden="true"></i><span>{{ ville }}</span>
+                  </a>
+                {% endfor %}
+              {% endif %}
+            {% endwith %}
+            {% if not user.is_technicien %}
               <div class="nav-label">Réparation</div>
               <!--
               <a href="{% url 'planning_calendrier' %}" class="nav-link {% if request.resolver_match.url_name == 'planning_calendrier' %}active{% endif %}">
                 <i class="bi bi-calendar3"></i>Calendrier
               </a>
               -->
-              <a href="{% url 'maintenance_list' %}" class="nav-link {% if 'maintenance' in request.resolver_match.url_name %}active{% endif %}">
+              <a href="{% url 'maintenance_list' %}" class="nav-link {% if 'maintenance' in request.resolver_match.url_name or 'panne' in request.resolver_match.url_name %}active{% endif %}">
                 <i class="bi bi-tools"></i>Maintenances
-              </a>
-              <a href="{% url 'periodes_panne_liste' %}" class="nav-link {% if 'panne' in request.resolver_match.url_name %}active{% endif %}">
-                <i class="bi bi-exclamation-triangle-fill"></i>Pannes
               </a>
               <!--
                 <div class="nav-label">Rapports</div>

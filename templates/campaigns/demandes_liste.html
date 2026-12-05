@@ -82,11 +82,20 @@
           <span class="input-group-text"><i class="bi bi-search" aria-hidden="true"></i></span>
           <input id="demande-search" class="form-control" type="search" placeholder="Référence, contact ou statut" autocomplete="off">
         </div>
+        {% if user.is_admin %}
+          <form id="demandes-suppression-form" method="post" action="{% url 'demandes_supprimer' %}" class="ms-sm-auto">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-sm btn-outline-danger"><i class="bi bi-trash me-1" aria-hidden="true"></i>Supprimer la sélection</button>
+          </form>
+        {% endif %}
       </div>
       <div class="table-responsive">
         <table id="tableDemandes" class="table dl-table align-middle">
           <thead>
             <tr>
+              {% if user.is_admin %}
+                <th scope="col"><input class="form-check-input" type="checkbox" id="demandes-tout-cocher" aria-label="Sélectionner les demandes de la page"></th>
+              {% endif %}
               <th class="ps-4">{% sortable_th sort_links sort_key sort_dir 'reference' 'Référence' %}</th>
               <th>{% sortable_th sort_links sort_key sort_dir 'contact' 'Contact' %}</th>
               <th>{% sortable_th sort_links sort_key sort_dir 'emplacements' 'Emplacements' %}</th>
@@ -99,6 +108,9 @@
           <tbody data-client-pagination-group>
             {% for demande in demandes %}
             <tr class="dl-row dl-st-{{ demande.statut }}" data-client-page-item>
+              {% if user.is_admin %}
+                <td><input class="form-check-input" type="checkbox" name="demandes" value="{{ demande.uuid }}" form="demandes-suppression-form" aria-label="Sélectionner {{ demande.reference }}"></td>
+              {% endif %}
               <td>
                 <a href="{% url 'demande_detail' demande.uuid %}" class="dl-ref">{{ demande.reference }}</a>
               </td>
@@ -156,6 +168,9 @@
                     <i class="bi bi-arrow-right"></i>
                   {% endif %}
                 </a>
+                {% if user.is_admin %}
+                  <a href="{% url 'demande_supprimer' demande.uuid %}" class="dl-open dl-open-danger" aria-label="Supprimer {{ demande.reference }}" title="Supprimer la demande"><i class="bi bi-trash" aria-hidden="true"></i></a>
+                {% endif %}
               </td>
             </tr>
             {% endfor %}
@@ -179,5 +194,29 @@
 {% block extra_js %}
 {% if demandes %}
   {% include 'partials/gestion_liste_recherche.html' with container_id='demandes-client-pagination' search_id='demande-search' only %}
+  {% if user.is_admin %}
+    <script>
+      (() => {
+        const selectAll = document.getElementById('demandes-tout-cocher');
+        const table = document.getElementById('tableDemandes');
+        const casesVisibles = () => Array.from(table.querySelectorAll('input[name="demandes"]'))
+          .filter(input => input.closest('tr').getClientRects().length);
+        const actualiser = () => {
+          const cases = casesVisibles();
+          const selectionnees = cases.filter(input => input.checked).length;
+          selectAll.checked = cases.length > 0 && selectionnees === cases.length;
+          selectAll.indeterminate = selectionnees > 0 && selectionnees < cases.length;
+        };
+        selectAll.addEventListener('change', () => {
+          casesVisibles().forEach(input => { input.checked = selectAll.checked; });
+        });
+        table.addEventListener('change', actualiser);
+        new MutationObserver(actualiser).observe(table.tBodies[0], {
+          subtree: true, attributes: true, attributeFilter: ['style', 'hidden'],
+        });
+        actualiser();
+      })();
+    </script>
+  {% endif %}
 {% endif %}
 {% endblock %}

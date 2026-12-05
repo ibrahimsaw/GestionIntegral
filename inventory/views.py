@@ -2829,7 +2829,7 @@ class MaintenanceListView(LoginRequiredMixin, ClientSidePaginationMixin, Sortabl
         context['kpi_en_panne'] = base_qs.filter(etat_apres='panne').count()
         context['kpi_pannes_actives'] = Support.objects.filter(actif=True, etat='panne').count()
 
-        context['etat_choices'] = Maintenance.ETAT_CHOICES
+        context['etat_choices'] = MaintenanceForm.ETAT_CHOICES
         context['supports']     = Support.objects.filter(actif=True).order_by('code')
         context['techniciens'] = User.objects.filter(
             maintenances__isnull=False
@@ -2865,7 +2865,9 @@ def _open_incident_root_ids():
     ).values_list('support_id', 'face_id', 'pk', 'etat_apres')
     for support_id, face_id, maintenance_id, etat_apres in events:
         element_key = (support_id, face_id)
-        if etat_apres in (Maintenance.ETAT_A_MAINTENIR, Maintenance.ETAT_PANNE):
+        if etat_apres == Maintenance.ETAT_DEPLACEMENT:
+            roots_by_element[element_key] = maintenance_id
+        elif etat_apres in Maintenance.ETATS_SUIVIS:
             roots_by_element.setdefault(element_key, maintenance_id)
         elif etat_apres == Maintenance.ETAT_BON:
             roots_by_element.pop(element_key, None)
@@ -2894,11 +2896,31 @@ class MaintenanceDetailView(LoginRequiredMixin, DetailView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         maintenance = self.object
+        context['parcours_maintenance'] = _maintenance_incident_period(maintenance)
         context['maintenance_can_manage'] = _maintenance_management_queryset(
             self.request.user
         ).filter(pk=maintenance.pk).exists()
+        if context['maintenance_can_manage']:
+            orders = list(maintenance.purchase_orders.all())
+            active_orders = [order for order in orders if not order.cancelled_at]
+            context['maintenance_purchase_orders'] = orders
+            context['maintenance_purchase_count'] = len(active_orders)
+            context['maintenance_purchase_cancelled_count'] = len(orders) - len(active_orders)
+            context['maintenance_purchase_total'] = sum(order.total for order in active_orders)
+        if self.request.user.is_staff_regie_role and maintenance.face_id:
+            couts = (maintenance.cout_deplacement_fcfa, maintenance.cout_reparation_fcfa)
+            context['total_couts_face'] = (
+                sum(cout for cout in couts if cout is not None)
+                if any(cout is not None for cout in couts)
+                else None
+            )
+        context['maintenance_has_legacy_costs'] = context.get('total_couts_face') is not None
         if maintenance.equipment_id:
             context['equipment_operation'] = maintenance.equipment_operation
+            operation = context['equipment_operation']
+            context['maintenance_has_legacy_costs'] = bool(
+                operation and (operation.order_filename or operation.cost is not None)
+            )
             context['etat_actuel'] = maintenance.etat_apres
             context['etat_actuel_label'] = maintenance.get_etat_apres_display()
             return context
@@ -2917,9 +2939,14 @@ class MaintenanceDetailView(LoginRequiredMixin, DetailView):
         context['maintenance_is_open_incident'] = (
             incident_root is not None and incident_root.pk == maintenance.pk
         )
+        context['maintenance_can_finish_move'] = (
+            maintenance.etat_apres == Maintenance.ETAT_DEPLACEMENT
+            and context['maintenance_is_open_incident'] and context['maintenance_can_manage']
+        )
         context['maintenance_can_start_repair'] = (
             incident_root
             and incident_root.pk == maintenance.pk
+            and maintenance.etat_apres != Maintenance.ETAT_DEPLACEMENT
             and not incident_root.reparation_commencee_le
             and context['maintenance_can_manage']
             and (
@@ -2930,6 +2957,30 @@ class MaintenanceDetailView(LoginRequiredMixin, DetailView):
         return context
 
 
+def _maintenance_incident_period(maintenance):
+    events = Maintenance.objects.filter(
+        support_id=maintenance.support_id,
+        face_id=maintenance.face_id,
+        equipment_id=maintenance.equipment_id,
+    ).order_by('date_intervention', 'pk')
+    debut = None
+    rapport_dans_periode = False
+    for event in events:
+        if event.etat_apres in Maintenance.ETATS_SUIVIS:
+            if debut is None or (event.etat_apres == Maintenance.ETAT_DEPLACEMENT and not rapport_dans_periode):
+                debut = event
+            rapport_dans_periode |= event.pk == maintenance.pk
+        elif event.etat_apres == Maintenance.ETAT_BON:
+            if debut and (rapport_dans_periode or event.pk == maintenance.pk):
+                return {'debut': debut, 'fin': event}
+            debut = None
+            if event.pk == maintenance.pk:
+                return None
+    if rapport_dans_periode:
+        return {'debut': debut, 'fin': None}
+    return None
+
+
 def _get_open_incident_root(maintenance):
     root = None
     events = Maintenance.objects.filter(
@@ -2938,8 +2989,8 @@ def _get_open_incident_root(maintenance):
         equipment__isnull=True,
     ).order_by('date_intervention', 'pk')
     for event in events:
-        if event.etat_apres in (Maintenance.ETAT_A_MAINTENIR, Maintenance.ETAT_PANNE):
-            if root is None:
+        if event.etat_apres in Maintenance.ETATS_SUIVIS:
+            if root is None or event.etat_apres == Maintenance.ETAT_DEPLACEMENT:
                 root = event
         elif event.etat_apres == Maintenance.ETAT_BON:
             root = None
@@ -3009,6 +3060,11 @@ class MaintenanceCreateView(LoginRequiredMixin, CreateView):
             initial['support'] = support_id
         initial['equipment'] = self.request.GET.get('equipment')
         initial['equipment_kind'] = self.request.GET.get('type')
+        initial['nature'] = {
+            'panne': Maintenance.Nature.PANNE,
+            'entretien': Maintenance.Nature.ENTRETIEN,
+            'constat': Maintenance.Nature.CONSTAT,
+        }.get(initial['equipment_kind'], '')
         return initial
 
     def form_valid(self, form):
@@ -3018,40 +3074,6 @@ class MaintenanceCreateView(LoginRequiredMixin, CreateView):
 
         if self.request.user.is_technicien:
             form.instance.effectue_par = self.request.user
-
-        support = form.cleaned_data['support'] or form.instance.support
-        if support.type_support == Support.TYPE_PANNEAU:
-            states_by_face = form.cleaned_data.get('states_by_face', {})
-            faces = [
-                (face, states_by_face[face.pk])
-                for face in form.faces_queryset
-                if states_by_face.get(face.pk)
-            ]
-            if faces:
-                photo = self.request.FILES.get('photo')
-                with transaction.atomic():
-                    for index, (face, etat_apres) in enumerate(faces):
-                        maintenance = Maintenance.objects.create(
-                            support=support,
-                            face=face,
-                            effectue_par=form.instance.effectue_par,
-                            date_intervention=form.instance.date_intervention,
-                            etat_apres=etat_apres,
-                            description=form.instance.description,
-                            photo=photo if index == 0 else None,
-                        )
-                        _log_maintenance_creation(
-                            self.request,
-                            maintenance,
-                            f"Création d'une intervention pour {support.code}, face {face.label}.",
-                        )
-                messages.success(
-                    self.request,
-                    f"{len(faces)} face(s) mise(s) à jour pour {support.code}."
-                )
-                return redirect(self.success_url)
-            if form.faces_queryset.exists():
-                return self.form_invalid(form)
 
         with transaction.atomic():
             response = super().form_valid(form)
@@ -3072,7 +3094,9 @@ class MaintenanceCreateView(LoginRequiredMixin, CreateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context['title'] = 'Nouvelle maintenance'
+        signalement_panne = self.request.GET.get('type') == 'panne'
+        context['title'] = 'Signaler une panne' if signalement_panne else 'Nouvelle maintenance'
+        context['signalement_panne'] = signalement_panne
         support_id = (
             self.kwargs.get('pk')
             or context['form'].data.get('support')
@@ -3080,75 +3104,33 @@ class MaintenanceCreateView(LoginRequiredMixin, CreateView):
         )
         if hasattr(support_id, 'pk'):
             support_id = support_id.pk
-        context['blocked_support'] = None
-        context['blocked_support_repair_id'] = None
-        supports = list(
-            Support.objects.filter(actif=True).only('pk', 'type_support', 'etat')
-        )
-        support_ids_with_faces = set(
-            FacePanneau.objects.filter(
-                support_id__in=[s.pk for s in supports],
-            ).values_list('support_id', flat=True)
-        )
-        if support_id:
-            support = Support.objects.filter(pk=support_id).first()
+        supports = list(Support.objects.filter(actif=True).only('pk', 'type_support', 'etat', 'code'))
+        if self.request.user.is_staff_regie_role or self.request.user.is_technicien_role:
+            context['maintenance_equipment_options'] = maintenance_equipment_options()
+        context['support_types_json'] = json.dumps({support.pk: support.type_support for support in supports})
+        incident_roots = {
+            report.support_id: report
+            for report in Maintenance.objects.filter(
+                pk__in=_open_incident_root_ids(), face__isnull=True, equipment__isnull=True,
+            ).only('pk', 'support_id', 'etat_apres')
+        }
+        support_states = {}
+        for support in supports:
+            incident = incident_roots.get(support.pk)
+            state = support.etat
+            if support.type_support == Support.TYPE_PANNEAU:
+                state = incident.etat_apres if incident else None
+            support_states[support.pk] = {'state': state, 'repair_id': incident.pk if incident else None}
+            nature = context['form'].data.get('nature', context['form'].initial.get('nature'))
             if (
-                support
-                and (
-                    support.type_support != Support.TYPE_PANNEAU
-                    or support.pk not in support_ids_with_faces
-                )
-                and support.etat in (
-                    Support.ETAT_A_MAINTENIR,
-                    Support.ETAT_PANNE,
-                )
+                str(support.pk) == str(support_id)
+                and Maintenance.bloque_nouveau_rapport(state, nature)
                 and not context['form'].data.get('equipment')
                 and not context['form'].initial.get('equipment')
             ):
                 context['blocked_support'] = support
-
-        context['support_types_json'] = json.dumps({
-            s.pk: s.type_support
-            for s in supports
-        })
-        if self.request.user.is_staff_regie_role or self.request.user.is_technicien_role:
-            context['maintenance_equipment_options'] = maintenance_equipment_options()
-        blocked_support_ids = [
-            s.pk for s in supports
-            if s.etat in (Support.ETAT_A_MAINTENIR, Support.ETAT_PANNE)
-            and (
-                s.type_support != Support.TYPE_PANNEAU
-                or s.pk not in support_ids_with_faces
-            )
-        ]
-        support_repair_ids = {}
-        for repair in Maintenance.objects.filter(
-            support_id__in=blocked_support_ids,
-            face__isnull=True,
-            equipment__isnull=True,
-            etat_apres__in=(Support.ETAT_A_MAINTENIR, Support.ETAT_PANNE),
-        ).order_by('support_id', '-date_intervention', '-pk'):
-            support_repair_ids.setdefault(repair.support_id, repair.pk)
-        context['support_states_json'] = json.dumps({
-            s.pk: {
-                'state': s.etat,
-                'repair_id': support_repair_ids.get(s.pk),
-            }
-            for s in supports
-        })
-        if context['blocked_support']:
-            context['blocked_support_repair_id'] = support_repair_ids.get(
-                context['blocked_support'].pk,
-            )
-        form = context['form']
-        context['all_faces_blocked'] = bool(form.faces_queryset.exists()) and all(
-            face.etat in (Support.ETAT_A_MAINTENIR, Support.ETAT_PANNE)
-            for face in form.faces_queryset
-        )
-        context['maintenance_states_json'] = json.dumps([
-            {'value': state, 'label': label}
-            for state, label in MaintenanceForm.ETAT_CHOICES
-        ])
+                context['blocked_support_repair_id'] = incident.pk if incident else None
+        context['support_states_json'] = json.dumps(support_states)
         return context
 
 
@@ -3182,6 +3164,7 @@ class MaintenanceUpdateView(LoginRequiredMixin, UpdateView):
                 'effectue_par',
                 'date_intervention',
                 'etat_apres',
+                'nature',
                 'description',
                 'photo',
                 'reparation_commencee_le',
@@ -3218,10 +3201,6 @@ class MaintenanceUpdateView(LoginRequiredMixin, UpdateView):
             s.pk: s.type_support
             for s in Support.objects.filter(actif=True).only('pk', 'type_support')
         })
-        context['maintenance_states_json'] = json.dumps([
-            {'value': state, 'label': label}
-            for state, label in MaintenanceForm.ETAT_CHOICES
-        ])
         return context
 
 
@@ -3240,7 +3219,17 @@ class MaintenanceQuickRepairView(LoginRequiredMixin, View):
         face = maintenance.face
 
         etat_actuel = face.etat if face else support.etat
+        deplacement = maintenance.etat_apres == Maintenance.ETAT_DEPLACEMENT
+        if deplacement:
+            incident = _get_open_incident_root(maintenance)
+            if incident is None or incident.pk != maintenance.pk or etat_actuel != Maintenance.ETAT_DEPLACEMENT:
+                return redirect('maintenance_detail', pk=maintenance.pk)
+        elif etat_actuel == Maintenance.ETAT_DEPLACEMENT:
+            messages.error(request, 'Terminez le déplacement depuis son rapport.')
+            return redirect('maintenance_detail', pk=maintenance.pk)
         etat_apres = request.POST.get('etat_apres', Maintenance.ETAT_BON)
+        if deplacement:
+            etat_apres = Maintenance.ETAT_BON
         if etat_apres not in {
             Maintenance.ETAT_BON,
             Maintenance.ETAT_A_MAINTENIR,
@@ -3252,6 +3241,8 @@ class MaintenanceQuickRepairView(LoginRequiredMixin, View):
             return redirect('maintenance_detail', pk=maintenance.pk)
 
         description = request.POST.get('description', '').strip()
+        if deplacement:
+            description = 'Déplacement terminé. Support remis en service.'
         if not description:
             face_info = f" (Face {face.label})" if face else ""
             description = f"Réparation effectuée — Remise en service opérationnel suite à l'intervention #{maintenance.pk}{face_info}"
@@ -3275,6 +3266,7 @@ class MaintenanceQuickRepairView(LoginRequiredMixin, View):
             effectue_par=request.user,
             date_intervention=date_intervention,
             etat_apres=etat_apres,
+            nature=Maintenance.Nature.PANNE if etat_apres == Maintenance.ETAT_PANNE else '',
             description=description,
             photo=photo,
         )
@@ -3349,7 +3341,7 @@ class MaintenanceStartRepairView(LoginRequiredMixin, View):
         if maintenance.equipment_id:
             return redirect('maintenance_update', pk=maintenance.pk)
         incident_root = _get_open_incident_root(maintenance)
-        if incident_root is None or incident_root.pk != maintenance.pk:
+        if incident_root is None or incident_root.pk != maintenance.pk or maintenance.etat_apres == Maintenance.ETAT_DEPLACEMENT:
             messages.error(request, "Cet incident n'est plus ouvert.")
             return redirect('maintenance_detail', pk=maintenance.pk)
         if incident_root.reparation_commencee_le:
@@ -3388,168 +3380,23 @@ class MaintenanceStartRepairView(LoginRequiredMixin, View):
 
 
 class SupportPeriodesVanneView(LoginRequiredMixin, View):
-    template_name = 'inventory/support_periodes_panne.html'
-
     def get(self, request, pk):
-        support  = get_object_or_404(Support, pk=pk)
-        periodes = support.get_periodes_panne()
-        periodes.sort(key=lambda p: p['debut'], reverse=True)
-        periodes.sort(key=lambda p: p['etat_incident'] != Support.ETAT_PANNE)
-        periodes.sort(key=lambda p: p['resolue'])
+        support = get_object_or_404(Support, pk=pk)
+        return redirect(f"{reverse('maintenance_list')}?support={support.pk}")
 
-        # ── Statistiques globales ─────────────────────────────────
-        nb_total    = len(periodes)
-        nb_resolues = sum(1 for p in periodes if p['resolue'])
-        nb_en_cours = nb_total - nb_resolues
 
-        duree_totale = sum(
-            (p['duree'] for p in periodes if p['duree']),
-            timedelta()
-        )
-        duree_moyenne = (
-            duree_totale / nb_total if nb_total > 0 else timedelta()
-        )
-        page_obj = all_records_page(periodes)
-
-        # ── Stats par face (panneaux uniquement) ──────────────────
-        stats_par_face = {}
-        if support.type_support == Support.TYPE_PANNEAU:
-            for face in support.faces.all():
-                periodes_face = [p for p in periodes if p['face'] and p['face'].pk == face.pk]
-                duree_face    = sum(
-                    (p['duree'] for p in periodes_face if p['duree']),
-                    timedelta()
-                )
-                stats_par_face[face.label] = {
-                    'face'        : face,
-                    'nb_pannes'   : len(periodes_face),
-                    'nb_resolues' : sum(1 for p in periodes_face if p['resolue']),
-                    'nb_en_cours' : sum(1 for p in periodes_face if not p['resolue']),
-                    'duree_totale': duree_face,
-                    'periodes'    : periodes_face,
-                }
-
-        context = {
-            'support'       : support,
-            'periodes'      : page_obj,
-            'page_obj'      : page_obj,
-            'paginator'     : page_obj.paginator,
-            'is_paginated'  : False,
-            'nb_total'      : nb_total,
-            'nb_resolues'   : nb_resolues,
-            'nb_en_cours'   : nb_en_cours,
-            'duree_totale'  : duree_totale,
-            'duree_moyenne' : duree_moyenne,
-            'stats_par_face': stats_par_face,
-            'title'         : f'Périodes de signalement et de panne — {support.code}',
-        }
-        return render(request, self.template_name, context)
-    
 class PeriodesParVueView(LoginRequiredMixin, View):
-    template_name = 'inventory/periodes_panne_liste.html'
-
     def get(self, request):
-        filters = {
-            'support': request.GET.get('support', ''),
-            'face': request.GET.get('face', ''),
-            'statut': request.GET.get('statut', ''),
-            'date_debut': request.GET.get('date_debut', ''),
-            'date_fin': request.GET.get('date_fin', ''),
-            'duree_mois': request.GET.get('duree_mois', ''),
-        }
-        from reports.pannes_report_view import build_panne_periods
-        try:
-            periodes, _, date_fin = build_panne_periods(filters)
-        except ValueError as error:
-            messages.error(request, str(error) or 'Les dates du rapport sont invalides.')
-            return redirect('periodes_panne_liste')
-
-        if filters['duree_mois']:
-            filters['date_fin'] = date_fin.isoformat()
-
-        # ── KPI globaux ───────────────────────────────────────────
-        nb_total    = len(periodes)
-        nb_resolues = sum(1 for p in periodes if p['resolue'])
-        nb_en_cours = nb_total - nb_resolues
-        duree_totale = sum(
-            (p['duree'] for p in periodes if p['duree']),
-            timedelta()
-        )
-        duree_moyenne = duree_totale / nb_total if nb_total else timedelta()
-        page_obj = all_records_page(periodes)
-
-        # ── Données pour les filtres ──────────────────────────────
-        supports_liste = Support.objects.filter(
-            maintenances__isnull=False
-        ).distinct().order_by('code')
-        export_params = request.GET.copy()
-        export_params.pop('page', None)
-        export_params.pop('format', None)
-        if filters['duree_mois']:
-            export_params['date_fin'] = filters['date_fin']
-
-        context = {
-            'title'         : 'Périodes de signalement et de panne',
-            'periodes'      : page_obj,
-            'page_obj'      : page_obj,
-            'paginator'     : page_obj.paginator,
-            'is_paginated'  : False,
-            'nb_total'      : nb_total,
-            'nb_resolues'   : nb_resolues,
-            'nb_en_cours'  : nb_en_cours,
-            'duree_totale'  : duree_totale,
-            'duree_moyenne' : duree_moyenne,
-            'supports_liste': supports_liste,
-            'report_preview_url': f'{reverse("pannes_report_preview")}?{export_params.urlencode()}',
-            'export_pdf_url': f'{reverse("pannes_report_pdf")}?{export_params.urlencode()}',
-            'export_excel_url': f'{reverse("pannes_report_excel")}?{export_params.urlencode()}',
-            'filters'       : {
-                **filters,
-            },
-        }
-        return render(request, self.template_name, context)
+        support = request.GET.get('support', '')
+        if support.isdecimal():
+            return redirect(f"{reverse('maintenance_list')}?support={support}")
+        return redirect('maintenance_list')
 
 
 class PeriodePanneDetailView(LoginRequiredMixin, View):
-    template_name = 'inventory/periode_panne_detail.html'
-
     def get(self, request, pk):
-        panne = get_object_or_404(
-            Maintenance.objects.filter(equipment__isnull=True).select_related('support', 'face', 'effectue_par'),
-            pk=pk,
-            etat_apres=ETAT_PANNE,
-        )
-        maintenances = Maintenance.objects.filter(
-            support=panne.support,
-            face=panne.face,
-            equipment__isnull=True,
-            date_intervention__gte=panne.date_intervention,
-        ).select_related('effectue_par').order_by('date_intervention')
+        return redirect('maintenance_detail', pk=pk)
 
-        resolution = None
-        for maintenance in maintenances:
-            if maintenance.etat_apres == ETAT_BON:
-                resolution = maintenance
-                break
-
-        fin = resolution.date_intervention if resolution else None
-        duree = (fin - panne.date_intervention) if fin else timezone.now() - panne.date_intervention
-
-        return render(request, self.template_name, {
-            'periode': {
-                'support': panne.support,
-                'face': panne.face,
-                'panne': panne,
-                'resolution': resolution,
-                'fin': fin,
-                'duree': duree,
-                'resolue': resolution is not None,
-            },
-            'title': f'Période de panne — {panne.support.code}',
-        })
-
-
-# ── ACTIONS GROUPEES SUR LES SUPPORTS ────────────────────────────────────────
 
 class SupportBulkActionView(StaffRequiredMixin, View):
     """Applique une action groupée aux supports sélectionnés depuis la liste."""

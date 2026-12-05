@@ -1,44 +1,85 @@
 {% extends 'base.html' %}
-{% block title %}Exploitation des écrans{% endblock %}
+{% load static %}
+
+{% block title %}Exploitation des écrans · Integral{% endblock %}
+{% block topbar_title %}<i class="bi bi-display me-2" aria-hidden="true"></i>Exploitation des écrans{% endblock %}
+{% block extra_head %}
+  <link rel="stylesheet" href="{% static 'css/gestion-listes.css' %}">
+{% endblock %}
+
 {% block content %}
-<div class="container-fluid py-4">
-  <a href="{% url 'support_list' %}" class="btn btn-outline-secondary mb-3">Retour aux supports</a>
-  <h1 class="h3">Exploitation des écrans</h1>
-  <form method="get" class="d-flex align-items-end gap-2 mb-3">
-    <div>
-      <label for="etat" class="form-label">Afficher les écrans</label>
-      <select id="etat" name="etat" class="form-select">
-        <option value="">Tous</option>
-        <option value="manquant" {% if selected == 'manquant' %}selected{% endif %}>Avec du matériel manquant</option>
-        <option value="a_verifier" {% if selected == 'a_verifier' %}selected{% endif %}>Avec du matériel à vérifier</option>
-        <option value="panne" {% if selected == 'panne' %}selected{% endif %}>Avec des pannes ouvertes</option>
-        <option value="entretien" {% if selected == 'entretien' %}selected{% endif %}>Avec un entretien à faire</option>
-        <option value="releve" {% if selected == 'releve' %}selected{% endif %}>Avec un relevé du mois à saisir</option>
-      </select>
+<div class="dl">
+  <header class="dl-intro" data-rubrique-bandeau="support">
+    <div class="dl-intro-main">
+      <span class="dl-intro-icon"><i class="bi bi-display" aria-hidden="true"></i></span>
+      <h1 class="mb-0">Exploitation des écrans</h1>
     </div>
-    <button type="submit" class="btn btn-primary">Filtrer</button>
-  </form>
-  <div class="table-responsive card">
-    <table class="table table-hover align-middle mb-0">
-      <thead><tr><th>Écran</th><th>Manquants</th><th>À vérifier</th><th>Pannes ouvertes</th><th>Entretiens à faire</th><th>Relevé du mois</th></tr></thead>
-      <tbody>
-      {% for row in rows %}
-        <tr>
-          <th>
-            {% if user.is_staff_regie_role %}
-            <a href="{% url 'support_detail' row.screen.uuid %}?onglet=exploitation">{{ row.screen }}</a>
-            {% else %}
-            <a href="{% url 'screen_operations_detail' row.screen.uuid %}">{{ row.screen }}</a>
-            {% endif %}
-          </th>
-          <td>{{ row.counts.manquant }}</td><td>{{ row.counts.a_verifier }}</td><td>{{ row.counts.panne }}</td>
-          <td>{{ row.counts.entretien }}</td><td>{% if row.counts.releve %}À saisir{% else %}—{% endif %}</td>
-        </tr>
-      {% empty %}
-        <tr><td colspan="6">Aucun écran pour ce filtre.</td></tr>
-      {% endfor %}
-      </tbody>
-    </table>
-  </div>
+    <a class="dl-total text-white text-decoration-none focus-ring focus-ring-light" href="{% url 'support_list' %}?type=ecran">
+      <span class="dl-total-icon" aria-hidden="true"><i class="bi bi-arrow-left"></i></span>
+      <span class="fw-semibold">Retour aux écrans</span>
+    </a>
+  </header>
+
+  <section class="dl-card" aria-labelledby="ecrans-suivi-titre">
+    <div class="dl-card-head flex-wrap gap-2">
+      <h2 id="ecrans-suivi-titre" class="h6 mb-0"><i class="bi bi-tools" aria-hidden="true"></i>Suivi des écrans</h2>
+      <span class="dl-count">{{ rows|length }} écran{{ rows|length|pluralize }}</span>
+    </div>
+
+    <form method="get" class="d-flex flex-wrap align-items-end gap-2 p-3 border-bottom">
+      <div>
+        <label for="etat" class="form-label small fw-semibold mb-1">Filtrer par état</label>
+        <select id="etat" name="etat" class="form-select form-select-sm">
+          <option value="">Tous les écrans</option>
+          <option value="manquant" {% if selected == 'manquant' %}selected{% endif %}>Matériel manquant</option>
+          <option value="a_verifier" {% if selected == 'a_verifier' %}selected{% endif %}>Matériel à vérifier</option>
+          <option value="panne" {% if selected == 'panne' %}selected{% endif %}>Pannes ouvertes</option>
+          <option value="entretien" {% if selected == 'entretien' %}selected{% endif %}>Entretiens à faire</option>
+          <option value="releve" {% if selected == 'releve' %}selected{% endif %}>Relevé du mois à saisir</option>
+        </select>
+      </div>
+      <button type="submit" class="btn btn-sm btn-outline-primary"><i class="bi bi-funnel me-1" aria-hidden="true"></i>Filtrer</button>
+    </form>
+
+    {% if rows %}
+      <div class="table-responsive">
+        <table class="table dl-table align-middle mb-0">
+          <thead>
+            <tr>
+              <th scope="col" class="ps-4">Écran</th>
+              <th scope="col" class="text-center">Manquants</th>
+              <th scope="col" class="text-center">À vérifier</th>
+              <th scope="col" class="text-center">Pannes ouvertes</th>
+              <th scope="col" class="text-center">Entretiens à faire</th>
+              <th scope="col" class="text-center">Relevé du mois</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in rows %}
+              <tr class="dl-row {% if row.counts.panne %}dl-st-refusee{% elif row.counts.manquant or row.counts.a_verifier or row.counts.entretien or row.counts.releve %}dl-st-nouvelle{% else %}dl-st-validee{% endif %}">
+                <td>
+                  {% if user.is_staff_regie_role %}
+                    <a class="dl-ref" href="{% url 'support_detail' row.screen.uuid %}?onglet=exploitation">{{ row.screen.code }}</a>
+                  {% else %}
+                    <a class="dl-ref" href="{% url 'screen_operations_detail' row.screen.uuid %}">{{ row.screen.code }}</a>
+                  {% endif %}
+                  {% if row.screen.nom or row.screen.ville %}
+                    <div class="dl-sub">{{ row.screen.nom }}{% if row.screen.nom and row.screen.ville %} · {% endif %}{{ row.screen.ville }}</div>
+                  {% endif %}
+                </td>
+                <td class="text-center">{{ row.counts.manquant }}</td>
+                <td class="text-center">{{ row.counts.a_verifier }}</td>
+                <td class="text-center{% if row.counts.panne %} text-danger fw-semibold{% endif %}">{{ row.counts.panne }}</td>
+                <td class="text-center">{{ row.counts.entretien }}</td>
+                <td class="text-center">{% if row.counts.releve %}<span class="dl-pill">À saisir</span>{% else %}—{% endif %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="dl-empty"><i class="bi bi-display" aria-hidden="true"></i><h3>Aucun écran pour ce filtre.</h3></div>
+    {% endif %}
+  </section>
 </div>
 {% endblock %}

@@ -12,7 +12,7 @@ from django.contrib.staticfiles import finders
 from django.http import Http404, HttpResponse, JsonResponse
 from django.template.loader import render_to_string
 from django.utils.functional import cached_property
-from django.db.models import Q, Count, Sum, DecimalField, Value, Max
+from django.db.models import Q, Count, Sum, DecimalField, Exists, Value, Max
 from django.db.models.deletion import ProtectedError
 from django.db.models.functions import Coalesce
 from django.utils import timezone
@@ -23,7 +23,7 @@ from django.views import View
 from django.views.decorators.cache import never_cache
 from django.views.generic import TemplateView, DetailView, ListView, CreateView, UpdateView, DeleteView
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.cache import cache
 from django.db import transaction
 from urllib.parse import urlencode
@@ -91,25 +91,6 @@ class GetClientContratsView(StaffRequiredMixin, View):
             for c in qs
         ]
         return JsonResponse(data, safe=False)
-
-class GetClientCampagnesMeresView(StaffRequiredMixin, View):
-    def get(self, request, client_id):
-        qs = Campagne.objects.filter(client_id=client_id, est_mere=True)
-        exclude_id = request.GET.get('exclude')
-        if exclude_id:
-            qs = qs.exclude(pk=exclude_id)
-
-        data = [
-            {
-                'id': c.pk,
-                'nom': c.nom,
-                'reference': c.reference or '',
-                'display': f"{c.nom} ({c.reference})" if c.reference else c.nom,
-            }
-            for c in qs.order_by('nom')
-        ]
-        return JsonResponse(data, safe=False)
-
 
 from django.http import HttpResponse
 from django.utils.html import format_html, format_html_join
@@ -3903,6 +3884,8 @@ def _apply_selected_campaign_action(
         return redirect(redirect_url)
 
     if action == 'supprimer':
+        if not request.user.is_admin:
+            raise PermissionDenied
         request.session['selected_campagne_ids'] = [str(pk) for pk in selected_ids]
         request.session['selected_campagne_client_id'] = client_pk
         return redirect('campagne_selected_delete')
@@ -4259,15 +4242,13 @@ class CampagneArchiveToggleView(StaffRequiredMixin, View):
         return redirect('campagne_detail', pk=campagne.pk)
 
 
-class CampagneSelectedDeleteView(StaffRequiredMixin, TemplateView):
+class CampagneSelectedDeleteView(AdminRequiredMixin, TemplateView):
     # On cible ton fichier HTML générique de confirmation
     template_name = 'partials/confirm_delete.html'
 
     def dispatch(self, request, *args, **kwargs):
-        # Sécurité : Seul le staff de la régie peut supprimer
-        if not request.user.is_staff_regie_role:
-            messages.error(request, "Permission refusée.")
-            return redirect('campagne_list')
+        if not request.user.is_authenticated or not request.user.is_admin:
+            return super().dispatch(request, *args, **kwargs)
             
         # Récupération des IDs sélectionnés depuis la session
         self.selected_ids = request.session.get('selected_campagne_ids', [])
@@ -4287,8 +4268,6 @@ class CampagneSelectedDeleteView(StaffRequiredMixin, TemplateView):
                 self.campagnes_to_delete = self.campagnes_to_delete.filter(
                     client=client,
                 )
-        if not request.user.is_admin:
-            self.campagnes_to_delete = self.campagnes_to_delete.filter(actif=True)
         if not self.campagnes_to_delete.exists():
             messages.warning(request, "Aucune campagne sélectionnée pour la suppression.")
             return redirect(self.get_return_url(request))
@@ -4327,7 +4306,12 @@ class CampagneSelectedDeleteView(StaffRequiredMixin, TemplateView):
         
         # Suppression effective des éléments
         try:
-            self.campagnes_to_delete.delete()
+            with transaction.atomic():
+                dossiers = list(self.campagnes_to_delete.exclude(exploitation_id=None).values_list('exploitation_id', flat=True).distinct())
+                self.campagnes_to_delete.delete()
+                for dossier_id in dossiers:
+                    reouvrir_demande_sans_suite(dossier_id)
+                transaction.on_commit(lambda: cache.delete('dashboard_alertes'))
         except ProtectedError:
             messages.error(request, "Une campagne sélectionnée contient des documents de prestation et ne peut pas être supprimée.")
             return redirect(return_url)
@@ -4590,6 +4574,16 @@ class CampagneDetailView(ClientStaffRequiredMixin, DetailView):
     template_name = 'campaigns/campagne_detail.html'
     context_object_name = 'campagne'
 
+    def get(self, request, *args, **kwargs):
+        self.object = self.get_object()
+        if self.object.exploitation_id and (request.user.is_superuser or request.user.role in ('admin', 'staff')):
+            return redirect(reverse(
+                'exploitation_detail',
+                args=[self.object.exploitation_id],
+                query={'campagne': self.object.pk},
+            ))
+        return self.render_to_response(self.get_context_data(object=self.object))
+
     def get_queryset(self):
         return super().get_queryset().select_related('client', 'agence')
 
@@ -4822,8 +4816,8 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
                     uuid=demande_uuid,
                 )
                 demande = self._source_demande
-                if demande.statut == DemandeReservation.STATUT_VALIDEE and (
-                    not demande.reservation_id or demande.campagne_id or not demande.panneau_confrere
+                if demande.est_validee and demande.reservation_id and (
+                    demande.reservation.statut != STATUT_EN_ATTENTE or not demande.panneau_confrere
                 ):
                     raise Http404
             elif not self.kwargs.get('pk'):
@@ -4929,26 +4923,32 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
         }
 
     def get_initial(self):
+        from .exploitation_progression import plages_campagne_disponibles, plages_reservation_disponibles
+
         initial = super().get_initial()
         demande = self.get_source_demande()
         if not self.kwargs.get('pk') and not demande and self.request.GET.get('reservation'):
             reservation = get_object_or_404(
                 Reservation, reference=self.request.GET['reservation'], statut=STATUT_CONFIRMEE,
             )
+            self.reservation_initiale = reservation
             initial.update({
                 'client': reservation.client_id, 'annonceur': reservation.client.nom,
                 'nom': reservation.nom, 'type_support': 'panneau',
                 'reservation_reference': reservation.reference,
                 'date_debut': timezone.localdate(reservation.date_debut),
                 'date_fin': timezone.localdate(reservation.date_fin),
+                'prix_affichage': reservation.prix_affichage,
+                'prix_impression': reservation.prix_impression,
             })
+            dossier = reservation.exploitation
+            campagnes = dossier.campagnes.all() if dossier else reservation.campagnes_issues.all()
+            plages = plages_reservation_disponibles(reservation, campagnes, dossier.demande if dossier else None)
+            self.plages_disponibles = plages
+            if plages:
+                initial['date_debut'], initial['date_fin'] = plages[0]
         if demande:
-            client = (
-                demande.client
-                if demande.client
-                and demande.client.type_entite == Client.TYPE_CLIENT
-                else None
-            ) or (
+            client = demande.client or (
                 Client.objects.filter(
                     email__iexact=demande.email or '\0',
                     type_entite=Client.TYPE_CLIENT,
@@ -4967,25 +4967,24 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
                 'type_support': 'panneau',
                 **self.tarification_demande['initial'],
             })
+            plages = plages_campagne_disponibles(
+                demande.date_debut_souhaitee, demande.date_fin_souhaitee, demande.exploitation.campagnes.all(),
+            )
+            self.plages_disponibles = plages
+            if plages:
+                initial['date_debut'], initial['date_fin'] = plages[0]
         # Utilisation de .get() pour éviter les erreurs si la clé n'existe pas
         if client_id := self.request.GET.get('client'):
             if not demande:
                 initial['client'] = client_id
-        if campagne_parente_id := self.request.GET.get('campagne_parente'):
-            initial['campagne_parente'] = campagne_parente_id
-            if not initial.get('client'):
-                try:
-                    mere = Campagne.objects.select_related('client').get(pk=campagne_parente_id)
-                    initial['client'] = mere.client_id
-                except Campagne.DoesNotExist:
-                    pass
-
         # Préremplissage depuis le simulateur écran.
         for field in (
             'nom', 'date_debut', 'date_fin', 'type_support',
             'duree_passage', 'frequence', 'nombre_visuels',
             'tranches_horaires',
         ):
+            if demande and field not in ('nom', 'date_debut', 'date_fin'):
+                continue
             value = self.request.GET.get(field)
             if value not in (None, ''):
                 if field in ('date_debut', 'date_fin'):
@@ -4998,18 +4997,48 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
 
     @transaction.atomic
     def form_valid(self, form):
+        from .exploitation_progression import verifier_periode_campagne
+
         is_create = self.object is None
         demande = self.get_source_demande()
-        if demande and form.reservation_source and form.reservation_source.exploitation_id not in (None, demande.exploitation.pk):
-            form.add_error('reservation_reference', 'Cette réservation appartient à une autre exploitation.')
-            return self.form_invalid(form)
-        if demande and demande.panneau_confrere:
-            demande = DemandeReservation.objects.select_for_update().get(pk=demande.pk)
-            eligible = demande.peut_etre_traitee or (
-                demande.est_validee and demande.reservation_id and not demande.campagne_id
-            )
-            if not eligible or statut_validation_confreres(demande) != 'confirme':
+        reservation = form.reservation_source or (self.object.reservation_origine if self.object else None)
+        dossier = demande.exploitation if demande else (
+            self.object.exploitation if self.object and self.object.exploitation_id
+            else reservation.exploitation if reservation else None
+        )
+        if dossier:
+            demande_verrouillee = DemandeReservation.objects.select_for_update().get(pk=dossier.demande_id)
+            if demande:
+                demande = demande_verrouillee
+        if demande:
+            if not (demande.peut_etre_traitee or demande.est_validee) or (
+                demande.panneau_confrere and statut_validation_confreres(demande) != 'confirme'
+            ) or (
+                demande.reservation_id and (
+                    demande.reservation.statut != STATUT_EN_ATTENTE or not demande.panneau_confrere
+                )
+            ) or (
+                not demande.reservation_id and dossier.reservations.exclude(statut=STATUT_ANNULEE).exists()
+            ):
                 form.add_error(None, 'Cette demande ne peut plus être utilisée pour créer la campagne.')
+                return self.form_invalid(form)
+        if reservation:
+            reservation = Reservation.objects.select_for_update().get(pk=reservation.pk)
+            if is_create and reservation.statut not in (STATUT_EN_ATTENTE, STATUT_CONFIRMEE):
+                form.add_error(None, 'Cette réservation ne peut plus être utilisée pour créer la campagne.')
+                return self.form_invalid(form)
+        if dossier or reservation:
+            campagnes = dossier.campagnes.all() if dossier else reservation.campagnes_issues.all()
+            if self.object:
+                campagnes = campagnes.exclude(pk=self.object.pk)
+            try:
+                verifier_periode_campagne(
+                    form.cleaned_data['date_debut'], form.cleaned_data['date_fin'], campagnes,
+                    demande=demande_verrouillee if dossier else None,
+                    reservation=reservation or (demande.reservation if demande and demande.reservation_id else None),
+                )
+            except ValidationError as exc:
+                form.add_error(None, exc)
                 return self.form_invalid(form)
         lignes_confreres = demande.panneaux_confreres if demande else (
             form.reservation_source.panneaux_confreres_reserves if form.reservation_source else
@@ -5071,7 +5100,7 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
         if demande:
             valeurs_initiales = self.tarification_demande['initial']
             for champ in ('prix_affichage', 'prix_impression'):
-                if valeurs_initiales[champ] is None and not self.request.POST.get(champ, '').strip():
+                if valeurs_initiales[champ] is None:
                     setattr(form.instance, champ, getattr(demande, champ))
             client = form.demande_client
             if client is None:
@@ -5089,7 +5118,12 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
         
         if is_create:
             form.instance.reservation_origine_id = reservation_id
-        self.object = form.save()
+        if not is_create and form.formulaire_simplifie:
+            self.object = form.save(commit=False)
+            self.object.save(update_fields=['nom', 'date_debut', 'date_fin', 'updated_at'])
+            self.object.refresh_from_db()
+        else:
+            self.object = form.save()
         if demande:
             self.object.prix_faces_par_format = demande.tarifs_pour_transfert
             self.object.frais_faces_par_format = demande.frais_faces_par_format
@@ -5130,7 +5164,7 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
                 for face in faces_auto_selectionnees
             ])
 
-        if demande:
+        if demande and not demande.campagne_id:
             demande.marquer_validee(
                 client=self.object.client,
                 reservation=demande.reservation,
@@ -5221,11 +5255,6 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
         if fichiers:
             for f in fichiers:
                 CampagneVisuel.objects.create(campagne=self.object, fichier=f)
-        elif self.object.campagne_parente_id and not self.object.visuels.exists():
-            # NOUVEAU : héritage des visuels de la campagne mère
-            # (seulement si aucun visuel propre n'existe déjà, pour éviter les doublons aux modifications suivantes)
-            for v in self.object.campagne_parente.visuels.all():
-                CampagneVisuel.objects.create(campagne=self.object, fichier=v.fichier)
 
         self.object.auto_update_statut()
         
@@ -5261,14 +5290,19 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
         )
         
         messages.success(self.request, msg_text)
-        return super().form_valid(form)
+        return redirect(self.get_success_url())
     
     def get_success_url(self):
         return reverse('campagne_detail', kwargs={'pk': self.object.pk})
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context['demande_source'] = self.get_source_demande()
+        demande = self.get_source_demande()
+        reservation = getattr(self, 'reservation_initiale', None)
+        source = self.object or demande or reservation
+        context['demande_source'] = demande
+        context['dossier_source'] = getattr(source, 'exploitation', None)
+        context['plages_disponibles'] = getattr(self, 'plages_disponibles', None)
         context['tarifs_demande_par_format'] = self.tarification_demande.get('lignes', [])
         context['totaux_tarifs_categories'] = self.tarification_demande.get('totaux_categories', [])
         context['total_tarifs_estimatif'] = self.tarification_demande.get('total_estimatif')
@@ -5292,32 +5326,6 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
     #     print("form.initial:", form.initial)
     #     print("==================")
     #     return super().get(request, *args, **kwargs)
-
-
-
-@login_required
-def api_campagne_parente_info(request, campagne_id):
-    """Retourne les dates et visuels d'une campagne mère, pour héritage côté sous-campagne."""
-    try:
-        parent = Campagne.objects.get(pk=campagne_id, est_mere=True)
-    except Campagne.DoesNotExist:
-        return JsonResponse({'error': 'Campagne mère introuvable'}, status=404)
-
-    visuels = [
-        {
-            'id': v.pk,
-            'url': v.fichier.url,
-            'is_video': v.fichier.url.lower().endswith('.mp4'),
-        }
-        for v in parent.visuels.all()
-    ]
-
-    return JsonResponse({
-        'date_debut': parent.date_debut.isoformat() if parent.date_debut else None,
-        'date_fin': parent.date_fin.isoformat() if parent.date_fin else None,
-        'visuels': visuels,
-    })
-
 
 
 
@@ -5368,7 +5376,7 @@ class CampagneLancerView(StaffRequiredMixin, View):
         return redirect('campagne_detail', pk=pk)
 
 
-class CampagneDeleteView(StaffRequiredMixin, DeleteView):
+class CampagneDeleteView(AdminRequiredMixin, DeleteView):
     model = Campagne
     template_name = 'partials/confirm_delete.html'
 
@@ -5381,7 +5389,10 @@ class CampagneDeleteView(StaffRequiredMixin, DeleteView):
         self.object = campagne
         nom = str(campagne)
         try:
-            deleted_count, _ = campagne.delete()
+            with transaction.atomic():
+                deleted_count, _ = campagne.delete()
+                reouvrir_demande_sans_suite(campagne.exploitation_id)
+                transaction.on_commit(lambda: cache.delete('dashboard_alertes'))
         except ProtectedError:
             messages.error(request, "Cette campagne contient des documents de prestation et ne peut pas être supprimée.")
             return redirect('campagne_detail', pk=campagne.pk)
@@ -5400,6 +5411,8 @@ class CampagneDeleteView(StaffRequiredMixin, DeleteView):
         return redirect(self.get_success_url())
 
     def get_success_url(self):
+        if (campagne := getattr(self, 'object', None)) and campagne.exploitation_id:
+            return reverse('exploitation_detail', args=[campagne.exploitation_id], fragment='campagnes')
         return reverse('campagne_list')
 
     def get_context_data(self, **kwargs):
@@ -5409,7 +5422,7 @@ class CampagneDeleteView(StaffRequiredMixin, DeleteView):
             'header': 'Suppression de campagne',
             'message_title': 'Supprimer cette campagne ?',
             'message_body': 'Vous êtes sur le point de supprimer la campagne',
-            'hint': 'Toutes les réservations et le planning liés à cette campagne seront supprimés.',
+            'hint': 'Les supports seront libérés des occupations de cette campagne et son planning sera supprimé.',
             'confirm_label': 'Supprimer la campagne',
             'cancel_url': reverse('campagne_detail', kwargs={'pk': self.object.pk}),
         })
@@ -5968,6 +5981,25 @@ from django.core.exceptions import ValidationError
 
 
 
+def reouvrir_demande_sans_suite(exploitation_id):
+    if not exploitation_id:
+        return
+    DemandeReservation.objects.filter(
+        exploitation__pk=exploitation_id,
+        statut=DemandeReservation.STATUT_VALIDEE,
+        campagne__isnull=True,
+    ).filter(
+        Q(reservation__isnull=True) | Q(reservation__statut=STATUT_ANNULEE),
+        ~Exists(Reservation.objects.filter(exploitation_id=exploitation_id).exclude(statut=STATUT_ANNULEE)),
+        ~Exists(Campagne.objects.filter(exploitation_id=exploitation_id)),
+    ).update(
+        statut=DemandeReservation.STATUT_EN_COURS,
+        reservation=None, traite_le=None,
+        date_debut_blocage=None, date_fin_blocage=None, expiration_blocage=None,
+        updated_at=timezone.now(),
+    )
+
+
 class ReservationDeleteView(StaffRequiredMixin, DeleteView):
     model = Reservation
     pk_url_kwarg = 'resa_pk'
@@ -5979,7 +6011,17 @@ class ReservationDeleteView(StaffRequiredMixin, DeleteView):
         return qs.filter(client_id=self.kwargs.get('client_pk'))
 
     def get_success_url(self):
+        if self.object.exploitation_id:
+            return reverse('exploitation_detail', args=[self.object.exploitation_id])
         return reverse('client_detail', kwargs={'pk': self.object.client.pk})
+
+    @transaction.atomic
+    def form_valid(self, form):
+        exploitation_id = self.object.exploitation_id
+        response = super().form_valid(form)
+        reouvrir_demande_sans_suite(exploitation_id)
+        transaction.on_commit(lambda: cache.delete('dashboard_alertes'))
+        return response
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -5994,11 +6036,21 @@ class ReservationDeleteView(StaffRequiredMixin, DeleteView):
         return context
 
 
+def url_dossier_reservation(reservation):
+    return reverse('exploitation_detail', args=[reservation.exploitation_id], fragment=f'reservation-{reservation.pk}')
+
+
 class ReservationDetailView(ClientStaffRequiredMixin, DetailView):
     model = Reservation
     pk_url_kwarg = 'resa_pk'
     template_name = 'campaigns/reservation_detail.html'
     context_object_name = 'reservation'
+
+    def get(self, request, *args, **kwargs):
+        self.object = self.get_object()
+        if request.user.is_staff_regie_role and self.object.exploitation_id:
+            return redirect(url_dossier_reservation(self.object))
+        return self.render_to_response(self.get_context_data(object=self.object))
 
     def get_queryset(self):
         qs = super().get_queryset().select_related('client', 'created_by').prefetch_related('lignes__support', 'lignes__face')
@@ -6016,7 +6068,6 @@ class ReservationDetailView(ClientStaffRequiredMixin, DetailView):
             if demande_origine is None and reservation.exploitation_id:
                 demande_origine = reservation.exploitation.demande
             campagnes = list(reservation.campagnes_issues.exclude(statut=Campagne.STATUT_ANNULEE).order_by('date_debut', 'pk'))
-            reservation.a_une_campagne = bool(campagnes)
             prochaine_action, libelle_action = action_reservation(reservation, timezone.localdate())
             context.update({
                 'demande_origine': demande_origine,
@@ -6033,17 +6084,12 @@ class ReservationDetailView(ClientStaffRequiredMixin, DetailView):
         )
         return context
 
-    def _check_valider(self, request, reservation):
+    def _check_valider(self, reservation):
         """Retourne un message d'erreur si la validation est refusée, sinon None."""
         if reservation.statut != STATUT_EN_ATTENTE:
             return (
                 f"Cette réservation est au statut « {reservation.get_statut_display()} » "
                 f"et ne peut plus être validée."
-            )
-        if reservation.created_by_id and reservation.created_by_id == request.user.id:
-            return (
-                "Vous êtes à l'origine de cette réservation. Un autre membre de "
-                "l'équipe doit la valider (principe de double contrôle)."
             )
         return None
 
@@ -6072,7 +6118,7 @@ class ReservationDetailView(ClientStaffRequiredMixin, DetailView):
 
     # ── Validation ───────────────────────────────────────────────────────────
     def _traiter_validation(self, request, reservation, client_pk, resa_pk):
-        erreur = self._check_valider(request, reservation)
+        erreur = self._check_valider(reservation)
         if erreur:
             messages.error(request, erreur)
             return redirect('reservation_detail', client_pk=client_pk, resa_pk=resa_pk)
@@ -6086,7 +6132,7 @@ class ReservationDetailView(ClientStaffRequiredMixin, DetailView):
                     .select_related('created_by', 'client')
                     .get(pk=reservation.pk)
                 )
-                erreur = self._check_valider(request, reservation)
+                erreur = self._check_valider(reservation)
                 if erreur:
                     messages.error(request, erreur)
                     return redirect('reservation_detail', client_pk=client_pk, resa_pk=resa_pk)
@@ -6139,6 +6185,8 @@ class ReservationDetailView(ClientStaffRequiredMixin, DetailView):
                     update_fields.append('notes')
 
                 reservation.save(update_fields=update_fields)
+                reouvrir_demande_sans_suite(reservation.exploitation_id)
+                transaction.on_commit(lambda: cache.delete('dashboard_alertes'))
 
         except Exception as e:
             messages.error(request, f"Erreur lors de l'annulation : {str(e)}")
@@ -6254,6 +6302,8 @@ class ReservationRedirectView(LoginRequiredMixin, View):
     """
     def get(self, request, pk):
         reservation = get_object_or_404(Reservation, pk=pk)
+        if request.user.is_staff_regie_role and reservation.exploitation_id:
+            return redirect(url_dossier_reservation(reservation))
         return redirect('reservation_detail', client_pk=reservation.client_id, resa_pk=reservation.pk)
     
 class ReservationListView(StaffRequiredMixin, ClientSidePaginationMixin, SortableListMixin, ListView):
@@ -6531,7 +6581,9 @@ def api_check_dispo(request, client_pk):
     for face in faces:
         fid = face.pk
 
-        if face.etat == 'panne':
+        if face.support.etat == Support.ETAT_DEPLACEMENT:
+            result[fid] = {'statut': 'occupe', 'info': 'Support en déplacement'}
+        elif face.etat == 'panne':
             result[fid] = {'statut': 'panne', 'info': ''}
 
         elif fid in mes_faces:
@@ -6559,7 +6611,7 @@ def api_check_dispo(request, client_pk):
 
     if not show_occupant:
         for face_status in result.values():
-            if face_status['statut'] not in ('libre', 'panne'):
+            if face_status['statut'] not in ('libre', 'panne') and face_status['info'] != 'Support en déplacement':
                 face_status.update(statut='occupe', info='Occupé à cette période')
 
     payload = {'faces': result}
@@ -7563,6 +7615,7 @@ def recap_tarification_faces(
         total_affichage += affichage * quantite
         total_impression += montant_impression
         frais_lignes.append({
+            'ville': ville, 'code': cle,
             'label': libelle, 'quantite': quantite,
             'affichage': affichage, 'impression': impression,
             'total_affichage': affichage * quantite,
@@ -7832,6 +7885,33 @@ def recap_tarification_demande(demande, *, formats=None):
     )
 
 
+def reservations_client_pendant_demande(demande):
+    client_reservations = (
+        demande.client
+        if demande.client
+        and demande.client.type_entite == Client.TYPE_CLIENT
+        else None
+    ) or (
+        Client.objects.filter(
+            email__iexact=demande.email or '\0',
+            type_entite=Client.TYPE_CLIENT,
+        )
+        .order_by('pk')
+        .first()
+    )
+    return (
+        Reservation.objects.filter(
+            client=client_reservations,
+            statut__in=[STATUT_EN_ATTENTE, STATUT_CONFIRMEE],
+            date_debut__date__lte=demande.date_fin_souhaitee,
+            date_fin__date__gte=demande.date_debut_souhaitee,
+        )
+        .prefetch_related('lignes__support', 'lignes__face')
+        .order_by('date_debut', 'pk')
+        if client_reservations else Reservation.objects.none()
+    )
+
+
 class DemandeDetailView(LoginRequiredMixin, View):
     """Détail d'une demande : emplacements, période, contact, actions."""
     template_name = 'campaigns/demande_detail.html'
@@ -7849,6 +7929,9 @@ class DemandeDetailView(LoginRequiredMixin, View):
         if demande.est_nouvelle and not demande.token_partage:
             demande.marquer_en_cours(user=request.user)
 
+        if request.user.is_staff_regie_role and (dossier := getattr(demande, 'exploitation', None)):
+            return redirect('exploitation_detail', pk=dossier.pk)
+
         context = {
             'demande': demande,
             'faces_indisponibles': demande.ids_faces_indisponibles(),
@@ -7856,30 +7939,7 @@ class DemandeDetailView(LoginRequiredMixin, View):
             'confreres_lignes': lignes_recap_confreres(demande.panneaux_confreres, demande.tarifs_pour_transfert),
             'tarification': recap_tarification_demande(demande),
         }
-        client_reservations = (
-            demande.client
-            if demande.client
-            and demande.client.type_entite == Client.TYPE_CLIENT
-            else None
-        ) or (
-            Client.objects.filter(
-                email__iexact=demande.email or '\0',
-                type_entite=Client.TYPE_CLIENT,
-            )
-            .order_by('pk')
-            .first()
-        )
-        context['reservations_client_periode'] = (
-            Reservation.objects.filter(
-                client=client_reservations,
-                statut__in=[STATUT_EN_ATTENTE, STATUT_CONFIRMEE],
-                date_debut__date__lte=demande.date_fin_souhaitee,
-                date_fin__date__gte=demande.date_debut_souhaitee,
-            )
-            .prefetch_related('lignes__support', 'lignes__face')
-            .order_by('date_debut', 'pk')
-            if client_reservations else Reservation.objects.none()
-        )
+        context['reservations_client_periode'] = reservations_client_pendant_demande(demande)
         context['peut_modifier_demande'] = (
             request.user.is_staff_regie_role
             and demande.statut in (
@@ -8014,7 +8074,11 @@ class DemandeProlongerBlocageView(StaffRequiredMixin, View):
     @transaction.atomic
     def post(self, request, uuid):
         demande = get_object_or_404(DemandeReservation.objects.select_for_update(), uuid=uuid)
-        lien_detail = reverse('demande_detail', kwargs={'uuid': uuid}) + '#blocage-temporaire'
+        dossier = getattr(demande, 'exploitation', None)
+        lien_detail = (
+            reverse('exploitation_detail', args=[dossier.pk]) if dossier
+            else reverse('demande_detail', args=[uuid])
+        ) + '#blocage-temporaire'
         if not (demande.peut_etre_traitee or demande.statut == DemandeReservation.STATUT_BROUILLON):
             messages.error(request, "Cette demande est clôturée. Le blocage ne peut plus être modifié.")
             return redirect(lien_detail)
@@ -8061,18 +8125,32 @@ class DemandeValiderView(LoginRequiredMixin, View):
     def get(self, request, uuid):
         if not request.user.is_staff_regie_role:
             return redirect('demande_detail', uuid=uuid)
-        demande = get_object_or_404(DemandeReservation, uuid=uuid)
+        demande = get_object_or_404(
+            DemandeReservation.objects.select_related('client', 'agence', 'exploitation')
+            .prefetch_related('faces_souhaitees__support', 'supports_souhaites'),
+            uuid=uuid,
+        )
         if not demande.peut_etre_traitee:
             messages.error(request, 'Cette demande a déjà été traitée.')
             return redirect('demande_detail', uuid=uuid)
-        return render(request, 'campaigns/demande_reservation_confirmation.html', {'demande': demande})
+        return render(request, 'campaigns/demande_reservation_confirmation.html', {
+            'demande': demande,
+            'emplacements_confreres': lignes_recap_confreres(demande.panneaux_confreres),
+            'tarification': recap_tarification_demande(demande),
+        })
 
     def post(self, request, uuid):
+        if not request.user.is_staff_regie_role:
+            raise PermissionDenied
         try:
             with transaction.atomic():
                 demande = get_object_or_404(DemandeReservation.objects.select_for_update(), uuid=uuid)
                 if not demande.peut_etre_traitee:
                     messages.error(request, "Cette demande a déjà été traitée.")
+                    return redirect('demande_detail', uuid=uuid)
+                dossier = demande.exploitation
+                if dossier.reservations.exclude(statut=STATUT_ANNULEE).exists():
+                    messages.error(request, "Une réservation existe déjà pour cette demande.")
                     return redirect('demande_detail', uuid=uuid)
 
                 partenaire = statut_validation_confreres(demande)
@@ -8142,6 +8220,7 @@ class DemandeValiderView(LoginRequiredMixin, View):
                     client=client,
                     date_debut=date_debut_dt,
                     date_fin=date_fin_dt,
+                    statut=STATUT_CONFIRMEE,
                     prix_faces_par_format=demande.tarifs_pour_transfert,
                     tarif_faces_par_periode=demande.tarif_faces_par_periode,
                     prix_affichage=demande.prix_affichage,
@@ -8171,7 +8250,7 @@ class DemandeValiderView(LoginRequiredMixin, View):
             total_faces = len(faces) + sum(ligne['nombre_faces'] for ligne in panneaux_confreres)
             messages.success(
                 request,
-                f"Demande {demande.reference} validée. Réservation {reservation.reference} créée "
+                f"Demande {demande.reference} validée. Réservation {reservation.reference} confirmée "
                 f"({total_faces} face{'s' if total_faces > 1 else ''})."
             )
 
@@ -8219,6 +8298,77 @@ class DemandeValiderView(LoginRequiredMixin, View):
             )
         except Exception as exc:
             logger.error("Email staff (validation) échoué pour demande %s : %s", demande.reference, exc)
+
+
+class DemandeSuppressionView(AdminRequiredMixin, View):
+    template_name = 'campaigns/demandes_suppression.html'
+
+    @staticmethod
+    def elements_lies(demande):
+        dossier = getattr(demande, 'exploitation', None)
+        liens = []
+        if demande.campagne_id or (dossier and dossier.campagnes.exists()):
+            liens.append('Campagne')
+        if demande.reservation_id or (dossier and dossier.reservations.exists()):
+            liens.append('Réservation')
+        return liens
+
+    def confirmation(self, request, demandes, individuelle=False):
+        lignes = [(demande, self.elements_lies(demande)) for demande in demandes]
+        return render(request, self.template_name, {
+            'demandes': lignes,
+            'peut_supprimer': any(not liens for _, liens in lignes),
+            'individuelle': individuelle,
+        })
+
+    def get(self, request, uuid_demande=None):
+        if uuid_demande is None:
+            return redirect('demandes_liste')
+        demande = get_object_or_404(DemandeReservation, uuid=uuid_demande)
+        return self.confirmation(request, [demande], individuelle=True)
+
+    @transaction.atomic
+    def post(self, request, uuid_demande=None):
+        if uuid_demande is None:
+            try:
+                references = {uuid.UUID(valeur) for valeur in request.POST.getlist('demandes')}
+            except ValueError:
+                messages.error(request, 'La sélection de demandes est invalide.')
+                return redirect('demandes_liste')
+        else:
+            references = {uuid_demande}
+        demandes = DemandeReservation.objects.filter(uuid__in=references).order_by('pk')
+        if uuid_demande is None and request.POST.get('action') != 'supprimer':
+            if not demandes.exists():
+                messages.warning(request, 'Sélectionnez au moins une demande.')
+                return redirect('demandes_liste')
+            return self.confirmation(request, demandes)
+
+        supprimees = 0
+        bloquees = []
+        for demande in demandes.select_for_update():
+            if self.elements_lies(demande):
+                bloquees.append(demande.reference)
+                continue
+            try:
+                with transaction.atomic():
+                    log_action(request, AuditLog.ACTION_DELETE, 'demande', obj=demande,
+                               detail=f'Suppression de la demande {demande.reference}')
+                    demande.delete()
+            except ProtectedError:
+                bloquees.append(demande.reference)
+            else:
+                supprimees += 1
+        if supprimees:
+            transaction.on_commit(lambda: cache.delete('dashboard_alertes'))
+            messages.success(request, f'Demandes supprimées : {supprimees}.')
+        if bloquees:
+            messages.error(request, f'Supprimez d’abord les éléments liés aux demandes suivantes : {", ".join(bloquees)}.')
+        if not supprimees and not bloquees:
+            messages.info(request, 'Les demandes sélectionnées ont déjà été supprimées.')
+        if uuid_demande and bloquees:
+            return redirect('demande_supprimer', uuid_demande=uuid_demande)
+        return redirect('demandes_liste')
 
 
 class DemandeRefuserView(LoginRequiredMixin, View):

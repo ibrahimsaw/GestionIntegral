@@ -7,132 +7,76 @@
   <i class="bi bi-tools me-2" style="color:var(--color-primary)"></i>Interventions de Maintenance
 {% endblock %}
 
+{% block extra_head %}
+  <link rel="stylesheet" href="{% static 'css/gestion-listes.css' %}">
+  <link rel="stylesheet" href="{% static 'css/exploitation-recap.css' %}">
+{% endblock %}
+
 {% block topbar_actions %}
-  <div class="d-flex flex-wrap gap-2">
-    <a href="{% url 'periodes_panne_liste' %}" class="btn btn-outline-danger btn-sm shadow-sm px-3 d-flex align-items-center gap-1">
-      <i class="bi bi-clock-history"></i>
-      <span class="d-none d-md-inline">Périodes de panne</span>
-    </a>
-    <a href="{% url 'maintenance_create' %}" class="btn btn-primary btn-sm shadow-sm px-3 d-flex align-items-center gap-1">
-      <i class="bi bi-plus-lg"></i>
-      <span class="d-none d-md-inline">Nouvelle maintenance</span>
-    </a>
-  </div>
+  {% if user.is_staff_regie_role or user.is_technicien_role %}
+    <div class="support-topbar-actions" role="group" aria-label="Actions sur les supports">
+      <a href="{% url 'maintenance_create' %}" class="support-topbar-action support-topbar-primary" title="Ajouter un support">
+          <i class="bi bi-plus-lg" aria-hidden="true"></i>
+          <span class="support-topbar-label">Ajouter une intervention</span>
+        </a>
+    </div>
+  {% endif %}
 {% endblock %}
 
 {% block content %}
-
-{# ═══════════════════════════════════════════ #}
-{# ── BANNIÈRE HÉRO DU MODULE MAINTENANCE ── #}
-{# ═══════════════════════════════════════════ #}
-<div class="cl-hero mb-4">
-  <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
-    <div>
-      <div class="cl-hero-title">
-        <i class="bi bi-tools me-2"></i>Maintenance & Santé du Réseau
-      </div>
-      <div class="cl-hero-sub">
-        Supervision opérationnelle des interventions, réparations de faces et suivi technique du parc.
-      </div>
-    </div>
-    <div class="d-flex gap-2 flex-wrap align-items-center d-inline d-md-none me-1">
-      <a href="{% url 'periodes_panne_liste' %}" class="btn btn-outline-light shadow-sm d-flex align-items-center gap-1" style="font-weight: 600;">
-        <i class="bi bi-clock-history me-1"></i>
-        <span>Périodes de panne</span>
-      </a>
-      <a href="{% url 'maintenance_create' %}" class="btn btn-light shadow-sm d-flex align-items-center gap-1" style="font-weight: 700; color: #932e2b;">
-        <i class="bi bi-plus-lg me-1"></i>
-        <span>Nouvelle intervention</span>
-      </a>
-    </div>
-  </div>
-</div>
-
-{# ═══════════════════════════════════════════ #}
-{# ── RUBAN DE 4 CARTES KPI STATISTIQUES ── #}
-{# ═══════════════════════════════════════════ #}
-<div class="row g-3 mb-4">
-  {# 1. Total Interventions #}
-  <div class="col-6 col-md-3">
-    <div class="cl-kpi-card">
-      <div class="cl-kpi-icon" style="background:#eff6ff; color:#2563eb; border:1px solid #dbeafe;">
-        <i class="bi bi-tools"></i>
-      </div>
+<div class="dl exploitation-recap">
+  <header class="dl-intro" data-rubrique-bandeau="maintenance">
+    <div class="dl-intro-main">
+      <span class="dl-intro-icon"><i class="bi bi-tools" aria-hidden="true"></i></span>
       <div>
-        <div class="cl-kpi-val">{{ kpi_total|default:0 }}</div>
-        <div class="cl-kpi-lbl">Total Interventions</div>
+        <h1>Maintenances</h1>
+
       </div>
     </div>
-  </div>
-
-  {# 2. Opérationnels (Bon) #}
-  <div class="col-6 col-md-3">
-    <div class="cl-kpi-card">
-      <div class="cl-kpi-icon" style="background:#ecfdf5; color:#059669; border:1px solid #d1fae5;">
-        <i class="bi bi-check-circle-fill"></i>
-      </div>
-      <div>
-        <div class="cl-kpi-val" style="color:#059669;">{{ kpi_operationnels|default:0 }}</div>
-        <div class="cl-kpi-lbl">Remis en Service</div>
-      </div>
+  </header>
+  <section class="dr-kpis" aria-label="Indicateurs">
+    <div class="dr-kpi">
+      <span class="dr-kpi-icon"><i class="bi bi-tools" aria-hidden="true"></i></span>
+      <div><span class="dr-kpi-label">Interventions</span><span class="dr-kpi-value">{{ kpi_total|default:0 }}</span></div>
     </div>
-  </div>
-
-  {# 3. Signalements #}
-  <div class="col-6 col-md-3">
-    <div class="cl-kpi-card">
-      <div class="cl-kpi-icon" style="background:#fffbeb; color:#d97706; border:1px solid #fef3c7;">
-        <i class="bi bi-wrench"></i>
-      </div>
-      <div>
-        <div class="cl-kpi-val" style="color:#d97706;">{{ kpi_en_maintenance|default:0 }}</div>
-        <div class="cl-kpi-lbl">Signal</div>
-      </div>
+    <div class="dr-kpi">
+      <span class="dr-kpi-icon bg-success-subtle text-success-emphasis"><i class="bi bi-check-circle" aria-hidden="true"></i></span>
+      <div><span class="dr-kpi-label">Remis en service</span><span class="dr-kpi-value">{{ kpi_operationnels|default:0 }}</span></div>
     </div>
-  </div>
-
-  {# 4. Pannes actives / Alertes #}
-  <div class="col-6 col-md-3">
-    <div class="cl-kpi-card">
-      <div class="cl-kpi-icon" style="background:#fef2f2; color:#dc2626; border:1px solid #fee2e2;">
-        <i class="bi bi-exclamation-triangle-fill"></i>
-      </div>
-      <div>
-        <div class="cl-kpi-val" style="color:#dc2626;">{{ kpi_pannes_actives|default:0 }}</div>
-        <div class="cl-kpi-lbl">Supports en Panne</div>
-      </div>
+    <div class="dr-kpi">
+      <span class="dr-kpi-icon bg-warning-subtle text-warning-emphasis"><i class="bi bi-wrench" aria-hidden="true"></i></span>
+      <div><span class="dr-kpi-label">Signalements</span><span class="dr-kpi-value">{{ kpi_en_maintenance|default:0 }}</span></div>
     </div>
-  </div>
-</div>
-
-{# ═══════════════════════════════════════════ #}
-{# ── SECTION FILTRES RAPIDES & AVANCÉS ── #}
-{# ═══════════════════════════════════════════ #}
-<div class="card filter-card mb-4">
-  <div class="card-body p-3 p-lg-4">
+    <div class="dr-kpi">
+      <span class="dr-kpi-icon bg-danger-subtle text-danger-emphasis"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i></span>
+      <div><span class="dr-kpi-label">Supports en panne</span><span class="dr-kpi-value">{{ kpi_pannes_actives|default:0 }}</span></div>
+    </div>
+  </section>
+<div class="dl-card mb-3">
+  <div class="p-3">
     
     {# Filtres rapides par statut #}
-    <div class="d-flex flex-wrap gap-2 mb-3 pb-3 border-bottom align-items-center">
+    <div class="dl-tabs">
       <span class="small text-muted fw-bold me-2" style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.5px;">Statut :</span>
       <a href="?{% if request.GET.support %}support={{ request.GET.support }}&{% endif %}{% if request.GET.face %}face={{ request.GET.face }}&{% endif %}{% if request.GET.technicien %}technicien={{ request.GET.technicien }}&{% endif %}"
-         class="cpl-tab-btn {% if not request.GET.etat %}active{% endif %}">
+         class="dl-tab {% if not request.GET.etat %}is-active{% endif %}">
         <i class="bi bi-grid-fill"></i>Tous
-        <span class="cpl-tab-badge">{{ kpi_total|default:0 }}</span>
+        <span class="dl-tab-count">{{ kpi_total|default:0 }}</span>
       </a>
       <a href="?etat=bon{% if request.GET.support %}&support={{ request.GET.support }}{% endif %}{% if request.GET.face %}&face={{ request.GET.face }}{% endif %}{% if request.GET.technicien %}&technicien={{ request.GET.technicien }}{% endif %}"
-         class="cpl-tab-btn {% if request.GET.etat == 'bon' %}active{% endif %}">
+         class="dl-tab {% if request.GET.etat == 'bon' %}is-active{% endif %}">
         <i class="bi bi-check-circle-fill text-success"></i>Opérationnels
-        <span class="cpl-tab-badge">{{ kpi_operationnels|default:0 }}</span>
+        <span class="dl-tab-count">{{ kpi_operationnels|default:0 }}</span>
       </a>
       <a href="?etat=a_maintenir{% if request.GET.support %}&support={{ request.GET.support }}{% endif %}{% if request.GET.face %}&face={{ request.GET.face }}{% endif %}{% if request.GET.technicien %}&technicien={{ request.GET.technicien }}{% endif %}"
-         class="cpl-tab-btn {% if request.GET.etat == 'a_maintenir' %}active{% endif %}">
+         class="dl-tab {% if request.GET.etat == 'a_maintenir' %}is-active{% endif %}">
         <i class="bi bi-wrench text-warning"></i>Signal
-        <span class="cpl-tab-badge">{{ kpi_en_maintenance|default:0 }}</span>
+        <span class="dl-tab-count">{{ kpi_en_maintenance|default:0 }}</span>
       </a>
       <a href="?etat=panne{% if request.GET.support %}&support={{ request.GET.support }}{% endif %}{% if request.GET.face %}&face={{ request.GET.face }}{% endif %}{% if request.GET.technicien %}&technicien={{ request.GET.technicien }}{% endif %}"
-         class="cpl-tab-btn {% if request.GET.etat == 'panne' %}active{% endif %}">
+         class="dl-tab {% if request.GET.etat == 'panne' %}is-active{% endif %}">
         <i class="bi bi-exclamation-triangle-fill text-danger"></i>En Panne
-        <span class="cpl-tab-badge">{{ kpi_en_panne|default:0 }}</span>
+        <span class="dl-tab-count">{{ kpi_en_panne|default:0 }}</span>
       </a>
     </div>
 
@@ -220,11 +164,11 @@
 {# ═══════════════════════════════════════════ #}
 {% if maintenances %}
 <div data-client-pagination data-page-size="20">
-<div class="card table-custom-card">
-  <div class="card-header bg-white py-3 px-4 d-flex align-items-center justify-content-between flex-wrap gap-2 border-bottom">
+<div class="dl-card">
+  <div class="dl-card-head flex-wrap gap-2">
     <div class="d-flex align-items-center gap-2">
-      <h6 class="mb-0 fw-bold text-dark">Rapports d'intervention</h6>
-      <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2.5 py-1 font-monospace" style="font-size: 0.75rem;">
+      <h2 class="h6 mb-0 fw-bold text-dark">Interventions et incidents</h2>
+      <span class="dl-count">
         {{ page_obj.paginator.count }} résultat{{ page_obj.paginator.count|pluralize }}
       </span>
     </div>
@@ -234,7 +178,7 @@
   </div>
 
   <div class="table-responsive">
-    <table class="table table-hover mb-0 align-middle table-supports">
+    <table class="table dl-table mb-0 align-middle">
       <thead>
         <tr>
           <th class="ps-4">Support & Emplacement</th>
@@ -248,10 +192,10 @@
       </thead>
       <tbody data-client-pagination-group>
         {% for m in maintenances %}
-        <tr data-client-page-item class="support-row">
+        <tr data-client-page-item class="dl-row {% if m.etat_apres == 'bon' %}dl-st-validee{% elif m.etat_apres == 'panne' %}dl-st-refusee{% else %}dl-st-nouvelle{% endif %}">
           <!-- Support -->
-          <td class="ps-4">
-            <a href="{% url 'support_detail' m.support.uuid %}" class="code-primary text-decoration-none fw-bold">
+          <td>
+            <a href="{% url 'support_detail' m.support.uuid %}" class="dl-ref">
               {{ m.support.code }}
             </a>
             <div class="fw-semibold text-dark small mt-1">{{ m.support.nom }}</div>
@@ -324,6 +268,8 @@
               <span class="badge bs-panne">
                 <i class="bi bi-exclamation-triangle-fill me-1"></i>En panne
               </span>
+            {% elif m.etat_apres == 'deplacement' %}
+              <span class="badge bg-secondary-subtle text-secondary-emphasis">En déplacement</span>
             {% else %}
               <span class="text-muted">—</span>
             {% endif %}
@@ -331,6 +277,7 @@
 
           <!-- Description -->
           <td>
+            {% if m.nature %}<div class="small fw-semibold mb-1">{{ m.get_nature_display }}</div>{% endif %}
             <div class="text-dark text-truncate" style="max-width:260px; font-size:0.82rem;" title="{{ m.description }}">
               {{ m.description|default:"Intervention technique de routine" }}
             </div>
@@ -373,7 +320,7 @@
 </div>
 
 {% else %}
-<div class="card table-custom-card">
+<div class="dl-card">
   <div class="card-body text-center py-5 text-muted">
     <div class="py-4">
       <i class="bi bi-tools text-muted d-block mb-3" style="font-size: 2.5rem; opacity: 0.4;"></i>
@@ -392,5 +339,5 @@
   </div>
 </div>
 {% endif %}
-
+</div>
 {% endblock %}

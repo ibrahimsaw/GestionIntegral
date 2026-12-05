@@ -1,0 +1,49 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Supprimer des demandes · Integral{% endblock %}
+{% block topbar_title %}<i class="bi bi-trash me-2" aria-hidden="true"></i>Supprimer des demandes{% endblock %}
+{% block extra_head %}
+  <link rel="stylesheet" href="{% static 'css/gestion-listes.css' %}">
+{% endblock %}
+
+{% block content %}
+<div class="dl">
+  <header class="dl-intro" data-rubrique-bandeau="demande">
+    <div class="dl-intro-main">
+      <span class="dl-intro-icon"><i class="bi bi-trash" aria-hidden="true"></i></span>
+      <div><h1>{% if individuelle %}Supprimer la demande{% else %}Supprimer les demandes sélectionnées{% endif %}</h1></div>
+    </div>
+  </header>
+
+  <section class="dl-card" aria-labelledby="suppression-demandes-titre">
+    <div class="dl-card-head">
+      <h2 class="h6 mb-0" id="suppression-demandes-titre"><i class="bi bi-file-earmark-text" aria-hidden="true"></i>Demandes à vérifier</h2>
+    </div>
+    <div class="table-responsive">
+      <table class="table dl-table align-middle mb-0">
+        <thead><tr><th scope="col">Demande</th><th scope="col">Suppression</th></tr></thead>
+        <tbody>
+          {% for demande, liens in demandes %}
+            <tr class="dl-row {% if liens %}dl-st-refusee{% else %}dl-st-en_cours{% endif %}">
+              <td><a class="dl-ref" href="{% url 'demande_detail' demande.uuid %}">{{ demande.reference }}</a></td>
+              <td>{% if liens %}<span class="fw-semibold">À supprimer d’abord</span><div class="dl-sub">{{ liens|join:" · " }}</div>{% else %}<span class="dl-pill">Sera supprimée</span>{% endif %}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <form method="post" class="d-flex flex-wrap align-items-center justify-content-between gap-2 p-3 border-top">
+      {% csrf_token %}
+      <a class="btn btn-outline-secondary" href="{% url 'demandes_liste' %}"><i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Retour aux demandes</a>
+      {% if peut_supprimer %}
+        {% for demande, liens in demandes %}
+          {% if not liens %}<input type="hidden" name="demandes" value="{{ demande.uuid }}">{% endif %}
+        {% endfor %}
+        <button class="btn btn-danger" type="submit" name="action" value="supprimer">Confirmer la suppression définitive</button>
+      {% endif %}
+    </form>
+  </section>
+</div>
+{% endblock %}

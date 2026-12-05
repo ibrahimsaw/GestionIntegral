@@ -2,6 +2,7 @@ from django.urls import path
 from .views import *
 from . import confrere_views
 from . import screen_operations_views as operations
+from . import maintenance_purchase_views as purchases
 
 urlpatterns = [
     path('confreres/dossiers/<int:pk>/', confrere_views.DossierConfrereView.as_view(), name='confrere_dossier'),
@@ -45,6 +46,12 @@ urlpatterns = [
     path('<uuid:uuid>/supprimer/', SupportDeleteView.as_view(), name='support_delete'),
     path('maintenances/',                    MaintenanceListView.as_view(),   name='maintenance_list'),
     path('maintenances/<int:pk>/',           MaintenanceDetailView.as_view(), name='maintenance_detail'),
+    path('maintenances/<int:pk>/commandes/creer/', purchases.MaintenancePurchaseCreateView.as_view(), name='maintenance_purchase_create'),
+    path('maintenances/<int:pk>/commandes/<int:order_pk>/', purchases.MaintenancePurchaseDetailView.as_view(), name='maintenance_purchase_detail'),
+    path('maintenances/<int:pk>/commandes/<int:order_pk>/modifier/', purchases.MaintenancePurchaseCreateView.as_view(), name='maintenance_purchase_edit'),
+    path('maintenances/<int:pk>/commandes/<int:order_pk>/annuler/', purchases.MaintenancePurchaseCancelView.as_view(), name='maintenance_purchase_cancel'),
+    path('maintenances/<int:pk>/commandes/<int:order_pk>/supprimer/', purchases.MaintenancePurchaseDeleteView.as_view(), name='maintenance_purchase_delete'),
+    path('maintenances/<int:pk>/commandes/<int:order_pk>/pdf/', purchases.MaintenancePurchaseDownloadView.as_view(), name='maintenance_purchase_pdf'),
     path('maintenances/<int:pk>/reparation-rapide/', MaintenanceQuickRepairView.as_view(), name='maintenance_quick_repair'),
     path('maintenances/<int:pk>/demarrer-reparation/', MaintenanceStartRepairView.as_view(), name='maintenance_start_repair'),
     path('maintenances/creer/',              MaintenanceCreateView.as_view(), name='maintenance_create'),

@@ -5,77 +5,57 @@
 {% block topbar_actions_classes %}support-topbar-slot{% endblock %}
 {% block topbar_actions %}
   {% if user.is_staff_regie_role or user.is_technicien_role %}
-  <a href="{% url 'screen_operations_dashboard' %}" class="support-topbar-action" title="Exploitation des écrans">
-    <i class="bi bi-tools" aria-hidden="true"></i>
-    <span class="support-topbar-label">Exploitation des écrans</span>
-  </a>
-  {% endif %}
-  {% if user.is_staff_regie_role %}
-  <div class="support-topbar-actions" role="group" aria-label="Actions sur les supports">
-    <a href="{% url 'support_deletion_requests' %}" class="support-topbar-action{% if pending_deletion_count %} has-pending{% endif %}" aria-label="Demandes à approuver{% if pending_deletion_count %} ({{ pending_deletion_count }}){% endif %}" title="Demandes à approuver">
-      <i class="bi bi-shield-check" aria-hidden="true"></i>
-      <span class="support-topbar-label">Approbations</span>
-      {% if pending_deletion_count %}<span class="support-topbar-count" aria-hidden="true">{{ pending_deletion_count }}</span>{% endif %}
-    </a>
-    <a href="{% url 'supports_report' %}" class="support-topbar-action" aria-label="Rapport des supports" title="Rapport des supports">
-      <i class="bi bi-file-earmark-bar-graph" aria-hidden="true"></i>
-      <span class="support-topbar-label">Rapport des supports</span>
-    </a>
-    <a href="{% url 'support_create' %}{% if category_f == 'Marché' or type_panneau_f == 'Marché' or type_panneau_f == 'marche' %}?type=marche{% elif category_f == 'Ecran' or type_f == 'ecran' %}?type=ecran{% else %}?type=panneau{% endif %}" class="support-topbar-action support-topbar-primary" title="Ajouter un support">
-      <i class="bi bi-plus-lg" aria-hidden="true"></i>
-      <span class="support-topbar-label">{% if category_f == 'Marché' or type_panneau_f == 'Marché' or type_panneau_f == 'marche' %}Ajouter un marché{% elif category_f == 'Ecran' or type_f == 'ecran' %}Ajouter un écran{% elif type_f == 'panneau' %}Ajouter un panneau{% else %}Ajouter un support{% endif %}</span>
-    </a>
-  </div>
+    <div class="support-topbar-actions" role="group" aria-label="Actions sur les supports">
+      <a href="{% url 'screen_operations_dashboard' %}" class="support-topbar-action" title="Exploitation des écrans">
+        <i class="bi bi-tools" aria-hidden="true"></i>
+        <span class="support-topbar-label">Exploitation des écrans</span>
+      </a>
+      {% if user.is_staff_regie_role %}
+        <a href="{% url 'support_deletion_requests' %}" class="support-topbar-action{% if pending_deletion_count %} has-pending{% endif %}" aria-label="Demandes à approuver{% if pending_deletion_count %} ({{ pending_deletion_count }}){% endif %}" title="Demandes à approuver">
+          <i class="bi bi-shield-check" aria-hidden="true"></i>
+          <span class="support-topbar-label">Approbations</span>
+          {% if pending_deletion_count %}<span class="support-topbar-count" aria-hidden="true">{{ pending_deletion_count }}</span>{% endif %}
+        </a>
+        <a href="{% url 'support_create' %}{% if category_f == 'Marché' or type_panneau_f == 'Marché' or type_panneau_f == 'marche' %}?type=marche{% elif category_f == 'Ecran' or type_f == 'ecran' %}?type=ecran{% else %}?type=panneau{% endif %}" class="support-topbar-action support-topbar-primary" title="Ajouter un support">
+          <i class="bi bi-plus-lg" aria-hidden="true"></i>
+          <span class="support-topbar-label">{% if category_f == 'Marché' or type_panneau_f == 'Marché' or type_panneau_f == 'marche' %}Ajouter un marché{% elif category_f == 'Ecran' or type_f == 'ecran' %}Ajouter un écran{% elif type_f == 'panneau' %}Ajouter un panneau{% else %}Ajouter un support{% endif %}</span>
+        </a>
+      {% endif %}
+    </div>
   {% endif %}
 {% endblock %}
 {% block page_toolbar %}{% endblock %}
 
 {% block extra_head %}
-<link rel="stylesheet" href="{% static 'css/gestion-listes.css' %}?v=20261202-support-layout">
+<link rel="stylesheet" href="{% static 'css/gestion-listes.css' %}?v=support-ville-onglets">
 {% endblock %}
 
 {% block content %}
 
 <div class="dl dl-supports">
+{% with is_type_filtered=type_f|default:category_f|default:type_panneau_f %}
+<form method="get" id="support-filter-form" class="dl-support-filter-form">
   {# ── En-tête partagé ── #}
   <header class="dl-intro" data-rubrique-bandeau="support">
     <div class="dl-intro-main">
       <span class="dl-intro-icon" aria-hidden="true"><i class="bi bi-signpost-2"></i></span>
-      <div>
-        <div class="dl-intro-eyebrow">Espace de gestion</div>
-        <h1>Inventaire &amp; parc des supports</h1>
-        <p>Consultez et supervisez l'ensemble de vos supports d'affichage : panneaux, écrans numériques et marchés.</p>
-      </div>
+      <h1 class="mb-0">Inventaire des supports</h1>
     </div>
-    <div class="dl-total">
-      <span class="dl-total-icon" aria-hidden="true"><i class="bi bi-signpost-2"></i></span>
-      <div>
-        <strong>{{ supports|length }}</strong>
-        <span class="dl-total-label">support{{ supports|length|pluralize }} affiché{{ supports|length|pluralize }}</span>
-      </div>
-    </div>
+    {% for filtre in filtres_supports %}
+      {% if filtre.nom == 'ville' %}
+        {% include 'inventory/includes/support_filter_tabs.html' with filtre=filtre dans_bandeau=True only %}
+      {% endif %}
+    {% endfor %}
   </header>
 
-{# ── Déterminer si le type est filtré ── #}
-{% with is_type_filtered=type_f|default:category_f|default:type_panneau_f %}
-
 {# ── SECTION FILTRES ── #}
-    <form method="get" id="support-filter-form" class="dl-support-filter-form">
       {% for nom, valeur in filtres_supports_masques.items %}
       <input type="hidden" name="{{ nom }}" value="{{ valeur }}">
       {% endfor %}
       {% for filtre in filtres_supports %}
-      <div class="dl-support-filter-group">
-        <span id="support-filter-{{ filtre.nom }}-label" class="dl-support-filter-label">{{ filtre.titre }}</span>
-        <div class="dl-tabs dl-support-filter-tabs" role="radiogroup" aria-labelledby="support-filter-{{ filtre.nom }}-label">
-          {% for valeur, libelle, compte in filtre.onglets %}
-          <input class="btn-check" type="radio" name="{{ filtre.nom }}" id="support-{{ filtre.identifiant }}-{{ forloop.counter }}" value="{{ valeur }}" {% if filtre.actif == valeur %}checked{% endif %}>
-          <label class="dl-tab" for="support-{{ filtre.identifiant }}-{{ forloop.counter }}">
-            {{ libelle }} <span class="dl-tab-count">{{ compte }}</span>
-          </label>
-          {% endfor %}
-        </div>
-      </div>
+        {% if filtre.nom != 'ville' %}
+          {% include 'inventory/includes/support_filter_tabs.html' with filtre=filtre only %}
+        {% endif %}
       {% endfor %}
 
     </form>

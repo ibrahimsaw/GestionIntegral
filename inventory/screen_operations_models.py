@@ -66,6 +66,7 @@ PARENT_TYPES = {child: parent for parent, children in EQUIPMENT_TYPES.items() fo
 class ScreenOperation(models.Model):
     class Kind(models.TextChoices):
         FAILURE = 'panne', 'Panne'
+        SIGNAL = 'constat', 'Constat ou signalement'
         SERVICE = 'entretien', 'Entretien'
         FUEL = 'carburant', 'Carburant'
         ELECTRICITY = 'electricite', 'Électricité'

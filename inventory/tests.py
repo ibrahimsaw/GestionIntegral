@@ -34,6 +34,8 @@ from inventory.models import (
     Marche,
     Maintenance,
     ObjectifSpotsEcranAnnuel,
+    ScreenEquipment,
+    ScreenOperation,
     Support,
     SupportDeletionRequest,
 )
@@ -1066,163 +1068,102 @@ class RepairStartTrackingTests(TestCase):
 
 
 class PreventiveMaintenanceStateTests(TestCase):
-    def test_new_maintenance_applies_only_to_checked_panel_faces(self):
+    def test_screen_signal_can_target_an_installed_equipment(self):
+        admin = get_user_model().objects.create_user(username='screen-signal-admin', role='admin')
+        self.client.force_login(admin)
+        screen = Support.objects.create(
+            code='SCREEN-SIGNAL', nom='Écran test', type_support=Support.TYPE_ECRAN,
+            latitude=12.34, longitude=-1.52,
+        )
+        equipment = ScreenEquipment.objects.create(
+            screen=screen, kind=ScreenEquipment.Kind.COMPUTER,
+            presence=ScreenEquipment.Presence.PRESENT, name='Ordinateur de test',
+        )
+        url = reverse('maintenance_create', args=[screen.pk])
+        response = self.client.get(url)
+        self.assertContains(response, 'Ordinateur de test')
+        response = self.client.post(url, {
+            'support': screen.pk, 'equipment': equipment.pk, 'nature': Maintenance.Nature.CONSTAT,
+            'effectue_par': admin.pk, 'date_intervention': '2026-10-24T10:00',
+        })
+        report = screen.maintenances.get()
+        self.assertRedirects(response, reverse('maintenance_detail', args=[report.pk]))
+        self.assertEqual(report.equipment, equipment)
+        self.assertEqual(report.etat_apres, Maintenance.ETAT_A_MAINTENIR)
+        self.assertEqual(report.equipment_operation.kind, ScreenOperation.Kind.SIGNAL)
+        screen.refresh_from_db()
+        self.assertEqual(screen.etat, Support.ETAT_BON)
+
+    def test_new_maintenance_applies_to_the_whole_panel(self):
         panel = Support.objects.create(
-            code='MAINT-SELECTED-FACES',
-            nom='Panneau avec faces sélectionnées',
-            type_support=Support.TYPE_PANNEAU,
-            latitude=12.34,
-            longitude=-1.52,
+            code='MAINT-WHOLE-PANEL', nom='Panneau', type_support=Support.TYPE_PANNEAU,
+            latitude=12.34, longitude=-1.52,
         )
-        face_a = FacePanneau.objects.create(support=panel, label='A')
-        face_b = FacePanneau.objects.create(support=panel, label='B')
-        user = get_user_model().objects.create_user(
-            username='maintenance-admin',
-            password='test-password',
-            role='admin',
-        )
+        face = FacePanneau.objects.create(support=panel, label='A')
+        FacePanneau.objects.create(support=panel, label='B')
+        user = get_user_model().objects.create_user(username='maintenance-whole-panel', role='admin')
         self.client.force_login(user)
+        url = reverse('maintenance_create', args=[panel.pk])
+        form = self.client.get(url)
+        self.assertContains(form, 'Nature du rapport')
+        self.assertContains(form, 'Rapport et ')
+        self.assertNotContains(form, 'Face A')
+        self.assertNotContains(form, 'etat_face_')
+        fields = {
+            'support': panel.pk, 'effectue_par': user.pk, 'date_intervention': '2026-10-24T10:00',
+            'nature': Maintenance.Nature.PANNE,
+            'face': face.pk, f'etat_face_{face.pk}': Support.ETAT_PANNE,
+        }
+        fields['etat_apres'] = Support.ETAT_BON
+        self.assertEqual(self.client.post(url, fields).status_code, 302)
+        report = panel.maintenances.get()
+        self.assertIsNone(report.face_id)
+        self.assertEqual(report.nature, Maintenance.Nature.PANNE)
+        self.assertEqual(report.etat_apres, Maintenance.ETAT_PANNE)
+        panel.refresh_from_db()
+        self.assertEqual(panel.etat, Support.ETAT_PANNE)
 
-        response = self.client.get(
-            reverse('maintenance_create'),
-            {'support': panel.pk},
+    def test_report_nature_controls_state_and_movement_blocks_faces_until_finished(self):
+        user = get_user_model().objects.create_user(username='maintenance-nature-admin', role='admin')
+        self.client.force_login(user)
+        panel = Support.objects.create(
+            code='MAINT-MOVE', nom='Panneau', type_support=Support.TYPE_PANNEAU,
+            latitude=12.34, longitude=-1.52,
         )
-        self.assertContains(response, 'Face A')
-        self.assertContains(response, 'Face B')
-        self.assertContains(response, 'Ne pas modifier')
-        for label in (
-            'Bon état',
-            'Signal',
-            'En panne',
+        faces = [FacePanneau.objects.create(support=panel, label=label) for label in ('A', 'B')]
+        url = reverse('maintenance_create', args=[panel.pk])
+        form = self.client.get(url)
+        self.assertNotContains(form, '<option value="reparation"')
+        self.assertNotContains(form, '<option value="autre"')
+        self.assertContains(form, 'id="bloc-etat-global" hidden')
+        payload = {'support': panel.pk, 'effectue_par': user.pk, 'date_intervention': '2026-10-24T10:00'}
+
+        for nature, expected in (
+            (Maintenance.Nature.CONSTAT, Support.ETAT_A_MAINTENIR),
+            (Maintenance.Nature.ENTRETIEN, Support.ETAT_A_MAINTENIR),
+            (Maintenance.Nature.DEPLACEMENT, Support.ETAT_DEPLACEMENT),
         ):
-            self.assertContains(response, label)
-        self.assertNotContains(response, 'Fonctionnel — maintenance à prévoir')
-        self.assertContains(response, 'type="radio"')
-        self.assertContains(response, 'btn-outline-success')
-        self.assertContains(response, 'btn-outline-warning')
-        self.assertContains(response, 'btn-outline-danger')
-        self.assertNotContains(response, '<select name="etat_face_')
-        self.assertEqual(response.context['form'][f'etat_face_{face_a.pk}'].value(), '')
-        self.assertEqual(response.context['form'][f'etat_face_{face_b.pk}'].value(), '')
+            with self.subTest(nature=nature):
+                response = self.client.post(url, {**payload, 'nature': nature})
+                self.assertEqual(response.status_code, 302, str(response.context and response.context['form'].errors))
+                panel.refresh_from_db()
+                self.assertEqual(panel.etat, expected)
 
-        response = self.client.post(
-            reverse('maintenance_create'),
-            {
-                'support': panel.pk,
-                'effectue_par': user.pk,
-                'date_intervention': '2026-10-24T10:00',
-                f'etat_face_{face_a.pk}': '',
-                f'etat_face_{face_b.pk}': '',
-            },
-        )
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(Maintenance.objects.filter(support=panel).count(), 0)
+        self.assertEqual(panel.maintenances.get(nature=Maintenance.Nature.ENTRETIEN).etat_apres, '')
+        for face in faces:
+            face.refresh_from_db()
+            self.assertEqual(face.etat, Support.ETAT_BON)
+            self.assertFalse(face.is_disponible())
+            self.assertFalse(face.is_disponibles())
 
-        response = self.client.post(
-            reverse('maintenance_create'),
-            {
-                'support': panel.pk,
-                'effectue_par': user.pk,
-                'date_intervention': '2026-10-24T10:00',
-                f'etat_face_{face_a.pk}': Support.ETAT_PANNE,
-                f'etat_face_{face_b.pk}': '',
-            },
-        )
-
-        self.assertEqual(
-            response.status_code,
-            302,
-            response.context['form'].errors if response.context else response.content,
-        )
-        self.assertEqual(
-            list(
-                Maintenance.objects.filter(support=panel).values_list(
-                    'face_id', flat=True,
-                )
-            ),
-            [face_a.pk],
-        )
-        maintenances = Maintenance.objects.filter(support=panel)
-        self.assertEqual(
-            maintenances.get(face=face_a).etat_apres,
-            Support.ETAT_PANNE,
-        )
-        face_a.refresh_from_db()
-        face_b.refresh_from_db()
-        self.assertEqual(face_a.etat, Support.ETAT_PANNE)
-        self.assertEqual(face_b.etat, Support.ETAT_BON)
-
-        self.client.post(
-            reverse(
-                'maintenance_quick_repair',
-                args=[maintenances.get(face=face_a).pk],
-            ),
-        )
-
-        response = self.client.post(
-            reverse('maintenance_create', args=[panel.pk]),
-            {
-                'support': panel.pk,
-                'effectue_par': user.pk,
-                'date_intervention': '2026-10-25T10:00',
-                f'etat_face_{face_a.pk}': '',
-                f'etat_face_{face_b.pk}': Support.ETAT_A_MAINTENIR,
-            },
-        )
-        self.assertEqual(response.status_code, 302)
-        self.assertEqual(Maintenance.objects.filter(support=panel).count(), 3)
-        self.assertEqual(
-            Maintenance.objects.filter(face=face_a).order_by('-date_intervention').first().etat_apres,
-            Support.ETAT_BON,
-        )
-        self.assertEqual(
-            Maintenance.objects.get(face=face_b).etat_apres,
-            Support.ETAT_A_MAINTENIR,
-        )
-        face_b.refresh_from_db()
-        self.assertEqual(face_b.etat, Support.ETAT_A_MAINTENIR)
-
-        response = self.client.get(
-            reverse(
-                'maintenance_detail',
-                args=[Maintenance.objects.filter(support=panel).first().pk],
-            )
-        )
-        self.assertContains(
-            response,
-            f'href="{reverse("maintenance_create", args=[panel.pk])}"',
-        )
-
-        maintenance = Maintenance.objects.get(
-            support=panel,
-            face=face_a,
-            etat_apres=Support.ETAT_PANNE,
-        )
-        update_url = reverse('maintenance_update', args=[maintenance.pk])
-        response = self.client.get(update_url)
-        self.assertContains(response, 'Face A')
-        self.assertNotContains(response, 'name="face"')
-
-        response = self.client.post(
-            update_url,
-            {
-                'support': panel.pk,
-                'effectue_par': user.pk,
-                'date_intervention': maintenance.date_intervention.strftime('%Y-%m-%dT%H:%M'),
-                'etat_apres': Support.ETAT_BON,
-                'face': face_b.pk,
-            },
-        )
-        self.assertEqual(response.status_code, 302)
-        maintenance.refresh_from_db()
-        self.assertEqual(maintenance.face_id, face_a.pk)
-        self.assertEqual(maintenance.etat_apres, Support.ETAT_BON)
-
-        response = self.client.get(reverse('maintenance_list'))
-        self.assertContains(
-            response,
-            f'href="{reverse("maintenance_create", args=[panel.pk])}"',
-        )
+        move = panel.maintenances.get(nature=Maintenance.Nature.DEPLACEMENT)
+        self.assertContains(self.client.get(reverse('maintenance_detail', args=[move.pk])), 'Terminer le déplacement')
+        self.assertEqual(self.client.post(reverse('maintenance_quick_repair', args=[move.pk])).status_code, 302)
+        panel.refresh_from_db()
+        self.assertEqual(panel.etat, Support.ETAT_BON)
+        for face in faces:
+            face.refresh_from_db()
+            self.assertTrue(face.is_disponibles())
 
     def test_maintenance_form_offers_only_the_three_intervention_states(self):
         self.assertEqual(
@@ -1284,10 +1225,11 @@ class PreventiveMaintenanceStateTests(TestCase):
             reverse('maintenance_detail', args=[maintenance.pk]),
         )
 
-        self.assertContains(response, 'Ce support a été enregistré comme étant')
-        self.assertContains(response, 'SIGNAL')
-        self.assertContains(response, 'Avancement !')
-        self.assertContains(response, 'Enregistrer l\'avancement')
+        self.assertContains(response, 'Signal — Équipement fonctionnel')
+        self.assertContains(response, 'Avancement de la réparation')
+        self.assertContains(response, 'data-bs-target="#modalReparationRapide"', count=1)
+        self.assertContains(response, 'Parcours du dossier')
+        self.assertContains(response, 'aria-current="step"')
         self.assertContains(response, 'name="etat_apres"')
         self.assertContains(response, 'État actuel :')
         self.assertContains(response, '<div class="fw-bold text-dark">Signal</div>')
@@ -1319,127 +1261,33 @@ class PreventiveMaintenanceStateTests(TestCase):
         screen.refresh_from_db()
         self.assertEqual(screen.etat, Support.ETAT_BON)
 
-    def test_new_panel_maintenance_only_allows_unrepaired_faces(self):
-        user = get_user_model().objects.create_user(
-            username='maintenance-face-lock',
-            password='test-password',
-            role='admin',
-        )
+    def test_previous_face_signal_does_not_replace_whole_panel_workflow(self):
+        user = get_user_model().objects.create_user(username='maintenance-legacy-face', role='admin')
         self.client.force_login(user)
         panel = Support.objects.create(
-            code='MAINT-FACE-LOCK',
-            nom='Panneau avec une face signalée',
-            type_support=Support.TYPE_PANNEAU,
-            latitude=12.34,
-            longitude=-1.52,
+            code='MAINT-LEGACY-FACE', nom='Panneau', type_support=Support.TYPE_PANNEAU,
+            latitude=12.34, longitude=-1.52,
         )
-        signal_face = FacePanneau.objects.create(support=panel, label='A')
-        available_face = FacePanneau.objects.create(support=panel, label='B')
-        signal_maintenance = Maintenance.objects.create(
-            support=panel,
-            face=signal_face,
-            etat_apres=Support.ETAT_A_MAINTENIR,
-        )
-
-        faces_response = self.client.get(
-            reverse('api_faces_support', args=[panel.pk]),
-        )
-        self.assertEqual(faces_response.status_code, 200)
-        face_data = next(
-            face for face in faces_response.json()['faces']
-            if face['id'] == signal_face.pk
-        )
-        self.assertEqual(face_data['repair_id'], signal_maintenance.pk)
-
-        response = self.client.get(
-            reverse('maintenance_create', args=[panel.pk]),
-        )
-
-        self.assertContains(
-            response,
-            reverse('maintenance_detail', args=[signal_maintenance.pk]),
-        )
-        self.assertContains(response, 'Réparer cette face')
-        self.assertContains(response, 'class="btn btn-sm btn-success"')
-        self.assertNotContains(
-            response,
-            f'name="etat_face_{signal_face.pk}"',
-        )
-        self.assertContains(
-            response,
-            f'name="etat_face_{available_face.pk}"',
-        )
-        self.assertContains(response, '2. Rapport d\'Intervention')
-
-        blocked_response = self.client.post(
-            reverse('maintenance_create', args=[panel.pk]),
-            {
-                'support': panel.pk,
-                'effectue_par': user.pk,
-                'date_intervention': '2026-10-24T10:00',
-                f'etat_face_{signal_face.pk}': Support.ETAT_BON,
-                f'etat_face_{available_face.pk}': '',
-            },
-        )
-        self.assertEqual(blocked_response.status_code, 200)
-        self.assertEqual(
-            Maintenance.objects.filter(support=panel).count(),
-            1,
-        )
-
-        allowed_response = self.client.post(
-            reverse('maintenance_create', args=[panel.pk]),
-            {
-                'support': panel.pk,
-                'effectue_par': user.pk,
-                'date_intervention': '2026-10-24T10:00',
-                f'etat_face_{signal_face.pk}': '',
-                f'etat_face_{available_face.pk}': Support.ETAT_BON,
-            },
-        )
-        self.assertEqual(allowed_response.status_code, 302)
-        self.assertEqual(
-            Maintenance.objects.filter(support=panel).count(),
-            2,
-        )
-        available_face.refresh_from_db()
-        self.assertEqual(available_face.etat, Support.ETAT_BON)
-
-        Maintenance.objects.create(
-            support=panel,
-            face=available_face,
-            etat_apres=Support.ETAT_A_MAINTENIR,
-        )
-        all_blocked_response = self.client.get(
-            reverse('maintenance_create', args=[panel.pk]),
-        )
-        self.assertTrue(all_blocked_response.context['all_faces_blocked'])
-        self.assertContains(
-            all_blocked_response,
-            'id="bloc-rapport" class="card shadow-sm mb-4" hidden',
-            html=False,
-        )
-        self.assertContains(
-            all_blocked_response,
-            'id="bloc-preuve" class="card shadow-sm mb-4" hidden',
-            html=False,
-        )
-        self.assertContains(
-            all_blocked_response,
-            'id="submit-footer" class="card-footer bg-light py-3 px-4 d-flex align-items-center justify-content-between flex-wrap gap-2 border-top" hidden',
-            html=False,
-        )
-        self.assertContains(
-            all_blocked_response,
-            reverse('maintenance_detail', args=[signal_maintenance.pk]),
-        )
-        self.assertContains(
-            all_blocked_response,
-            reverse(
-                'maintenance_detail',
-                args=[Maintenance.objects.filter(face=available_face).latest('pk').pk],
-            ),
-        )
+        face = FacePanneau.objects.create(support=panel, label='A')
+        face_report = Maintenance.objects.create(support=panel, face=face, etat_apres=Support.ETAT_A_MAINTENIR)
+        url = reverse('maintenance_create', args=[panel.pk])
+        form = self.client.get(url)
+        self.assertNotContains(form, 'Face A')
+        self.assertNotContains(form, 'etat_face_')
+        self.assertContains(form, 'Nature du rapport')
+        self.assertNotContains(form, 'name="cout_deplacement_fcfa"')
+        self.assertNotContains(form, 'name="cout_reparation_fcfa"')
+        payload = {
+            'support': panel.pk, 'effectue_par': user.pk, 'date_intervention': '2026-10-24T10:00',
+            'etat_apres': Support.ETAT_PANNE, 'nature': Maintenance.Nature.CONSTAT,
+        }
+        self.assertEqual(self.client.post(url, payload).status_code, 302)
+        report = panel.maintenances.get(face__isnull=True)
+        self.assertContains(self.client.get(url), reverse('maintenance_detail', args=[report.pk]))
+        self.assertEqual(self.client.post(url, payload).status_code, 200)
+        face_report.refresh_from_db()
+        self.assertEqual(face_report.face_id, face.pk)
+        self.assertEqual(face_report.etat_apres, Support.ETAT_A_MAINTENIR)
 
     def test_blocked_support_cannot_receive_new_maintenance_until_repaired(self):
         user = get_user_model().objects.create_user(
@@ -1631,27 +1479,24 @@ class PreventiveMaintenanceStateTests(TestCase):
             description='Signalement à vérifier',
         )
 
-        response = self.client.get(reverse('periodes_panne_liste'))
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.context['nb_en_cours'], 1)
-        period = response.context['periodes'][0]
-        self.assertEqual(period['maint_debut'], signal)
-        self.assertEqual(period['etat_debut'], Support.ETAT_A_MAINTENIR)
-        self.assertEqual(period['etat_incident'], Support.ETAT_A_MAINTENIR)
-        self.assertIsNone(period['fin'])
-        self.assertContains(response, 'Début du signalement / de la panne')
-        self.assertContains(response, 'SIGNAL')
-        self.assertContains(response, 'Signalement à vérifier')
-
-        response = self.client.get(
-            reverse('support_periodes_panne', args=[screen.pk]),
+        list_url = reverse('maintenance_list')
+        detail_url = reverse('maintenance_detail', args=[signal.pk])
+        self.assertRedirects(self.client.get(reverse('periodes_panne_liste')), list_url)
+        self.assertRedirects(
+            self.client.get(reverse('periode_panne_detail', args=[signal.pk])),
+            detail_url,
         )
+        self.assertRedirects(
+            self.client.get(reverse('support_periodes_panne', args=[screen.pk])),
+            f'{list_url}?support={screen.pk}',
+        )
+        self.assertContains(self.client.get(list_url), detail_url)
+        detail = self.client.get(detail_url)
+        self.assertEqual(detail.context['parcours_maintenance']['debut'], signal)
+        self.assertIsNone(detail.context['parcours_maintenance']['fin'])
+        self.assertContains(detail, 'Parcours du dossier')
 
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'SIGNAL')
-
-    def test_global_periods_page_prioritizes_open_pannes_and_is_paginated(self):
+    def test_maintenance_list_includes_signals_and_failures_with_pagination(self):
         user = get_user_model().objects.create_user(
             username='maintenance-periods-pagination',
             password='test-password',
@@ -1687,16 +1532,12 @@ class PreventiveMaintenanceStateTests(TestCase):
                 etat_apres=Support.ETAT_PANNE,
             )
 
-        response = self.client.get(
-            reverse('periodes_panne_liste'),
-            {'statut': 'en_cours'},
-        )
+        response = self.client.get(reverse('maintenance_list'))
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.context['nb_total'], 24)
-        self.assertEqual(response.context['page_obj'].paginator.num_pages, 1)
+        self.assertEqual(response.context['page_obj'].paginator.count, 24)
         self.assertCountEqual(
-            [period['support'] for period in response.context['periodes'] if period['support'] in panne_screens],
+            [item.support for item in response.context['maintenances'] if item.etat_apres == Support.ETAT_PANNE],
             panne_screens,
         )
         self.assertContains(response, 'data-client-pagination')
@@ -1748,15 +1589,6 @@ class PreventiveMaintenanceStateTests(TestCase):
             'date_debut': window_start.date().isoformat(),
             'date_fin': window_end.date().isoformat(),
         }
-        response = self.client.get(reverse('periodes_panne_liste'), filters)
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.context['nb_total'], 2)
-        self.assertCountEqual(
-            [period['support'].code for period in response.context['periodes']],
-            ['REPORT-OVERLAP-BEFORE', 'REPORT-OVERLAP-AFTER'],
-        )
-
         pdf_response = self.client.get(
             reverse('pannes_report_pdf'),
             filters,
@@ -2784,11 +2616,11 @@ class InventoryNavigationTests(TestCase):
         EcranNumerique.objects.create(support=screen, cellule=screen_format.code)
         smaller_screen = Support.objects.create(
             code='MENU-SCREEN-2',
-            nom='Petit écran de Ouagadougou',
+            nom='Petit écran de Koudougou',
             type_support=Support.TYPE_ECRAN,
             latitude=12.34,
             longitude=-1.52,
-            ville='Ouagadougou',
+            ville='Koudougou',
         )
         EcranNumerique.objects.create(
             support=smaller_screen,
@@ -2848,38 +2680,14 @@ class InventoryNavigationTests(TestCase):
         )
         rendered_menu = render_to_string('base.html', {}, request=request)
 
-        self.assertNotIn('Tous les supports de la ville', rendered_menu)
-        self.assertIn(
-            '?ville=Ouagadougou&categorie=G%C3%A9ant&type_panneau=MENU-GEANT&desactif=ville',
-            rendered_menu,
-        )
-        self.assertIn(
-            '?ville=Ouagadougou&categorie=12m%C2%B2&type_panneau=MENU-STANDARD&desactif=ville',
-            rendered_menu,
-        )
-        self.assertIn(
-            '<span>12 m²</span>',
-            rendered_menu,
-        )
-        self.assertNotIn('12m2 · 4m × 3m (12 m²)', rendered_menu)
-        self.assertNotIn(
-            '<span class="nav-submenu-label">12m2</span>',
-            rendered_menu,
-        )
-        self.assertIn('<span>Sucette</span>', rendered_menu)
-        self.assertNotIn('Sucette ·', rendered_menu)
-        self.assertIn(
-            '?categorie=Ecran&type_panneau=MENU-ECRAN',
-            rendered_menu,
-        )
-        self.assertNotIn(
-            '?ville=Bobo-Dioulasso&categorie=G%C3%A9ant&type_panneau=MENU-SUCETTE',
-            rendered_menu,
-        )
-        self.assertNotIn(
-            '?ville=Ouagadougou&categorie=Ecran',
-            rendered_menu,
-        )
+        supports = reverse('support_list')
+        self.assertIn(f'href="{supports}?type=ecran"', rendered_menu)
+        self.assertIn(f'href="{supports}?categorie=Sucette"', rendered_menu)
+        for ville in ('Bobo-Dioulasso', 'Koudougou', 'Ouagadougou'):
+            self.assertIn(f'href="{supports}?ville={ville}"', rendered_menu)
+        self.assertNotIn('type_panneau=MENU-', rendered_menu)
+        self.assertIn(f'href="{reverse("format_list")}"', rendered_menu)
+
 
 
 class EmplacementBulkCreateTests(TestCase):

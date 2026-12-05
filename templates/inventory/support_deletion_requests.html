@@ -1,46 +1,73 @@
 {% extends 'base.html' %}
+{% load static %}
 
 {% block title %}Demandes de suppression — Integral{% endblock %}
-
-{% block topbar_title %}
-  <i class="bi bi-shield-check me-2 text-warning"></i>Demandes de suppression
+{% block topbar_title %}<i class="bi bi-shield-check me-2" aria-hidden="true"></i>Demandes de suppression{% endblock %}
+{% block extra_head %}
+  <link rel="stylesheet" href="{% static 'css/gestion-listes.css' %}">
 {% endblock %}
 
 {% block content %}
-<div class="container-fluid py-4">
-  <div class="card border-0 shadow-sm">
-    <div class="card-header bg-white py-3">
-      <h1 class="h5 mb-0">Approbation à deux utilisateurs</h1>
-      <p class="text-muted small mb-0 mt-1">
-        Un utilisateur différent du demandeur doit approuver chaque suppression.
-      </p>
+<div class="dl">
+  <header class="dl-intro" data-rubrique-bandeau="support">
+    <div class="dl-intro-main">
+      <span class="dl-intro-icon"><i class="bi bi-shield-check" aria-hidden="true"></i></span>
+      <div>
+        <h1>Demandes de suppression</h1>
+        <p>Pour le staff, l’approbation doit être donnée par un autre membre de l’équipe.</p>
+      </div>
     </div>
-    <div class="card-body">
-      {% for deletion_request in deletion_requests %}
-        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 border rounded p-3 mb-3">
-          <div>
-            <div class="fw-semibold">
-              {{ deletion_request.support_code }}
-              {% if deletion_request.support %}— {{ deletion_request.support.nom }}{% endif %}
-            </div>
-            <div class="text-muted small">
-              Demandée par {{ deletion_request.requester_name }}
-              le {{ deletion_request.created_at|date:"d/m/Y H:i" }}
-            </div>
-          </div>
-          {% if deletion_request.support %}
-            <a href="{% url 'support_delete' deletion_request.support.uuid %}" class="btn btn-sm btn-outline-warning">
-              Examiner la demande
-            </a>
-          {% endif %}
-        </div>
-      {% empty %}
-        <div class="text-center text-muted py-5">
-          <i class="bi bi-check-circle fs-2 d-block mb-2"></i>
-          Aucune demande de suppression en attente.
-        </div>
-      {% endfor %}
+    <a class="dl-total text-white text-decoration-none focus-ring focus-ring-light" href="{% url 'support_list' %}">
+      <span class="dl-total-icon" aria-hidden="true"><i class="bi bi-arrow-left"></i></span>
+      <span class="fw-semibold">Retour aux supports</span>
+    </a>
+  </header>
+
+  <section class="dl-card" aria-labelledby="suppressions-titre">
+    <div class="dl-card-head flex-wrap gap-2">
+      <h2 class="h6 mb-0" id="suppressions-titre"><i class="bi bi-inbox" aria-hidden="true"></i>Demandes en attente</h2>
+      {% with nombre=deletion_requests|length %}
+        <span class="dl-count">{{ nombre }} demande{{ nombre|pluralize }}</span>
+      {% endwith %}
     </div>
-  </div>
+    {% if deletion_requests %}
+      <div class="table-responsive">
+        <table class="table dl-table align-middle mb-0">
+          <thead>
+            <tr>
+              <th scope="col" class="ps-4">Support</th>
+              <th scope="col">Demandée par</th>
+              <th scope="col" class="text-end">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for deletion_request in deletion_requests %}
+              <tr class="dl-row dl-st-nouvelle">
+                <td>
+                  <a class="dl-ref" href="{% url 'support_detail' deletion_request.support.uuid %}">{{ deletion_request.support_code }}</a>
+                  <div class="dl-sub">{{ deletion_request.support.nom }}</div>
+                </td>
+                <td>
+                  <div class="fw-semibold">{{ deletion_request.requester_name }}</div>
+                  <div class="dl-sub">{{ deletion_request.created_at|date:"d/m/Y à H:i" }}</div>
+                </td>
+                <td class="text-end">
+                  <a href="{% url 'support_delete' deletion_request.support.uuid %}" class="btn btn-sm btn-outline-primary" aria-label="Examiner la demande pour {{ deletion_request.support_code }}" title="Examiner la demande">
+                    <i class="bi bi-clipboard-check" aria-hidden="true"></i>
+                    <span class="d-none d-sm-inline ms-1">Examiner</span>
+                  </a>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="dl-empty">
+        <i class="bi bi-check-circle" aria-hidden="true"></i>
+        <h3>Aucune demande de suppression en attente.</h3>
+      </div>
+    {% endif %}
+  </section>
 </div>
 {% endblock %}

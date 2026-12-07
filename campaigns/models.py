@@ -2085,6 +2085,7 @@ class PreuveDiffusion(models.Model):
 
 # Modèles du suivi commercial et opérationnel.
 from .exploitation_models import (
-    CommandeExploitation, Exploitation, EvenementExploitation, FacturePrestataire,
-    LigneCommandeExploitation, PoseExploitation, Prestataire, TarifPrestataire,
+    Amortissement, ChargeExploitation, CommandeExploitation, EncaissementClient, Exploitation,
+    EvenementExploitation, FacturePrestataire, FactureClient, LigneCommandeExploitation,
+    PoseExploitation, Prestataire, TarifPrestataire,
 )

@@ -303,3 +303,35 @@ class DemandeReservationAdmin(admin.ModelAdmin):
         if not lignes:
             return "Aucun emplacement"
         return format_html('<ul style="margin:0;padding-left:16px;">{}</ul>', format_html(''.join(lignes)))
+
+from .exploitation_models import Amortissement, ChargeExploitation, EncaissementClient, FactureClient  # noqa: E402
+
+
+class EncaissementClientInline(admin.TabularInline):
+    model = EncaissementClient
+    extra = 1
+
+
+@admin.register(FactureClient)
+class FactureClientAdmin(admin.ModelAdmin):
+    list_display = ('numero', 'campagne', 'date', 'echeance', 'montant')
+    list_filter = ('campagne__exploitation__statut_bc_client', 'date')
+    search_fields = ('numero', 'campagne__nom')
+    raw_id_fields = ('campagne',)
+    date_hierarchy = 'date'
+    inlines = [EncaissementClientInline]
+
+
+@admin.register(Amortissement)
+class AmortissementAdmin(admin.ModelAdmin):
+    list_display = ('libelle', 'support', 'montant_mensuel', 'date_debut', 'date_fin', 'actif')
+    list_filter = ('actif',)
+    raw_id_fields = ('support',)
+
+
+@admin.register(ChargeExploitation)
+class ChargeExploitationAdmin(admin.ModelAdmin):
+    list_display = ('libelle', 'categorie', 'date', 'montant', 'support', 'campagne')
+    list_filter = ('categorie', 'support', 'campagne', 'date')
+    raw_id_fields = ('support', 'campagne')
+    date_hierarchy = 'date'

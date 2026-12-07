@@ -9,15 +9,9 @@
     <div class="dl-total finance-period"><i class="bi bi-calendar3" aria-hidden="true"></i><span>Du {{ debut|date:'d/m/Y' }} au {{ fin|date:'d/m/Y' }}</span></div>
   </header>
 
-  <nav class="dl-tabs" aria-label="Sections du tableau de bord Finance">
-    <a class="dl-tab" href="#finance-commercial"><i class="bi bi-graph-up-arrow" aria-hidden="true"></i> Activité et engagements</a>
-    <a class="dl-tab" href="#finance-rentabilite"><i class="bi bi-calculator" aria-hidden="true"></i> Charges et rentabilité</a>
-    <a class="dl-tab" href="#finance-analyse"><i class="bi bi-clipboard-data" aria-hidden="true"></i> Analyse et contrôle</a>
-  </nav>
-
   <form id="finance-filtres" class="dl-card finance-filters mb-3" method="get" aria-label="Filtres de la vue Finance">
     <div class="dl-card-head flex-wrap gap-2">
-      <h2 class="h6 mb-0"><i class="bi bi-sliders" aria-hidden="true"></i>Filtres</h2>
+      <h2 class="h6 mb-0"><i class="bi bi-sliders" aria-hidden="true"></i>Critères de consultation</h2>
       {% if request.GET %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'exploitation_finance' %}">Réinitialiser</a>{% endif %}
     </div>
     <div class="p-3">
@@ -44,36 +38,114 @@
 
   {% with mensuel=formulaire.periode.value|default:'mois' %}
   <section class="finance-chapter" aria-labelledby="finance-commercial">
-    <h2 class="finance-chapter-title" id="finance-commercial">Activité commerciale et financière</h2>
-
-    <h3 class="fin-section-title">Chiffre d’affaires</h3>
-    <section class="dr-kpis mb-0" aria-label="Indicateurs du chiffre d’affaires">
+    <h2 class="finance-chapter-title" id="finance-commercial"><i class="bi bi-graph-up-arrow me-2" aria-hidden="true"></i>1 — Chiffre d’affaires</h2>
+    <section class="dr-kpis finance-pairs mb-0" aria-label="Indicateurs du chiffre d’affaires">
       <div class="dr-kpi"><span class="dr-kpi-icon"><i class="bi bi-graph-up-arrow" aria-hidden="true"></i></span><div><span class="dr-kpi-label">CA réalisé {% if mensuel == 'mois' %}du mois{% else %}de la période{% endif %}</span><span class="dr-kpi-value">{{ activite.periode|fcfa }}</span></div></div>
       <div class="dr-kpi"><span class="dr-kpi-icon"><i class="bi bi-calendar-check" aria-hidden="true"></i></span><div><span class="dr-kpi-label">CA cumulé réalisé</span><span class="dr-kpi-value">{{ activite.cumule|fcfa }}</span></div></div>
       <div class="dr-kpi"><span class="dr-kpi-icon"><i class="bi bi-shield-check" aria-hidden="true"></i></span><div><span class="dr-kpi-label">CA annuel sécurisé</span><span class="dr-kpi-value">{{ activite.securise|fcfa }}</span></div></div>
-      <div class="dr-kpi"><span class="dr-kpi-icon"><i class="bi bi-briefcase" aria-hidden="true"></i></span><div><span class="dr-kpi-label">Potentiel commercial</span><span class="dr-kpi-value">{{ potentiel|fcfa }}<small class="finance-kpi-links"><a href="{% url 'demandes_liste' %}">Demandes {{ demandes_montant|fcfa }}</a> · <a href="{% url 'reservation_list' %}">Réservations {{ reservations_montant|fcfa }}</a></small></span></div></div>
+      <div class="dr-kpi"><span class="dr-kpi-icon"><i class="bi bi-briefcase" aria-hidden="true"></i></span><div><span class="dr-kpi-label">CA annuel prévisionnel</span><span class="dr-kpi-value">{{ ca_previsionnel|fcfa }}</span></div></div>
     </section>
+    <div class="dr-kpi"><span class="dr-kpi-icon"><i class="bi bi-clipboard-check" aria-hidden="true"></i></span><div><span class="dr-kpi-label">Demandes et réservations non confirmées</span><span class="dr-kpi-value">{{ potentiel|fcfa }}</span><small class="finance-kpi-links"><a href="{% url 'demandes_liste' %}">Demandes {{ demandes_montant|fcfa }}</a> · <a href="{% url 'reservation_list' %}">Réservations {{ reservations_montant|fcfa }}</a></small></div></div>
     <p class="small text-body-secondary mt-2 mb-0">La diffusion est valorisée au prorata des dates des campagnes enregistrées. Le potentiel regroupe les demandes en cours et les réservations à confirmer.</p>
+  </section>
 
-    <div class="fin-grid mt-2">
-      <div>
-        <h3 class="fin-section-title">Facturation et recouvrement</h3>
-        <section class="dl-card" id="finance-facturation" aria-label="Facturation et recouvrement">
-          <ul class="fin-lines">
+  <section class="finance-chapter" aria-labelledby="finance-facturation">
+    <h2 class="finance-chapter-title" id="finance-facturation"><i class="bi bi-receipt me-2" aria-hidden="true"></i>2 — Facturation et recouvrement</h2>
+    <div class="dl-card">
+          <ul class="fin-lines finance-value-grid">
             <li><span>Facturé {% if mensuel == 'mois' %}ce mois{% else %}sur la période{% endif %}</span><strong>{{ facturation.facture|fcfa }}</strong></li>
             <li><span>Encaissé {% if mensuel == 'mois' %}ce mois{% else %}sur la période{% endif %}</span><strong>{{ facturation.encaisse|fcfa }}</strong></li>
             <li><span>Réalisé restant à facturer</span><strong>{{ facturation.a_facturer|fcfa }}</strong></li>
             <li><span>Total restant à encaisser</span><strong>{{ facturation.a_encaisser|fcfa }}</strong></li>
-            <li><span>Créances non échues</span><strong>{{ facturation.non_echues|fcfa }}</strong></li>
-            <li class="is-late"><span>Créances échues</span><strong>{{ facturation.echues|fcfa }}</strong></li>
           </ul>
           {% if not facturation.nombre %}<p class="fin-note">Aucune facture client enregistrée. {% if request.user.is_staff %}<a href="{% url 'admin:campaigns_factureclient_add' %}">Saisir une facture client</a>{% endif %}</p>{% endif %}
-        </section>
+    </div>
+    <div class="dl-card" aria-labelledby="finance-balance">
+      <div class="dl-card-head"><h3 class="h6 mb-0" id="finance-balance">Situation des créances clients</h3></div>
+      {% if facturation.a_encaisser %}
+      <div class="finance-aging-bar" aria-hidden="true">
+        {% for libelle, montant, part in facturation.balance_agee %}<span style="flex-basis: {{ part|floatformat:'4u' }}%"></span>{% endfor %}
       </div>
-      <div>
-        <h3 class="fin-section-title">Prestataires et engagements</h3>
+      {% endif %}
+      <ul class="fin-lines finance-aging-list mb-0">
+        {% for libelle, montant, part in facturation.balance_agee %}<li><span>{{ libelle }}</span><strong>{{ montant|fcfa }}</strong></li>{% endfor %}
+      </ul>
+      <p class="fin-note mb-0">Créances échues <strong>{{ facturation.echues|fcfa }}</strong></p>
+    </div>
+  </section>
+
+  <section class="finance-chapter" aria-labelledby="finance-charges">
+    <h2 class="finance-chapter-title" id="finance-charges"><i class="bi bi-calculator me-2" aria-hidden="true"></i>3 — Charges d’exploitation</h2>
+    <dl class="fin-kpis-2 mb-0">
+      <div class="fin-kpi"><dt>Charges hors amortissements</dt><dd>{{ detail_charges.hors_amortissements|fcfa }}</dd></div>
+      <div class="fin-kpi"><dt>Amortissements</dt><dd>{{ detail_charges.amortissements|fcfa }}</dd></div>
+    </dl>
+        <section class="dl-card" aria-label="Répartition des charges"><div class="dl-card-head"><h3 class="h6 mb-0">Répartition des charges</h3></div>
+          <ul class="fin-bars">
+            {% for libelle, montant, part in detail_charges.rubriques %}
+              <li><div class="fin-row"><span>{{ libelle }}</span><strong>{{ montant|fcfa }}</strong></div><span class="fin-bar"><i style="width: {{ part }}%"></i></span></li>
+            {% endfor %}
+            <li class="fin-total"><span>Total des charges</span><strong>{{ detail_charges.total|fcfa }}</strong></li>
+          </ul>
+          {% if analyse_client %}<p class="fin-note">Les charges de parc ne sont pas ventilées par client.</p>{% endif %}
+          {% if charges.taxes is None and not analyse_client %}<p class="fin-note">Taxes municipales non renseignées pour cette sélection.</p>{% endif %}
+        </section>
+  </section>
+
+  <section class="finance-chapter" aria-labelledby="finance-rentabilite">
+    <h2 class="finance-chapter-title" id="finance-rentabilite"><i class="bi bi-bar-chart me-2" aria-hidden="true"></i>4 — Rentabilité et analyse financière</h2>
+        <dl class="fin-kpis-2">
+          <div class="fin-kpi {% if resultats.avant >= 0 %}is-positive{% else %}is-negative{% endif %}"><dt>Résultat avant amort.</dt><dd>{{ resultats.avant|fcfa }}</dd></div>
+          <div class="fin-kpi {% if resultats.avant >= 0 %}is-positive{% else %}is-negative{% endif %}"><dt>Marge avant amort.</dt><dd>{{ resultats.marge_avant|pourcentage }}</dd></div>
+          <div class="fin-kpi {% if resultats.apres >= 0 %}is-positive{% else %}is-negative{% endif %}"><dt>Résultat après amort.</dt><dd>{{ resultats.apres|fcfa }}</dd></div>
+          <div class="fin-kpi {% if resultats.apres >= 0 %}is-positive{% else %}is-negative{% endif %}"><dt>Marge après amort.</dt><dd>{{ resultats.marge_apres|pourcentage }}</dd></div>
+        </dl>
+        <section class="dl-card" aria-labelledby="finance-evolution">
+          <div class="fin-chart">
+            <h4 class="h6" id="finance-evolution">Évolution mensuelle</h4>
+            <div class="fin-chart-plot" role="img" aria-label="CA, charges et résultat de chaque mois">
+              {% for ligne in evolution_charges %}
+                <div class="fin-chart-month" title="{{ ligne.mois|date:'F Y' }} — CA {{ ligne.ca|fcfa }} · Charges {{ ligne.charges|fcfa }} · Résultat {{ ligne.resultat|fcfa }}">
+                  <i class="fin-c-ca" style="height: {{ ligne.ca_part }}%"></i><i class="fin-c-charges" style="height: {{ ligne.charges_part }}%"></i><i class="fin-c-resultat" style="height: {{ ligne.resultat_part }}%"></i>
+                </div>
+              {% endfor %}
+            </div>
+            <div class="fin-chart-labels" aria-hidden="true">{% for ligne in evolution_charges %}<span>{{ ligne.mois|date:'M'|slice:':1'|upper }}</span>{% endfor %}</div>
+            <div class="fin-legend"><span class="fin-c-ca">CA</span><span class="fin-c-charges">Charges</span><span class="fin-c-resultat">Résultat</span></div>
+            <dl class="fin-kpis-2 mt-3 pt-3 border-top mb-0">
+              <div class="fin-kpi"><dt>Résultat cumulé annuel</dt><dd>{{ resultat_cumule|fcfa }}</dd></div>
+              <div class="fin-kpi"><dt>Résultat annuel prévisionnel</dt><dd>{{ resultat_previsionnel|fcfa }}</dd></div>
+            </dl>
+            <p class="small text-body-secondary mt-2 mb-0">Prévision calculée à partir du CA prévisionnel et des charges connues à date, extrapolées sur l’année.</p>
+          </div>
+        </section>
+        <section class="dl-card" aria-labelledby="finance-analyses">
+          <div class="dl-card-head"><h3 class="h6 mb-0" id="finance-analyses">Accès aux analyses détaillées</h3></div>
+          <div class="table-responsive">
+            <table class="table dl-table finance-analysis-table align-middle mb-0" aria-labelledby="finance-analyses">
+              <thead><tr><th scope="col">Analyse</th><th scope="col" class="text-end">Détail</th></tr></thead>
+              <tbody>
+                {% for cle, titre, icone, colonne, lignes in analyses_finance %}
+                  <tr>
+                    <th scope="row"><i class="bi {{ icone }} me-2" aria-hidden="true"></i>{{ titre }}</th>
+                    <td class="text-end">
+                      <button class="btn btn-sm btn-outline-secondary" type="button" aria-label="Ouvrir l’analyse {{ titre|lower }}"
+                        data-bs-toggle="modal" data-bs-target="#finance-analyse-{{ cle }}">
+                        Ouvrir <i class="bi bi-chevron-right" aria-hidden="true"></i>
+                      </button>
+                    </td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </section>
+  </section>
+
+  <section class="finance-chapter" aria-labelledby="finance-prestataires">
+    <h2 class="finance-chapter-title" id="finance-prestataires"><i class="bi bi-briefcase me-2" aria-hidden="true"></i>5 — Prestataires et engagements</h2>
         <section class="dl-card" aria-label="Prestataires et engagements">
-          <ul class="fin-lines">
+          <ul class="fin-lines finance-value-grid">
             <li><span>Commandes en cours</span><strong><a href="#finance-commandes">{{ commandes_montant|fcfa }}</a></strong></li>
             <li><span>Factures à vérifier</span><strong><a href="{% url 'exploitation_finance' %}{% querystring etat_facture='verifier' page=None %}#factures-titre">{{ totaux.a_verifier|fcfa }}</a></strong></li>
             <li><span>Factures validées à régler</span><strong><a href="{% url 'exploitation_finance' %}{% querystring etat_facture='validee' page=None %}#factures-titre">{{ totaux.a_regler|fcfa }}</a></strong></li>
@@ -81,9 +153,6 @@
           </ul>
           <div class="fin-note"><h4>Contrôle des pièces et des BTI</h4>Accès au détail des <a href="#finance-commandes">commandes</a> et des <a href="#factures-titre">factures</a>.</div>
         </section>
-      </div>
-    </div>
-
       <section class="dl-card" aria-labelledby="factures-titre">
         <div class="dl-card-head flex-wrap gap-2">
           <h3 id="factures-titre" class="h6 mb-0"><i class="bi bi-file-earmark-text" aria-hidden="true"></i>Factures prestataires</h3>
@@ -128,53 +197,8 @@
       </details>
   </section>
 
-  <section class="finance-chapter" aria-labelledby="finance-rentabilite">
-    <h2 class="finance-chapter-title" id="finance-rentabilite">Charges et rentabilité</h2>
-    <div class="fin-grid">
-      <div>
-        <h3 class="fin-section-title" id="finance-charges">Charges {% if mensuel == 'mois' %}mensuelles{% else %}de la période{% endif %}</h3>
-        <section class="dl-card" aria-labelledby="finance-charges">
-          <ul class="fin-bars">
-            {% for libelle, montant, part in detail_charges.rubriques %}
-              <li><div class="fin-row"><span>{{ libelle }}</span><strong>{{ montant|fcfa }}</strong></div><span class="fin-bar"><i style="width: {{ part }}%"></i></span></li>
-            {% endfor %}
-            <li class="fin-total"><span>Total des charges</span><strong>{{ detail_charges.total|fcfa }}</strong></li>
-          </ul>
-          {% if analyse_client %}<p class="fin-note">Les charges de parc ne sont pas ventilées par client.</p>{% endif %}
-          {% if charges.taxes is None and not analyse_client %}<p class="fin-note">Taxes municipales non renseignées pour cette sélection.</p>{% endif %}
-        </section>
-      </div>
-      <div>
-        <h3 class="fin-section-title">Rentabilité</h3>
-        <dl class="fin-kpis-2">
-          <div class="fin-kpi {% if resultats.avant >= 0 %}is-positive{% else %}is-negative{% endif %}"><dt>Résultat avant amort.</dt><dd>{{ resultats.avant|fcfa }}</dd></div>
-          <div class="fin-kpi {% if resultats.avant >= 0 %}is-positive{% else %}is-negative{% endif %}"><dt>Marge avant amort.</dt><dd>{{ resultats.marge_avant|pourcentage }}</dd></div>
-          <div class="fin-kpi {% if resultats.apres >= 0 %}is-positive{% else %}is-negative{% endif %}"><dt>Résultat après amort.</dt><dd>{{ resultats.apres|fcfa }}</dd></div>
-          <div class="fin-kpi {% if resultats.apres >= 0 %}is-positive{% else %}is-negative{% endif %}"><dt>Marge après amort.</dt><dd>{{ resultats.marge_apres|pourcentage }}</dd></div>
-        </dl>
-        <section class="dl-card" aria-labelledby="finance-evolution">
-          <div class="fin-chart">
-            <h4 class="h6" id="finance-evolution">Évolution mensuelle</h4>
-            <div class="fin-chart-plot" role="img" aria-label="CA, charges et résultat de chaque mois">
-              {% for ligne in evolution_charges %}
-                <div class="fin-chart-month" title="{{ ligne.mois|date:'F Y' }} — CA {{ ligne.ca|fcfa }} · Charges {{ ligne.charges|fcfa }} · Résultat {{ ligne.resultat|fcfa }}">
-                  <i class="fin-c-ca" style="height: {{ ligne.ca_part }}%"></i><i class="fin-c-charges" style="height: {{ ligne.charges_part }}%"></i><i class="fin-c-resultat" style="height: {{ ligne.resultat_part }}%"></i>
-                </div>
-              {% endfor %}
-            </div>
-            <div class="fin-chart-labels" aria-hidden="true">{% for ligne in evolution_charges %}<span>{{ ligne.mois|date:'M'|slice:':1'|upper }}</span>{% endfor %}</div>
-            <div class="fin-legend"><span class="fin-c-ca">CA</span><span class="fin-c-charges">Charges</span><span class="fin-c-resultat">Résultat</span></div>
-          </div>
-        </section>
-      </div>
-    </div>
-  </section>
-
-  <section class="finance-chapter" aria-labelledby="finance-analyse">
-    <h2 class="finance-chapter-title" id="finance-analyse">Analyse commerciale et contrôle</h2>
-    <div class="fin-grid">
-      <div>
-        <h3 class="fin-section-title" id="finance-classement">Performance par client</h3>
+  <section class="finance-chapter" aria-labelledby="finance-classement">
+    <h2 class="finance-chapter-title" id="finance-classement"><i class="bi bi-people me-2" aria-hidden="true"></i>6 — Performance commerciale</h2>
         <section class="dl-card" aria-labelledby="finance-classement">
           <ul class="fin-bars">
             <li class="fw-semibold small">CA cumulé réalisé — classement</li>
@@ -187,25 +211,62 @@
               <li><div class="fin-row"><span>Autres clients</span><strong>{{ classement.autres|fcfa }}</strong></div><span class="fin-bar"><i style="width: {{ classement.autres_part }}%"></i></span></li>
             {% endif %}
             <li class="fin-total"><span>Total cumulé</span><strong>{{ classement.total|fcfa }}</strong></li>
+            <li class="fin-total"><span>Part des trois premiers clients</span><strong>{{ classement.part_trois_premiers|pourcentage }}</strong></li>
           </ul>
           <p class="fin-note">Analyse par ville, format ou support via les filtres.</p>
         </section>
-      </div>
-      <div>
-        <h3 class="fin-section-title" id="finance-alertes">Alertes financières</h3>
-        <section class="dl-card" aria-labelledby="finance-alertes">
-          <ul class="fin-alerts">
-            <li class="{% if not alertes.factures_echues %}is-clear{% endif %}">{% if request.user.is_staff %}<a href="{% url 'admin:campaigns_factureclient_changelist' %}">{% endif %}<span>Factures clients échues</span><span class="fin-count">{{ alertes.factures_echues }}</span>{% if request.user.is_staff %}</a>{% endif %}</li>
-            <li class="{% if not alertes.prestations_non_facturees %}is-clear{% endif %}"><a href="#finance-commandes"><span>Prestations non facturées</span><span class="fin-count">{{ alertes.prestations_non_facturees }}</span></a></li>
-            <li class="{% if not alertes.factures_sans_bti %}is-clear{% endif %}">{% if request.user.is_staff %}<a href="{% url 'admin:campaigns_factureclient_changelist' %}?campagne__exploitation__statut_bc_client__exact=attendu">{% endif %}<span>Factures sans BTI</span><span class="fin-count">{{ alertes.factures_sans_bti }}</span>{% if request.user.is_staff %}</a>{% endif %}</li>
-            <li class="{% if not alertes.charges_non_affectees %}is-clear{% endif %}">{% if request.user.is_staff %}<a href="{% url 'admin:campaigns_chargeexploitation_changelist' %}?support__isnull=True&amp;campagne__isnull=True">{% endif %}<span>Charges non affectées</span><span class="fin-count">{{ alertes.charges_non_affectees }}</span>{% if request.user.is_staff %}</a>{% endif %}</li>
-            <li class="{% if not alertes.depassements_tarifaires %}is-clear{% endif %}"><a href="#factures-titre"><span>Dépassements tarifaires</span><span class="fin-count">{{ alertes.depassements_tarifaires }}</span></a></li>
-            <li class="{% if not alertes.supports_negatifs %}is-clear{% endif %}"><a href="{% url 'support_list' %}"><span>Supports à rentabilité négative</span><span class="fin-count">{{ alertes.supports_negatifs }}</span></a></li>
+    <div class="fin-grid finance-distribution-grid">
+      {% for titre, total, segments in repartitions_ca %}
+      <section class="dl-card" aria-labelledby="finance-ca-{{ forloop.counter }}">
+        <div class="dl-card-head"><h3 class="h6 mb-0" id="finance-ca-{{ forloop.counter }}">{{ titre }}</h3></div>
+        {% if segments %}
+          {% if total > 0 %}
+          <div class="finance-donut" aria-hidden="true">
+            <svg viewBox="0 0 42 42">
+              <circle cx="21" cy="21" r="15.9155" class="finance-donut-track"></circle>
+              {% for libelle, montant, debut_segment, part in segments %}
+              <circle cx="21" cy="21" r="15.9155" pathLength="100"
+                class="finance-donut-segment" stroke-dasharray="{{ part|floatformat:'6u' }} 100"
+                stroke-dashoffset="-{{ debut_segment|floatformat:'6u' }}"></circle>
+              {% endfor %}
+            </svg>
+            <strong>{{ total|fcfa }}</strong>
+          </div>
+          {% endif %}
+          <ul class="fin-lines finance-donut-legend" aria-label="Légende du graphique">
+            {% for libelle, montant, debut_segment, part in segments %}
+            <li><span>{{ libelle }}</span><strong>{{ montant|fcfa }} <small>· {{ part|pourcentage }}</small></strong></li>
+            {% endfor %}
           </ul>
-          {% if charges.taxes_manquantes %}<p class="fin-note"><a href="{% url 'exploitation_taxes_fixes' %}">{{ charges.taxes_manquantes }} face{{ charges.taxes_manquantes|pluralize }} ou écran{{ charges.taxes_manquantes|pluralize }} sans taxe renseignée</a></p>{% endif %}
-        </section>
-      </div>
+        {% else %}
+          <p class="p-3 mb-0 text-body-secondary">Aucun CA cumulé pour cette sélection.</p>
+        {% endif %}
+      </section>
+      {% endfor %}
     </div>
   </section>
+
+  <section class="finance-chapter" aria-labelledby="finance-alertes">
+    <h2 class="finance-chapter-title" id="finance-alertes"><i class="bi bi-bell me-2" aria-hidden="true"></i>7 — Alertes et contrôles</h2>
+        <section class="dl-card" aria-labelledby="finance-alertes">
+          <div class="table-responsive">
+            <table class="table dl-table fin-alerts align-middle mb-0">
+              <thead><tr><th scope="col">Alerte</th><th scope="col" class="text-end">Nombre</th></tr></thead>
+              <tbody>
+                <tr class="{% if not alertes.factures_echues %}is-clear{% endif %}"><th scope="row">{% if request.user.is_staff %}<a href="{% url 'admin:campaigns_factureclient_changelist' %}">{% endif %}<span>Factures clients échues</span>{% if request.user.is_staff %}</a>{% endif %}</th><td class="text-end"><span class="fin-count">{{ alertes.factures_echues }}</span></td></tr>
+                <tr class="{% if not alertes.prestations_non_facturees %}is-clear{% endif %}"><th scope="row"><a href="#finance-commandes"><span>Prestations non facturées</span></a></th><td class="text-end"><span class="fin-count">{{ alertes.prestations_non_facturees }}</span></td></tr>
+                <tr class="{% if not alertes.factures_sans_bti %}is-clear{% endif %}"><th scope="row">{% if request.user.is_staff %}<a href="{% url 'admin:campaigns_factureclient_changelist' %}?campagne__exploitation__statut_bc_client__exact=attendu">{% endif %}<span>Factures sans BTI</span>{% if request.user.is_staff %}</a>{% endif %}</th><td class="text-end"><span class="fin-count">{{ alertes.factures_sans_bti }}</span></td></tr>
+                <tr class="{% if not alertes.charges_non_affectees %}is-clear{% endif %}"><th scope="row">{% if request.user.is_staff %}<a href="{% url 'admin:campaigns_chargeexploitation_changelist' %}?support__isnull=True&amp;campagne__isnull=True">{% endif %}<span>Charges non affectées</span>{% if request.user.is_staff %}</a>{% endif %}</th><td class="text-end"><span class="fin-count">{{ alertes.charges_non_affectees }}</span></td></tr>
+                <tr class="{% if not alertes.depassements_tarifaires %}is-clear{% endif %}"><th scope="row"><a href="#factures-titre"><span>Dépassements tarifaires</span></a></th><td class="text-end"><span class="fin-count">{{ alertes.depassements_tarifaires }}</span></td></tr>
+                <tr class="{% if not alertes.supports_negatifs %}is-clear{% endif %}"><th scope="row"><a href="{% url 'support_list' %}"><span>Supports à rentabilité négative</span></a></th><td class="text-end"><span class="fin-count">{{ alertes.supports_negatifs }}</span></td></tr>
+                {% if charges.taxes_manquantes %}
+                <tr><th scope="row"><a href="{% url 'exploitation_taxes_fixes' %}">Faces ou écrans sans taxe renseignée</a></th><td class="text-end"><span class="fin-count">{{ charges.taxes_manquantes }}</span></td></tr>
+                {% endif %}
+              </tbody>
+            </table>
+          </div>
+        </section>
+  </section>
+  {% include 'campaigns/includes/finance_analysis_modals.html' %}
   {% endwith %}
 </div>

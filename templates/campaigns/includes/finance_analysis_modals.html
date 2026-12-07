@@ -1,0 +1,48 @@
+{% load finance_filters %}
+{% for cle, titre, icone, colonne, lignes in analyses_finance %}
+<div class="modal fade finance-analysis-modal" id="finance-analyse-{{ cle }}" tabindex="-1" aria-labelledby="finance-analyse-titre-{{ cle }}" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title h5" id="finance-analyse-titre-{{ cle }}"><i class="bi {{ icone }} me-2" aria-hidden="true"></i>{{ titre }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fermer"></button>
+      </div>
+      <div class="modal-body">
+        <div class="table-responsive">
+          <table class="table dl-table align-middle mb-0">
+            <caption class="caption-top px-3 small">Cumul annuel à date · FCFA · Marge indicative sur les charges rattachées</caption>
+            <thead>
+              <tr>
+                <th scope="col">{{ colonne }}</th>
+                {% if cle == 'commande' %}<th scope="col">Client</th>{% endif %}
+                <th scope="col" class="text-end">CA</th>
+                <th scope="col" class="text-end">Charges</th>
+                <th scope="col" class="text-end">Résultat</th>
+                <th scope="col" class="text-end">Marge</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for ligne in lignes %}
+                <tr>
+                  {% if cle == 'commande' %}
+                    <th scope="row"><a href="{% url 'campagne_detail' ligne.campagne_id %}#campagne-finances">{{ ligne.libelle }}</a></th>
+                    <td>{{ ligne.client }}</td>
+                  {% else %}
+                    <th scope="row">{{ ligne.libelle }}</th>
+                  {% endif %}
+                  <td class="text-end">{{ ligne.ca|fcfa }}</td>
+                  <td class="text-end">{{ ligne.charges|fcfa }}</td>
+                  <td class="text-end {% if ligne.resultat > 0 %}text-success{% elif ligne.resultat < 0 %}text-danger{% endif %}">{{ ligne.resultat|fcfa }}</td>
+                  <td class="text-end">{{ ligne.marge|pourcentage }}</td>
+                </tr>
+              {% empty %}
+                <tr><td colspan="{% if cle == 'commande' %}6{% else %}5{% endif %}">Aucun résultat pour cette sélection.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endfor %}

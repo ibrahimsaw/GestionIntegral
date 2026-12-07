@@ -14,6 +14,12 @@ from .exploitation_models import Amortissement, ChargeExploitation, Exploitation
 from .models import Campagne, Client, EcranBilanMensuel, LigneCampagne
 
 
+def libelle_format_finance(format_support):
+    if format_support.dimensions and format_support.dimensions != format_support.code:
+        return f'{format_support.dimensions} · {format_support.code}'
+    return format_support.code
+
+
 class FiltresFinanceForm(forms.Form):
     periode = forms.ChoiceField(choices=[('mois', 'Mois en cours'), ('trimestre', 'Trimestre en cours'), ('annee', 'Année en cours'), ('personnalisee', 'Personnalisée')], required=False)
     debut = forms.DateField(required=False, label='Du', widget=forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'))
@@ -25,6 +31,7 @@ class FiltresFinanceForm(forms.Form):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields['format'].label_from_instance = libelle_format_finance
         villes = Support.objects.exclude(ville='').order_by('ville').values_list('ville', flat=True).distinct()
         self.fields['ville'].choices = [('', 'Toutes les villes'), *((ville, ville) for ville in villes)]
         for nom, champ in self.fields.items():
@@ -91,7 +98,8 @@ def activite_finance(campagnes, debut, fin, aujourdhui):
     clients = defaultdict(lambda: Decimal('0'))
     evolution = {mois: Decimal('0') for mois in range(1, 13)}
     par_campagne = {}
-    pertinentes = campagnes.filter(
+    cumuls_campagnes = []
+    pertinentes = campagnes.select_related('exploitation').filter(
         date_debut__lte=max(fin, fin_annee), date_fin__gte=min(debut, debut_annee),
     ).exclude(statut=Campagne.STATUT_BROUILLON)
     for campagne in pertinentes:
@@ -112,12 +120,104 @@ def activite_finance(campagnes, debut, fin, aujourdhui):
         totaux['securise'] += valoriser(debut_annee, fin_annee)
         if cumule:
             clients[campagne.client] += cumule
+            cumuls_campagnes.append((campagne, cumule))
         for mois in evolution:
             evolution[mois] += valoriser(date(annee, mois, 1), min(reference, date(annee, mois, monthrange(annee, mois)[1])))
     classement = sorted(clients.items(), key=lambda ligne: ligne[1], reverse=True)
     maximum = max(evolution.values()) or Decimal('1')
     courbe = [(date(annee, mois, 1), montant, int(montant * 100 / maximum)) for mois, montant in evolution.items()]
-    return totaux, classement, courbe, par_campagne
+    return totaux, classement, courbe, par_campagne, cumuls_campagnes
+
+
+def ligne_rentabilite(libelle, ca, charges):
+    resultat = ca - charges if charges is not None else None
+    return {'libelle': libelle, 'ca': ca, 'charges': charges, 'resultat': resultat,
+            'marge': resultat * 100 / ca if resultat is not None and ca else None}
+
+
+def repartitions_ca(cumuls_campagnes, charges_campagnes):
+    """Affecte les campagnes multivilles ou multicatégories à un poste dédié."""
+    lignes = LigneCampagne.objects.filter(
+        campagne_id__in=[campagne.pk for campagne, _ in cumuls_campagnes],
+    ).select_related('face__support', 'support', 'emplacement__support_installe')
+    villes = defaultdict(set)
+    formats = defaultdict(set)
+    supports = defaultdict(set)
+    for ligne in lignes:
+        support = ligne.face.support if ligne.face_id else ligne.support
+        if not support and ligne.emplacement_id:
+            support = ligne.emplacement.support_installe
+        if support:
+            villes[ligne.campagne_id].add((support.ville or '').strip() or 'Non renseignée')
+            formats[ligne.campagne_id].add(support.format or 'Non renseigné')
+            libelle = f'{support.code} · {support.nom}'
+            if ligne.face_id:
+                libelle = f'{libelle} · Face {ligne.face.label}'
+            supports[ligne.campagne_id].add(libelle)
+
+    for campagne, _ in cumuls_campagnes:
+        for panneau in campagne.panneaux_confreres:
+            villes[campagne.pk].add((panneau.get('ville') or '').strip() or 'Non renseignée')
+            formats[campagne.pk].add((panneau.get('format') or '').strip() or 'Non renseigné')
+            supports[campagne.pk].add(panneau.get('reference') or 'Support confrère non renseigné')
+
+    codes = {code for codes in formats.values() for code in codes}
+    categories = {}
+    for format_support in FormatSupport.objects.filter(Q(code__in=codes) | Q(dimensions__in=codes)):
+        categorie = (format_support.categorie or '').strip() or 'Non renseignée'
+        categories.setdefault(format_support.code, set()).add(categorie)
+        categories.setdefault(format_support.dimensions, set()).add(categorie)
+    par_ville = defaultdict(Decimal)
+    par_categorie = defaultdict(Decimal)
+    par_support = defaultdict(Decimal)
+    axes = {'support': par_support, 'categorie': par_categorie, 'ville': par_ville, 'client': defaultdict(Decimal)}
+    charges_axes = {cle: defaultdict(Decimal) for cle in axes}
+    commandes = []
+    for campagne, montant in cumuls_campagnes:
+        villes_campagne = villes[campagne.pk]
+        categories_campagne = {
+            categorie
+            for code in formats[campagne.pk]
+            for categorie in categories.get(code, {'Non renseignée'})
+        }
+        ville = 'Plusieurs villes' if len(villes_campagne) > 1 else next(iter(villes_campagne), 'Non renseignée')
+        categorie = 'Plusieurs catégories' if len(categories_campagne) > 1 else next(iter(categories_campagne), 'Non renseignée')
+        par_ville[ville] += montant
+        par_categorie[categorie] += montant
+        supports_campagne = supports[campagne.pk]
+        support_libelle = 'Plusieurs supports ou faces' if len(supports_campagne) > 1 else next(iter(supports_campagne), 'Non renseigné')
+        par_support[support_libelle] += montant
+        axes['client'][campagne.client] += montant
+        charges = charges_campagnes.get(campagne.pk)
+        if charges is not None:
+            for axe, libelle in zip(axes, (support_libelle, categorie, ville, campagne.client)):
+                charges_axes[axe][libelle] += charges
+        if campagne.exploitation and campagne.exploitation.reference_bc_client:
+            commandes.append({
+                **ligne_rentabilite(campagne.exploitation.reference_bc_client, montant, charges),
+                'client': campagne.client, 'campagne_id': campagne.pk,
+            })
+
+    graphiques = []
+    for titre, montants in (('CA par ville', par_ville), ('CA par catégorie', par_categorie)):
+        tries = sorted(montants.items(), key=lambda item: (-item[1], item[0]))
+        total = sum((montant for _, montant in tries), Decimal('0'))
+        total_positif = sum((montant for _, montant in tries if montant > 0), Decimal('0'))
+        position = Decimal('0')
+        segments = []
+        for libelle, montant in tries:
+            part = montant * 100 / total_positif if montant > 0 else Decimal('0')
+            segments.append((libelle, montant, position, part))
+            position += part
+        graphiques.append((titre, total, segments))
+    tableaux = {
+        cle: [
+            ligne_rentabilite(libelle, ca, charges_axes[cle].get(libelle))
+            for libelle, ca in sorted(montants.items(), key=lambda item: (-item[1], str(item[0])))
+        ]
+        for cle, montants in axes.items()
+    }
+    return graphiques, tableaux, sorted(commandes, key=lambda ligne: ligne['libelle'])
 
 
 def classement_clients(classement, limite=5):
@@ -131,6 +231,7 @@ def classement_clients(classement, limite=5):
         'autres': autres if len(classement) > limite else None,
         'autres_part': int(autres * 100 / maximum) if len(classement) > limite else 0,
         'total': total,
+        'part_trois_premiers': sum(montant for _, montant in classement[:3]) * 100 / total if total else None,
     }
 
 
@@ -144,6 +245,7 @@ def facturation_clients(campagnes, debut, fin, reference, cumule_realise):
     zero = Decimal('0')
     facture_cumule = sum((f.montant for f in factures if f.date >= debut_annee), zero)
     echues = non_echues = zero
+    retards = [zero, zero, zero]
     nombre_echues = sans_bti = 0
     encaisse_periode = zero
     for facture in factures:
@@ -154,16 +256,27 @@ def facturation_clients(campagnes, debut, fin, reference, cumule_realise):
             if facture.echeance and facture.echeance < reference:
                 echues += solde
                 nombre_echues += 1
+                retard = (reference - facture.echeance).days
+                tranche = 0 if retard <= 30 else 1 if retard <= 60 else 2
+                retards[tranche] += solde
             else:
                 non_echues += solde
         exploitation = facture.campagne.exploitation
         if exploitation and exploitation.statut_bc_client == Exploitation.BonClient.ATTENDU:
             sans_bti += 1
+    a_encaisser = echues + non_echues
+    balance_agee = [
+        (libelle, montant, montant * 100 / a_encaisser if a_encaisser else zero)
+        for libelle, montant in zip(
+            ('Non échues', 'Retard de 1 à 30 jours', 'Retard de 31 à 60 jours', 'Retard de plus de 60 jours'),
+            (non_echues, *retards),
+        )
+    ]
     return {
         'facture': sum((f.montant for f in factures if debut <= f.date <= fin), zero),
         'encaisse': encaisse_periode,
         'a_facturer': max(zero, cumule_realise - facture_cumule),
-        'a_encaisser': echues + non_echues,
+        'a_encaisser': a_encaisser, 'balance_agee': balance_agee,
         'non_echues': non_echues, 'echues': echues,
         'nombre_echues': nombre_echues, 'sans_bti': sans_bti,
         'nombre': len(factures),
@@ -293,6 +406,7 @@ def composer_charges(inventaire, prestations, manuelles):
     return {
         'rubriques': [(libelle, montant, int(Decimal(montant or 0) * 100 / maximum)) for libelle, montant in rubriques],
         'total': total, 'amortissements': Decimal(manuelles['amortissements']),
+        'hors_amortissements': total - Decimal(manuelles['amortissements']),
     }
 
 

@@ -19,7 +19,7 @@
       <div class="row row-cols-1 row-cols-sm-2 row-cols-md-3 row-cols-xl-5 g-2">
         <div class="col">{{ formulaire.periode.label_tag }}{{ formulaire.periode }}</div>
         <div class="col">{{ formulaire.ville.label_tag }}{{ formulaire.ville }}</div>
-        <div class="col">{{ formulaire.format.label_tag }}{{ formulaire.format }}</div>
+        <div class="col">{{ formulaire.categorie.label_tag }}{{ formulaire.categorie }}</div>
         <div class="col">{{ formulaire.support.label_tag }}{{ formulaire.support }}</div>
         <div class="col">{{ formulaire.client.label_tag }}{{ formulaire.client }}</div>
       </div>
@@ -33,27 +33,23 @@
       <noscript><button type="submit" class="btn btn-primary mt-3">Appliquer les filtres</button></noscript>
     </div>
   </form>
-  {% if ciblage_support %}<p class="small text-body-secondary">Le filtre de parc sélectionne les campagnes liées aux supports. Les prix et les bons sont affichés à l’échelle de ces campagnes.</p>{% endif %}
-  {% if taxes_demo and not analyse_client %}<p class="small text-body-secondary">Les taxes de démonstration actives sont comprises dans les calculs.</p>{% endif %}
-
-  {% with mensuel=formulaire.periode.value|default:'mois' %}
+  {% with mensuel=periode_mensuelle %}
   <section class="finance-chapter" aria-labelledby="finance-commercial">
     <h2 class="finance-chapter-title" id="finance-commercial"><i class="bi bi-graph-up-arrow me-2" aria-hidden="true"></i>1 — Chiffre d’affaires</h2>
     <section class="pg-metrics finance-pairs mb-0" aria-label="Indicateurs du chiffre d’affaires">
-      <div class="pg-metric is-green"><span class="pg-mdot"></span><div class="pg-label">CA réalisé {% if mensuel == 'mois' %}du mois{% else %}de la période{% endif %}</div><div class="pg-num">{{ activite.periode|fcfa_small }}</div></div>
+      <div class="pg-metric is-green"><span class="pg-mdot"></span><div class="pg-label">CA réalisé {% if mensuel %}du mois{% else %}de la période{% endif %}</div><div class="pg-num">{{ activite.periode|fcfa_small }}</div></div>
       <div class="pg-metric is-green"><span class="pg-mdot"></span><div class="pg-label">CA cumulé réalisé</div><div class="pg-num">{{ activite.cumule|fcfa_small }}</div></div>
       <div class="pg-metric is-green"><span class="pg-mdot"></span><div class="pg-label">CA annuel sécurisé</div><div class="pg-num">{{ activite.securise|fcfa_small }}</div></div>
       <div class="pg-metric is-orange"><span class="pg-mdot"></span><div class="pg-label">CA annuel prévisionnel</div><div class="pg-num">{{ ca_previsionnel|fcfa_small }}</div></div>
       <div class="pg-metric is-orange"><span class="pg-mdot"></span><div class="pg-label">Demandes non confirmées</div><div class="pg-num">{{ demandes_montant|fcfa_small }}</div></div>
     </section>
-    <p class="small text-body-secondary mt-2 mb-0">La diffusion est valorisée au prorata des dates des campagnes enregistrées. Le potentiel regroupe les demandes en cours et les réservations à confirmer.</p>
   </section>
 
   <section class="finance-chapter" aria-labelledby="finance-facturation">
     <h2 class="finance-chapter-title" id="finance-facturation"><i class="bi bi-receipt me-2" aria-hidden="true"></i>2 — Facturation et recouvrement</h2>
     <ul class="fin-lines finance-value-grid pg-metrics">
-      <li class="pg-metric"><span class="pg-label">Facturé {% if mensuel == 'mois' %}ce mois{% else %}sur la période{% endif %}</span><strong class="pg-num">{{ facturation.facture|fcfa_small }}</strong></li>
-      <li class="pg-metric is-green"><span class="pg-label">Encaissé {% if mensuel == 'mois' %}ce mois{% else %}sur la période{% endif %}</span><strong class="pg-num">{{ facturation.encaisse|fcfa_small }}</strong></li>
+      <li class="pg-metric"><span class="pg-label">Facturé {% if mensuel %}ce mois{% else %}sur la période{% endif %}</span><strong class="pg-num">{{ facturation.facture|fcfa_small }}</strong></li>
+      <li class="pg-metric is-green"><span class="pg-label">Encaissé {% if mensuel %}ce mois{% else %}sur la période{% endif %}</span><strong class="pg-num">{{ facturation.encaisse|fcfa_small }}</strong></li>
       <li class="pg-metric is-orange"><span class="pg-label">Réalisé restant à facturer</span><strong class="pg-num">{{ facturation.a_facturer|fcfa_small }}</strong></li>
       <li class="pg-metric is-red"><span class="pg-label">Total restant à encaisser</span><strong class="pg-num">{{ facturation.a_encaisser|fcfa_small }}</strong></li>
     </ul>
@@ -145,7 +141,7 @@
         <li class="pg-metric"><span class="pg-label">Commandes en cours</span><strong class="pg-num"><a href="#finance-commandes">{{ commandes_montant|fcfa_small }}</a></strong></li>
         <li class="pg-metric is-orange"><span class="pg-label">Factures à vérifier</span><strong class="pg-num"><a href="{% url 'exploitation_finance' %}{% querystring etat_facture='verifier' page=None %}#factures-titre">{{ totaux.a_verifier|fcfa_small }}</a></strong></li>
         <li class="pg-metric is-red"><span class="pg-label">Factures validées à régler</span><strong class="pg-num"><a href="{% url 'exploitation_finance' %}{% querystring etat_facture='validee' page=None %}#factures-titre">{{ totaux.a_regler|fcfa_small }}</a></strong></li>
-        <li class="pg-metric is-green"><span class="pg-label">Règlements {% if mensuel == 'mois' %}du mois{% else %}de la période{% endif %}</span><strong class="pg-num"><a href="{% url 'exploitation_finance' %}{% querystring etat_facture='payee' page=None %}#factures-titre">{{ reglements|fcfa_small }}</a></strong></li>
+        <li class="pg-metric is-green"><span class="pg-label">Règlements {% if mensuel %}du mois{% else %}de la période{% endif %}</span><strong class="pg-num"><a href="{% url 'exploitation_finance' %}{% querystring etat_facture='payee' page=None %}#factures-titre">{{ reglements|fcfa_small }}</a></strong></li>
       </ul>
       <section class="dl-card pg-panel" aria-labelledby="factures-titre">
         <div class="dl-card-head pg-panelhead flex-wrap gap-2">

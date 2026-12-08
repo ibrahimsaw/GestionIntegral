@@ -14,26 +14,49 @@ from .exploitation_models import Amortissement, ChargeExploitation, Exploitation
 from .models import Campagne, Client, EcranBilanMensuel, LigneCampagne
 
 
-def libelle_format_finance(format_support):
-    if format_support.dimensions and format_support.dimensions != format_support.code:
-        return f'{format_support.dimensions} · {format_support.code}'
-    return format_support.code
+MOIS_FINANCE = (
+    ('mois_01', 'Janvier'),
+    ('mois_02', 'Février'),
+    ('mois_03', 'Mars'),
+    ('mois_04', 'Avril'),
+    ('mois_05', 'Mai'),
+    ('mois_06', 'Juin'),
+    ('mois_07', 'Juillet'),
+    ('mois_08', 'Août'),
+    ('mois_09', 'Septembre'),
+    ('mois_10', 'Octobre'),
+    ('mois_11', 'Novembre'),
+    ('mois_12', 'Décembre'),
+)
+PERIODES_MENSUELLES = {valeur for valeur, _ in MOIS_FINANCE}
 
 
 class FiltresFinanceForm(forms.Form):
-    periode = forms.ChoiceField(choices=[('mois', 'Mois en cours'), ('trimestre', 'Trimestre en cours'), ('annee', 'Année en cours'), ('personnalisee', 'Personnalisée')], required=False)
+    periode = forms.ChoiceField(choices=[
+        ('Périodes courantes', [
+            ('mois', 'Mois en cours'),
+            ('trimestre', 'Trimestre en cours'),
+            ('annee', 'Année en cours'),
+        ]),
+        ('Mois de l’année en cours', MOIS_FINANCE),
+        ('Période personnalisée', [('personnalisee', 'Personnalisée')]),
+    ], required=False)
     debut = forms.DateField(required=False, label='Du', widget=forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'))
     fin = forms.DateField(required=False, label='Au', widget=forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'))
     ville = forms.ChoiceField(required=False)
-    format = forms.ModelChoiceField(FormatSupport.objects.all(), required=False, empty_label='Tous les formats')
-    support = forms.ModelChoiceField(Support.objects.order_by('code'), required=False, empty_label='Tous les supports')
-    client = forms.ModelChoiceField(Client.objects.order_by('nom'), required=False, empty_label='Tous les clients et agences', label='Client / agence')
+    categorie = forms.ChoiceField(required=False, label='Catégories')
+    support = forms.ModelChoiceField(Support.objects.order_by('code'), required=False, empty_label='Tous')
+    client = forms.ModelChoiceField(Client.objects.order_by('nom'), required=False, empty_label='Tous', label='Client / agence')
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields['format'].label_from_instance = libelle_format_finance
+        categories = sorted(
+            set(FormatSupport.objects.exclude(categorie='').values_list('categorie', flat=True)),
+            key=str.casefold,
+        )
+        self.fields['categorie'].choices = [('', 'Toutes les catégories'), *((categorie, categorie) for categorie in categories)]
         villes = Support.objects.exclude(ville='').order_by('ville').values_list('ville', flat=True).distinct()
-        self.fields['ville'].choices = [('', 'Toutes les villes'), *((ville, ville) for ville in villes)]
+        self.fields['ville'].choices = [('', 'Toutes'), *((ville, ville) for ville in villes)]
         for nom, champ in self.fields.items():
             champ.widget.attrs['class'] = 'form-control' if nom in ('debut', 'fin') else 'form-select'
 
@@ -53,6 +76,12 @@ def periode_finance(filtres, aujourdhui):
         return filtres['debut'], filtres['fin']
     if periode == 'annee':
         return date(annee, 1, 1), date(annee, 12, 31)
+    if periode in PERIODES_MENSUELLES:
+        mois_selectionne = int(periode[-2:])
+        return (
+            date(annee, mois_selectionne, 1),
+            date(annee, mois_selectionne, monthrange(annee, mois_selectionne)[1]),
+        )
     debut = mois if periode != 'trimestre' else ((mois - 1) // 3) * 3 + 1
     fin = debut + 2 if periode == 'trimestre' else mois
     return date(annee, debut, 1), date(annee, fin, monthrange(annee, fin)[1])
@@ -64,7 +93,7 @@ def campagnes_finance(filtres):
     if client:
         campagnes = campagnes.filter(agence=client) if client.type_entite == Client.TYPE_AGENCE else campagnes.filter(client=client)
     supports = supports_finance(filtres)
-    if any(filtres.get(nom) for nom in ('ville', 'format', 'support')):
+    if any(filtres.get(nom) for nom in ('ville', 'categorie', 'support')):
         lignes = LigneCampagne.objects.filter(campagne_id=OuterRef('pk')).filter(
             Q(support__in=supports) | Q(face__support__in=supports) | Q(emplacement__support_installe__in=supports),
         )
@@ -78,10 +107,11 @@ def supports_finance(filtres):
         supports = supports.filter(ville=filtres['ville'])
     if filtres.get('support'):
         supports = supports.filter(pk=filtres['support'].pk)
-    if filtres.get('format'):
+    if filtres.get('categorie'):
+        codes = FormatSupport.objects.filter(categorie=filtres['categorie']).values_list('code', flat=True)
         supports = supports.annotate(format_finance=Case(
             When(type_support=Support.TYPE_ECRAN, then=F('ecran_info__cellule')), default=F('format'),
-        )).filter(format_finance=filtres['format'].code)
+        )).filter(format_finance__in=codes)
     return supports
 
 
@@ -135,8 +165,23 @@ def ligne_rentabilite(libelle, ca, charges):
             'marge': resultat * 100 / ca if resultat is not None and ca else None}
 
 
+def repartir_montant(montant, libelles):
+    libelles = sorted(set(libelles), key=str)
+    if not libelles:
+        return []
+    montant = Decimal(str(montant))
+    part = montant / Decimal(len(libelles))
+    restant = montant
+    repartition = []
+    for libelle in libelles[:-1]:
+        repartition.append((libelle, part))
+        restant -= part
+    repartition.append((libelles[-1], restant))
+    return repartition
+
+
 def repartitions_ca(cumuls_campagnes, charges_campagnes):
-    """Affecte les campagnes multivilles ou multicatégories à un poste dédié."""
+    """Répartit également le CA et les charges entre les axes d'une campagne."""
     lignes = LigneCampagne.objects.filter(
         campagne_id__in=[campagne.pk for campagne, _ in cumuls_campagnes],
     ).select_related('face__support', 'support', 'emplacement__support_installe')
@@ -174,24 +219,27 @@ def repartitions_ca(cumuls_campagnes, charges_campagnes):
     charges_axes = {cle: defaultdict(Decimal) for cle in axes}
     commandes = []
     for campagne, montant in cumuls_campagnes:
-        villes_campagne = villes[campagne.pk]
+        villes_campagne = villes[campagne.pk] or {'Non renseignée'}
         categories_campagne = {
             categorie
             for code in formats[campagne.pk]
             for categorie in categories.get(code, {'Non renseignée'})
+        } or {'Non renseignée'}
+        supports_campagne = supports[campagne.pk] or {'Non renseigné'}
+        libelles_par_axe = {
+            'support': supports_campagne,
+            'categorie': categories_campagne,
+            'ville': villes_campagne,
+            'client': {campagne.client},
         }
-        ville = 'Plusieurs villes' if len(villes_campagne) > 1 else next(iter(villes_campagne), 'Non renseignée')
-        categorie = 'Plusieurs catégories' if len(categories_campagne) > 1 else next(iter(categories_campagne), 'Non renseignée')
-        par_ville[ville] += montant
-        par_categorie[categorie] += montant
-        supports_campagne = supports[campagne.pk]
-        support_libelle = 'Plusieurs supports ou faces' if len(supports_campagne) > 1 else next(iter(supports_campagne), 'Non renseigné')
-        par_support[support_libelle] += montant
-        axes['client'][campagne.client] += montant
+        for axe, libelles in libelles_par_axe.items():
+            for libelle, montant_axe in repartir_montant(montant, libelles):
+                axes[axe][libelle] += montant_axe
         charges = charges_campagnes.get(campagne.pk)
         if charges is not None:
-            for axe, libelle in zip(axes, (support_libelle, categorie, ville, campagne.client)):
-                charges_axes[axe][libelle] += charges
+            for axe, libelles in libelles_par_axe.items():
+                for libelle, charges_axe in repartir_montant(charges, libelles):
+                    charges_axes[axe][libelle] += charges_axe
         if campagne.exploitation and campagne.exploitation.reference_bc_client:
             commandes.append({
                 **ligne_rentabilite(campagne.exploitation.reference_bc_client, montant, charges),
@@ -296,7 +344,7 @@ def montant_amortissement(amortissement, debut, fin):
 
 def charges_manuelles(supports, campagnes, filtres, debut, fin):
     """Amortissements, locations de confrères et autres charges saisies à la main."""
-    ciblage = any(filtres.get(nom) for nom in ('ville', 'format', 'support'))
+    ciblage = any(filtres.get(nom) for nom in ('ville', 'categorie', 'support'))
     client = filtres.get('client')
     amortissements = Amortissement.objects.filter(actif=True, date_debut__lte=fin).filter(Q(date_fin__isnull=True) | Q(date_fin__gte=debut))
     charges = ChargeExploitation.objects.filter(date__range=(debut, fin))

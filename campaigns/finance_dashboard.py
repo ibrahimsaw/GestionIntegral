@@ -165,81 +165,189 @@ def ligne_rentabilite(libelle, ca, charges):
             'marge': resultat * 100 / ca if resultat is not None and ca else None}
 
 
-def repartir_montant(montant, libelles):
-    libelles = sorted(set(libelles), key=str)
-    if not libelles:
+def repartir_pondere(montant, entrees):
+    """Répartit un montant selon les valeurs réelles, avec la quantité en repli."""
+    if not entrees:
         return []
+    poids = [max(Decimal('0'), entree['poids']) for entree in entrees]
+    if not sum(poids):
+        poids = [max(Decimal('0'), entree['quantite']) for entree in entrees]
+    if not sum(poids):
+        poids = [Decimal('1')] + [Decimal('0')] * (len(entrees) - 1)
+
     montant = Decimal(str(montant))
-    part = montant / Decimal(len(libelles))
+    total_poids = sum(poids)
     restant = montant
     repartition = []
-    for libelle in libelles[:-1]:
-        repartition.append((libelle, part))
+    for entree, poids_entree in zip(entrees[:-1], poids[:-1]):
+        part = montant * poids_entree / total_poids
+        repartition.append((entree, part))
         restant -= part
-    repartition.append((libelles[-1], restant))
+    repartition.append((entrees[-1], restant))
     return repartition
 
 
-def repartitions_ca(cumuls_campagnes, charges_campagnes):
-    """Répartit également le CA et les charges entre les axes d'une campagne."""
+def repartitions_ca(cumuls_campagnes, charges_campagnes, charges_support=None):
+    """Répartit le CA et les charges selon la valeur réelle des lignes de campagne."""
+    from .views import build_support_rows
+
+    charges_support = charges_support or {}
+    support_ids_charges = {
+        support_id
+        for charges_par_support in charges_support.values()
+        for support_id in charges_par_support
+    }
+    supports_charges = {
+        support.pk: support
+        for support in Support.objects.filter(pk__in=support_ids_charges).select_related('ecran_info')
+    }
     lignes = LigneCampagne.objects.filter(
         campagne_id__in=[campagne.pk for campagne, _ in cumuls_campagnes],
-    ).select_related('face__support', 'support', 'emplacement__support_installe')
-    villes = defaultdict(set)
-    formats = defaultdict(set)
-    supports = defaultdict(set)
+    ).select_related(
+        'face__support', 'support__ecran_info', 'emplacement__support_installe', 'emplacement__marche',
+    )
+    lignes_campagne = defaultdict(list)
     for ligne in lignes:
-        support = ligne.face.support if ligne.face_id else ligne.support
-        if not support and ligne.emplacement_id:
-            support = ligne.emplacement.support_installe
-        if support:
-            villes[ligne.campagne_id].add((support.ville or '').strip() or 'Non renseignée')
-            formats[ligne.campagne_id].add(support.format or 'Non renseigné')
-            libelle = f'{support.code} · {support.nom}'
-            if ligne.face_id:
-                libelle = f'{libelle} · Face {ligne.face.label}'
-            supports[ligne.campagne_id].add(libelle)
+        lignes_campagne[ligne.campagne_id].append(ligne)
 
+    codes = set()
     for campagne, _ in cumuls_campagnes:
-        for panneau in campagne.panneaux_confreres:
-            villes[campagne.pk].add((panneau.get('ville') or '').strip() or 'Non renseignée')
-            formats[campagne.pk].add((panneau.get('format') or '').strip() or 'Non renseigné')
-            supports[campagne.pk].add(panneau.get('reference') or 'Support confrère non renseigné')
-
-    codes = {code for codes in formats.values() for code in codes}
-    categories = {}
+        for ligne in lignes_campagne[campagne.pk]:
+            support = ligne.face.support if ligne.face_id else ligne.support
+            if support:
+                codes.add(support.format or '')
+                if support.type_support == Support.TYPE_ECRAN and hasattr(support, 'ecran_info'):
+                    codes.add(support.ecran_info.cellule or '')
+        codes.update(panneau.get('format', '') for panneau in campagne.panneaux_confreres)
+    for support in supports_charges.values():
+        codes.add(support.format or '')
+        if support.type_support == Support.TYPE_ECRAN and hasattr(support, 'ecran_info'):
+            codes.add(support.ecran_info.cellule or '')
+    categories_par_code = defaultdict(set)
+    categories_par_dimensions = defaultdict(set)
     for format_support in FormatSupport.objects.filter(Q(code__in=codes) | Q(dimensions__in=codes)):
         categorie = (format_support.categorie or '').strip() or 'Non renseignée'
-        categories.setdefault(format_support.code, set()).add(categorie)
-        categories.setdefault(format_support.dimensions, set()).add(categorie)
+        categories_par_code[format_support.code].add(categorie)
+        categories_par_dimensions[format_support.dimensions].add(categorie)
     par_ville = defaultdict(Decimal)
     par_categorie = defaultdict(Decimal)
     par_support = defaultdict(Decimal)
     axes = {'support': par_support, 'categorie': par_categorie, 'ville': par_ville, 'client': defaultdict(Decimal)}
     charges_axes = {cle: defaultdict(Decimal) for cle in axes}
     commandes = []
+
     for campagne, montant in cumuls_campagnes:
-        villes_campagne = villes[campagne.pk] or {'Non renseignée'}
-        categories_campagne = {
-            categorie
-            for code in formats[campagne.pk]
-            for categorie in categories.get(code, {'Non renseignée'})
-        } or {'Non renseignée'}
-        supports_campagne = supports[campagne.pk] or {'Non renseigné'}
-        libelles_par_axe = {
-            'support': supports_campagne,
-            'categorie': categories_campagne,
-            'ville': villes_campagne,
-            'client': {campagne.client},
-        }
-        for axe, libelles in libelles_par_axe.items():
-            for libelle, montant_axe in repartir_montant(montant, libelles):
-                axes[axe][libelle] += montant_axe
+        campagne_lignes = lignes_campagne[campagne.pk]
+        if campagne.type_support == 'ecran':
+            for ligne in campagne_lignes:
+                ligne.spots_calcules = ligne.calculer_spots()
+        support_rows, totaux = build_support_rows(campagne, campagne_lignes)
+        entrees = []
+
+        def ajouter_entree(support, poids, quantite, face=None, ville=None, format_code=None, libelle=None):
+            if support:
+                format_support = format_code or support.format or ''
+                if support.type_support == Support.TYPE_ECRAN and hasattr(support, 'ecran_info'):
+                    format_support = format_code or support.ecran_info.cellule or format_support
+                ville_support = (ville if ville is not None else support.ville) or ''
+                nom_support = f'{support.code} · {support.nom}'
+            else:
+                format_support = format_code or ''
+                ville_support = ville or ''
+                nom_support = libelle or 'Support non renseigné'
+            if face:
+                nom_support = f'{nom_support} · Face {face.label}'
+            format_categorie = format_support.split(':', 1)[1] if format_support.startswith('confrere:') else format_support
+            categories_format = categories_par_code.get(format_categorie)
+            if not categories_format:
+                categories_format = categories_par_dimensions.get(format_categorie, set())
+            est_ecran = support and support.type_support == Support.TYPE_ECRAN
+            if est_ecran:
+                categories_ecran = {categorie for categorie in categories_format if categorie.casefold() in {'ecran', 'écran'}}
+                if categories_ecran:
+                    categories_format = categories_ecran
+            else:
+                categories_format = {
+                    categorie for categorie in categories_format
+                    if categorie.casefold() not in {'ecran', 'écran'}
+                }
+            categorie = next(iter(sorted(categories_format)), 'Non renseignée')
+            entrees.append({
+                'support': nom_support,
+                'support_id': support.pk if support else None,
+                'categorie': categorie,
+                'ville': ville_support.strip() or 'Non renseignée',
+                'poids': Decimal(str(poids)),
+                'quantite': Decimal(str(quantite)),
+            })
+
+        for row in support_rows:
+            support = row['support']
+            if campagne.type_support == 'marche':
+                lignes_marche = row['lignes']
+                poids_unitaire = row['total_support'] / len(lignes_marche) if lignes_marche else Decimal('0')
+                for ligne in lignes_marche:
+                    emplacement = ligne.emplacement
+                    support_installe = emplacement.support_installe
+                    if support_installe:
+                        ajouter_entree(
+                            support_installe, poids_unitaire, 1,
+                        )
+                    else:
+                        ajouter_entree(
+                            None, poids_unitaire, 1,
+                            ville=support.ville, libelle=f'{support.nom} · {emplacement.code}',
+                        )
+            elif row['faces']:
+                poids_face = row['total_support'] / len(row['faces'])
+                for face in row['faces']:
+                    ajouter_entree(support, poids_face, 1, face=face)
+            else:
+                ajouter_entree(support, row['total_support'], row['quantite'])
+
+        for confrere in totaux['lignes_confreres']:
+            ajouter_entree(
+                None, confrere['total_support'], confrere['nombre_faces'],
+                ville=confrere.get('ville'), format_code=f"confrere:{confrere['format']}",
+                libelle=confrere.get('reference') or 'Support confrère non renseigné',
+            )
+
+        if not entrees:
+            ajouter_entree(None, 1, 1, libelle='Support non renseigné')
+
         charges = charges_campagnes.get(campagne.pk)
+        charges_directes = charges_support.get(campagne.pk, {})
+        support_ids_campagne = {entree['support_id'] for entree in entrees}
+        for support_id in charges_directes.keys() - support_ids_campagne:
+            support = supports_charges.get(support_id)
+            if support:
+                ajouter_entree(support, 0, 0)
+
+        repartition_ca = repartir_pondere(montant, entrees)
+        charges_par_entree = defaultdict(Decimal)
+        total_charges_directes = Decimal('0')
+        for support_id, charge_directe in charges_directes.items():
+            entrees_support = [entree for entree in entrees if entree['support_id'] == support_id]
+            if entrees_support:
+                for entree, montant_direct in repartir_pondere(charge_directe, entrees_support):
+                    charges_par_entree[id(entree)] += montant_direct
+                total_charges_directes += Decimal(str(charge_directe))
+        charges_communes = Decimal(str(charges or 0)) - total_charges_directes
+        repartition_charges_communes = repartir_pondere(charges_communes, entrees) if charges is not None else []
+        charges_communes_par_entree = {
+            id(entree): montant_commun
+            for entree, montant_commun in repartition_charges_communes
+        }
+        for entree, montant_entree in repartition_ca:
+            for axe in ('support', 'categorie', 'ville'):
+                axes[axe][entree[axe]] += montant_entree
+                if charges is not None:
+                    charges_axes[axe][entree[axe]] += (
+                        charges_par_entree[id(entree)] + charges_communes_par_entree[id(entree)]
+                    )
+        axes['client'][campagne.client] += montant
         if charges is not None:
-            for axe, libelles in libelles_par_axe.items():
-                for libelle, charges_axe in repartir_montant(charges, libelles):
-                    charges_axes[axe][libelle] += charges_axe
+            charges_axes['client'][campagne.client] += charges
         if campagne.exploitation and campagne.exploitation.reference_bc_client:
             commandes.append({
                 **ligne_rentabilite(campagne.exploitation.reference_bc_client, montant, charges),

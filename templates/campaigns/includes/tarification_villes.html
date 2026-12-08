@@ -1,89 +1,164 @@
-{% if tarification.tarifs_lignes or tarification.frais_lignes %}
+{% if tarifs_editables and tarification_form.table_rows %}
 <section class="dr-panel dr-tarification" aria-labelledby="tarification-villes-title">
   <div class="dr-panel-head">
     <div class="dr-panel-heading">
       <span class="dr-panel-icon"><i class="bi bi-cash-coin" aria-hidden="true"></i></span>
-      <h2 class="dr-panel-title" id="tarification-villes-title">Tarification par ville et format</h2>
+      <div>
+        <h2 class="dr-panel-title" id="tarification-villes-title">Tarification et remises</h2>
+        <p class="dr-panel-caption">Tarifs de la demande · {{ demande.duree_jours }} jour{{ demande.duree_jours|pluralize }} de diffusion</p>
+      </div>
     </div>
+    <button class="btn btn-sm btn-primary" type="submit" name="action" value="modifier_tarification">
+      <i class="bi bi-check2 me-1" aria-hidden="true"></i>Enregistrer les tarifs
+    </button>
   </div>
 
-  {% if tarification.tarifs_lignes %}
-  <div class="table-responsive" tabindex="0" role="region" aria-label="Tarifs de diffusion">
-    <table class="table dr-tarifs-table align-middle mb-0">
-      <thead>
-        <tr>
-          <th scope="col">Format et ville</th>
-          <th scope="col" class="text-center">Faces</th>
-          {% if not tarifs_nets %}
-          <th scope="col" class="text-end">Tarif initial<small>par face{% if demande.tarif_mensuel_demande %} / mois{% endif %}</small></th>
-          <th scope="col" class="text-end">Remise</th>
-          {% endif %}
-          <th scope="col" class="text-end">Tarif net<small>par face{% if demande.tarif_mensuel_demande %} / mois{% endif %}</small></th>
-          <th scope="col" class="text-end">Sous-total</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for ligne in tarification.tarifs_lignes %}
-        <tr>
-          <th scope="row">
-            {{ ligne.label }}
-            {% if ligne.categorie %}<small>{{ ligne.categorie }}</small>{% endif %}
-          </th>
-          <td class="text-center text-nowrap">{{ ligne.quantite }}</td>
-          {% if not tarifs_nets %}
-          <td class="text-end text-nowrap">{{ ligne.prix|floatformat:"-2g" }}</td>
-          <td class="text-end text-nowrap">
-            {% if ligne.remise %}
-              {{ ligne.remise.valeur|floatformat:"-2g" }}{% if ligne.remise.unite == 'fcfa' %}<small>par face</small>{% else %} %{% endif %}
-            {% else %}&mdash;{% endif %}
-          </td>
-          {% endif %}
-          <td class="text-end text-nowrap fw-semibold">{{ ligne.prix_net|floatformat:"-2g" }}</td>
-          <td class="text-end text-nowrap fw-semibold">{{ ligne.total|floatformat:"-2g" }} <small class="d-inline">FCFA</small></td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
+  {% if tarification_form.errors %}
+  <div class="alert alert-danger m-3 mb-0" role="alert">
+    {% for erreurs in tarification_form.errors.values %}{% for erreur in erreurs %}<div>{{ erreur }}</div>{% endfor %}{% endfor %}
   </div>
   {% endif %}
 
-  {% if tarification.frais_lignes %}
-  <div class="table-responsive{% if tarification.tarifs_lignes %} dr-tarifs-frais{% endif %}" tabindex="0" role="region" aria-label="Frais d’impression et de pose">
-    <table class="table dr-tarifs-table align-middle mb-0">
-      <thead>
-        <tr>
-          <th scope="col">Format et ville</th>
-          <th scope="col" class="text-center">Faces</th>
-          <th scope="col">Impression</th>
-          <th scope="col" class="text-end">Pose<small>par face</small></th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for ligne in tarification.frais_lignes %}
-        <tr>
-          <th scope="row">{{ ligne.label }}</th>
-          <td class="text-center text-nowrap">{{ ligne.quantite }}</td>
-          <td>
-            {% for article in ligne.impressions %}
-            <div class="dr-tarifs-article">
-              <strong>{{ article.label }}</strong>
-              <small>{{ article.quantite }} &times; {{ article.prix|floatformat:"-2g" }} = <span class="text-nowrap">{{ article.total|floatformat:"-2g" }} FCFA</span></small>
-            </div>
-            {% empty %}
-              {% if ligne.impression %}{{ ligne.impression|floatformat:"-2g" }}<small>par face</small>{% else %}&mdash;{% endif %}
-            {% endfor %}
-          </td>
-          <td class="text-end text-nowrap">{{ ligne.affichage|floatformat:"-2g" }}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% endif %}
-
-  <div class="dr-tarifs-total">
-    <strong>Total estimatif</strong>
-    <strong class="text-nowrap">{{ tarification.total_estimatif|floatformat:"-2g" }} FCFA</strong>
+  <div class="dr-panel-body">
+    <div class="nd-tarif-wrap">
+      {% for tarif in tarification_form.table_rows %}
+      <table class="nd-tarif" aria-label="Tarification {{ tarif.label }}">
+        <colgroup><col><col><col><col><col></colgroup>
+        <caption class="nd-tarif-support">
+          <div class="nd-support-name">
+            <strong>{{ tarif.label }}</strong>
+            <span class="nd-support-faces">{{ tarif.quantite }} face{{ tarif.quantite|pluralize }}</span>
+          </div>
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">Tarif unitaire{% if demande.tarif_mensuel_demande %}<small>Par face et par mois</small>{% else %}<small>Par face pour la période</small>{% endif %}</th>
+            <th scope="col">Impression</th>
+            <th scope="col">Pose</th>
+            <th scope="col">Remise</th>
+            <th scope="col" class="num">Montant</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr data-tarif-row="{{ tarif.index }}" data-face-count="{{ tarif.quantite }}" data-tarif-coefficient="{{ tarif.coefficient }}">
+            <td>
+              <label class="visually-hidden" for="{{ tarif.tarif_form.id_for_label }}">{{ tarif.tarif_form.label }}</label>
+              {{ tarif.tarif_form }}
+            </td>
+            <td>
+              <div class="nd-tarif-options-stack">
+                {% for impression in tarif.impression_fields %}
+                <div class="nd-impression-inputs{% if not impression.existing %} d-none{% endif %}"
+                     data-impression-input="{{ tarif.index }}:{{ impression.type }}"
+                     data-impression-existing="{{ impression.existing|yesno:'true,false' }}"
+                     data-impression-quantity="{{ impression.quantite }}">
+                  <label class="visually-hidden" for="{{ impression.field.id_for_label }}">{{ impression.field.label }}</label>
+                  {{ impression.field }}
+                  {% if tarif.articles|length > 1 and impression.existing %}
+                  <small>{{ impression.label }} · {{ impression.quantite }} face{{ impression.quantite|pluralize }}</small>
+                  {% endif %}
+                </div>
+                {% endfor %}
+                <div class="nd-impression-inputs{% if tarif.type_initial != 'legacy' %} d-none{% endif %}"
+                     data-impression-legacy-control="{{ tarif.index }}">
+                  <label class="visually-hidden" for="{{ tarif.impression_legacy_form.id_for_label }}">{{ tarif.impression_legacy_form.label }}</label>
+                  {{ tarif.impression_legacy_form }}
+                  {% if tarif.type_initial == 'legacy' %}<small>Ancien tarif / face</small>{% endif %}
+                </div>
+                <label class="visually-hidden" for="{{ tarif.impression_type_form.id_for_label }}">{{ tarif.impression_type_form.label }}</label>
+                {{ tarif.impression_type_form }}
+              </div>
+            </td>
+            <td>
+              <label class="visually-hidden" for="{{ tarif.affichage_form.id_for_label }}">{{ tarif.affichage_form.label }}</label>
+              {{ tarif.affichage_form }}
+            </td>
+            <td>
+              <div class="nd-tarif-options-stack">
+                <label class="visually-hidden" for="{{ tarif.remise_form.id_for_label }}">{{ tarif.remise_form.label }}</label>
+                {{ tarif.remise_form }}
+                <label class="visually-hidden" for="{{ tarif.remise_unite_form.id_for_label }}">{{ tarif.remise_unite_form.label }}</label>
+                {{ tarif.remise_unite_form }}
+              </div>
+            </td>
+            <td class="num"><span class="nd-montant" data-montant>{{ tarif.total|floatformat:"-2g" }} FCFA</span></td>
+          </tr>
+        </tbody>
+      </table>
+      {% endfor %}
+    </div>
+    <p class="nd-tarif-note">
+      Le tarif et la remise s’appliquent par face sur la période choisie. Les frais de pose et d’impression sont comptés une seule fois.
+    </p>
   </div>
 </section>
+<script>
+  (() => {
+    const number = input => {
+      const value = input ? input.value.replace(/\s/g, '').replace(',', '.') : '';
+      return Number(value) || 0;
+    };
+
+    document.querySelectorAll('[data-impression-type-select]').forEach(select => {
+      const index = select.dataset.impressionTypeSelect;
+      const row = select.closest('[data-tarif-row]');
+      const controls = row.querySelectorAll(`[data-impression-input^="${index}:"]`);
+      const legacy = row.querySelector(`[data-impression-legacy-control="${index}"]`);
+
+      function updateAmount() {
+        const quantity = Number(row.dataset.faceCount) || 0;
+        const tariff = number(row.querySelector(`[name="tarif_${index}"]`));
+        const remise = number(row.querySelector(`[name="remise_${index}"]`));
+        const uniteRemise = row.querySelector(`[name="remise_unite_${index}"]`).value;
+        const reduction = uniteRemise === 'fcfa' ? remise : tariff * Math.min(100, remise) / 100;
+        let total = Math.max(0, tariff - reduction) * Number(row.dataset.tarifCoefficient || 1) * quantity;
+        total += number(row.querySelector(`[name="affichage_${index}"]`)) * quantity;
+
+        if (select.value === 'existant') {
+          controls.forEach(control => {
+            if (control.dataset.impressionExisting === 'true') {
+              total += number(control.querySelector('input')) * Number(control.dataset.impressionQuantity || 0);
+            }
+          });
+        } else if (select.value === 'legacy') {
+          total += number(legacy.querySelector('input')) * quantity;
+        } else if (select.value) {
+          const control = row.querySelector(`[data-impression-input="${index}:${select.value}"]`);
+          if (control) {
+            const impressionQuantity = control.dataset.impressionExisting === 'true'
+              ? Number(control.dataset.impressionQuantity) || quantity
+              : quantity;
+            total += number(control.querySelector('input')) * impressionQuantity;
+          }
+        }
+
+        row.querySelector('[data-montant]').textContent =
+          `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 }).format(total)} FCFA`;
+      }
+
+      function syncImpression() {
+        controls.forEach(control => {
+          const type = control.dataset.impressionInput.split(':').pop();
+          const visible = select.value === type
+            || (select.value === 'existant' && control.dataset.impressionExisting === 'true');
+          control.classList.toggle('d-none', !visible);
+          control.querySelector('input').disabled = !visible;
+        });
+        if (legacy) {
+          const visible = select.value === 'legacy';
+          legacy.classList.toggle('d-none', !visible);
+          legacy.querySelector('input').disabled = !visible;
+        }
+        updateAmount();
+      }
+
+      select.addEventListener('change', syncImpression);
+      row.querySelectorAll('.nd-in').forEach(input => {
+        input.addEventListener('input', updateAmount);
+        input.addEventListener('change', updateAmount);
+      });
+      syncImpression();
+    });
+  })();
+</script>
 {% endif %}

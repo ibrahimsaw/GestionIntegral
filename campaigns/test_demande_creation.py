@@ -138,6 +138,138 @@ class DemandHoldTests(TestCase):
         self.assertEqual(demande.jours_blocage_restants, 0)
         self.assertTrue(self.face.is_disponibles(self.start, self.end))
 
+    def test_staff_can_edit_and_sync_locations_for_a_finished_campaign(self):
+        staff = get_user_model().objects.create_user(
+            username='locations-staff',
+            password='test-password',
+            role='staff',
+        )
+        client = Client.objects.create(nom='Client emplacements')
+        demande = DemandeReservation.objects.create(
+            client=client,
+            nom_campagne='Campagne conservée',
+            date_debut_souhaitee=self.start,
+            date_fin_souhaitee=self.end,
+            statut=DemandeReservation.STATUT_VALIDEE,
+        )
+        demande.faces_souhaitees.add(self.face)
+
+        campagne = Campagne.objects.create(
+            exploitation=demande.exploitation,
+            client=client,
+            nom='Campagne terminée',
+            type_support='panneau',
+            date_debut=self.start,
+            date_fin=self.end,
+            statut=Campagne.STATUT_TERMINEE,
+        )
+        LigneCampagne.objects.create(campagne=campagne, support=self.panel, face=self.face)
+        reservation = Reservation.objects.create(
+            exploitation=demande.exploitation,
+            client=client,
+            nom='Réservation active',
+            date_debut=timezone.make_aware(datetime.datetime.combine(self.start, datetime.time.min)),
+            date_fin=timezone.make_aware(datetime.datetime.combine(self.end, datetime.time.min)),
+            statut=STATUT_CONFIRMEE,
+        )
+        ReservationLigne.objects.create(
+            reservation=reservation,
+            support=self.panel,
+            face=self.face,
+        )
+        demande.campagne = campagne
+        demande.reservation = reservation
+        demande.save(update_fields=['campagne', 'reservation'])
+
+        self.assertTrue(demande.peut_modifier_emplacements)
+        self.client.force_login(staff)
+        response = self.client.get(
+            reverse('demande_modifier', kwargs={'uuid': demande.uuid}),
+            follow=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Modifiez uniquement les emplacements demandés')
+        self.assertNotContains(response, 'name="contact"')
+        availability = self.client.get(
+            reverse('api_check_dispo', args=[0]),
+            {'date_debut': self.start.isoformat(), 'date_fin': self.end.isoformat()},
+        )
+        self.assertEqual(availability.json()['faces'][str(self.face.pk)]['statut'], 'libre')
+        form = Etape1Form(
+            data={
+                'faces_selectionnees': json.dumps([self.face.pk]),
+                'supports_selectionnees': '[]',
+                'date_debut': self.start.isoformat(),
+                'date_fin': self.end.isoformat(),
+            },
+            exclude_demande_id=demande.pk,
+            exclude_reservation_ids=[reservation.pk],
+            exclude_campagne_ids=[campagne.pk],
+            is_edit_mode=True,
+        )
+        self.assertTrue(form.is_valid(), form.errors)
+
+        other_support = Support.objects.create(
+            code='HOLD-OTHER-PANEL',
+            nom='Panneau de remplacement',
+            type_support=Support.TYPE_PANNEAU,
+            latitude=12.41,
+            longitude=-1.51,
+            ville='Ouagadougou',
+        )
+        other_face = FacePanneau.objects.create(
+            support=other_support,
+            label=FacePanneau.LABEL_A,
+        )
+        step1_response = self.client.post(reverse('demande_creation'), {
+            'faces_selectionnees': json.dumps([other_face.pk]),
+            'supports_selectionnees': '[]',
+            'date_debut': self.start.isoformat(),
+            'date_fin': self.end.isoformat(),
+            'panneaux_confreres': '[]',
+            'tarifs_faces_par_format': '{}',
+            'remises_faces_par_format': '{}',
+            'frais_faces_par_format': '{}',
+        })
+        self.assertRedirects(
+            step1_response,
+            reverse('demande_creation_etape2'),
+            fetch_redirect_response=False,
+        )
+        recap_response = self.client.post(reverse('demande_creation_etape2'))
+        self.assertEqual(recap_response.status_code, 302)
+
+        demande.refresh_from_db()
+        campagne.refresh_from_db()
+        reservation.refresh_from_db()
+        self.assertEqual(list(demande.faces_souhaitees.all()), [other_face])
+        self.assertEqual(list(campagne.lignes.values_list('face_id', flat=True)), [other_face.pk])
+        self.assertEqual(list(reservation.lignes.values_list('face_id', flat=True)), [other_face.pk])
+        self.assertEqual(demande.nom_campagne, 'Campagne conservée')
+        self.assertEqual(demande.date_debut_souhaitee, self.start)
+
+    def test_validated_request_with_only_a_finished_campaign_can_be_edited(self):
+        client = Client.objects.create(nom='Client campagne terminée')
+        demande = DemandeReservation.objects.create(
+            client=client,
+            date_debut_souhaitee=self.start,
+            date_fin_souhaitee=self.end,
+            statut=DemandeReservation.STATUT_VALIDEE,
+        )
+        campagne = Campagne.objects.create(
+            exploitation=demande.exploitation,
+            client=client,
+            nom='Campagne terminée sans réservation',
+            type_support='panneau',
+            date_debut=self.start,
+            date_fin=self.end,
+            statut=Campagne.STATUT_TERMINEE,
+        )
+        demande.campagne = campagne
+        demande.save(update_fields=['campagne'])
+
+        self.assertTrue(demande.peut_modifier_emplacements)
+
     def test_pending_draft_request_has_no_hold_by_default(self):
         demande = DemandeReservation.objects.create(
             nom_contact='Prospect D',

@@ -1194,6 +1194,37 @@ class DemandeReservation(models.Model):
         """True si la demande peut encore être validée ou refusée."""
         return self.statut in (self.STATUT_NOUVELLE, self.STATUT_EN_COURS)
 
+    @property
+    def peut_modifier_emplacements(self) -> bool:
+        if self.peut_etre_traitee:
+            return True
+        if self.statut != self.STATUT_VALIDEE:
+            return False
+
+        reservations = Reservation.objects.exclude(statut=STATUT_ANNULEE)
+        campagnes = Campagne.objects.exclude(statut=Campagne.STATUT_ANNULEE)
+        reservations_liees = Q()
+        campagnes_liees = Q()
+        exploitation = getattr(self, 'exploitation', None)
+        if self.reservation_id:
+            reservations_liees |= Q(pk=self.reservation_id)
+        if exploitation:
+            reservations_liees |= Q(exploitation_id=exploitation.pk)
+            campagnes_liees |= Q(exploitation_id=exploitation.pk)
+        if self.campagne_id:
+            campagnes_liees |= Q(pk=self.campagne_id)
+        if reservations_liees and reservations.filter(reservations_liees).exists():
+            return True
+        if campagnes_liees and campagnes.filter(campagnes_liees).exists():
+            return True
+        if reservations_liees:
+            return campagnes.filter(
+                campagnes_liees | Q(
+                    reservation_origine_id__in=reservations.filter(reservations_liees).values('pk')
+                )
+            ).exists()
+        return False
+
     def ids_faces_indisponibles(self):
         if not self.peut_etre_traitee:
             return set()

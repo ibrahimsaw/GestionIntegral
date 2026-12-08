@@ -1499,7 +1499,7 @@
           {% if editing_request or shared_edit_mode %}
             <span class="cf-pill">Modification</span>
             <h1 class="cf-title">Modifier la demande.</h1>
-            <p class="cf-lead">Ajustez les informations de votre demande avant de passer à la vérification.</p>
+            <p class="cf-lead">{% if locations_only %}Modifiez uniquement les emplacements demandés; les autres informations restent inchangées.{% else %}Ajustez les informations de votre demande avant de passer à la vérification.{% endif %}</p>
           {% elif staff_mode %}
             <span class="cf-pill">Demande client</span>
             <h1 class="cf-title">Créer une demande</h1>
@@ -1552,6 +1552,7 @@
     {% if staff_mode %}
     <div class="nd-layout">
       <div class="nd-main">
+      {% if not locations_only %}
       <details class="nd-acc" open>
       <summary class="nd-head">
         <span class="nd-head-ico"><i class="bi bi-person"></i></span>
@@ -1616,6 +1617,7 @@
         </div>
       </div>
     </details>
+      {% endif %}
       <details class="nd-acc" id="sec-diffusion" open>
         <summary class="nd-head">
           <span class="nd-head-ico"><i class="bi bi-display"></i></span>
@@ -1676,14 +1678,14 @@
                 <label class="diffusion-label" for="date-debut">Date de début</label>
                 <div class="date-input-wrap">
                   <i class="bi bi-calendar-plus" style="color:#10b981"></i>
-                  <input type="date" id="date-debut" value="{{ form.date_debut.value|default:'' }}"{% if not editing_request %} min="{% now 'Y-m-d' %}"{% endif %} required>
+                <input type="date" id="date-debut" value="{{ form.date_debut.value|default:'' }}"{% if locations_only %} disabled{% elif not editing_request %} min="{% now 'Y-m-d' %}"{% endif %} required>
                 </div>
               </div>
               <div class="diffusion-field">
                 <label class="diffusion-label" for="date-fin">Date de fin</label>
                 <div class="date-input-wrap" id="wrap-date-fin">
                   <i class="bi bi-calendar-minus" style="color:#ef4444"></i>
-                  <input type="date" id="date-fin" value="{{ form.date_fin.value|default:'' }}"{% if not editing_request %} min="{% now 'Y-m-d' %}"{% endif %} required>
+                  <input type="date" id="date-fin" value="{{ form.date_fin.value|default:'' }}"{% if locations_only %} disabled{% elif not editing_request %} min="{% now 'Y-m-d' %}"{% endif %} required>
                 </div>
               </div>
               <div class="diffusion-field">
@@ -1793,6 +1795,7 @@
           </div>
         </div>
       </details>
+      {% if not locations_only %}
       <details class="nd-acc" id="sec-campagne">
         <summary class="nd-head">
           <span class="nd-head-ico"><i class="bi bi-megaphone"></i></span>
@@ -1884,6 +1887,7 @@
                     placeholder="Besoins, contraintes, questions…">{% if message %}{{ message }}{% elif state.message %}{{ state.message }}{% endif %}</textarea>
         </div>
       </details>
+      {% endif %}
       </div>
     <aside class="nd-aside" aria-label="Récapitulatif de la demande">
       <div class="nd-recap">
@@ -1929,7 +1933,7 @@
       <form method="post" id="form-etape1" enctype="multipart/form-data">
         {% csrf_token %}
         <input type="hidden" name="faces_selectionnees" id="faces-input" value="">
-        <input type="hidden" name="supports_selectionnees" id="supports-input" value="[]">
+        <input type="hidden" name="supports_selectionnees" id="supports-input" value="{{ initial_selected_supports|default:'[]' }}">
         <input type="hidden" name="date_debut" id="hidden-date-debut" value="{{ form.date_debut.value|default:'' }}">
         <input type="hidden" name="date_fin" id="hidden-date-fin" value="{{ form.date_fin.value|default:'' }}">
         <input type="hidden" name="tarifs_faces_par_format" id="tarifs-faces-input" value="">
@@ -2203,7 +2207,7 @@
             <form method="post" id="form-etape1">
               {% csrf_token %}
               <input type="hidden" name="faces_selectionnees"    id="faces-input"    value="">
-              <input type="hidden" name="supports_selectionnees" id="supports-input" value="[]">
+              <input type="hidden" name="supports_selectionnees" id="supports-input" value="{{ initial_selected_supports|default:'[]' }}">
               <input type="hidden" name="date_debut" id="hidden-date-debut" value="{{ form.date_debut.value|default:'' }}">
               <input type="hidden" name="date_fin"   id="hidden-date-fin"   value="{{ form.date_fin.value|default:'' }}">
               {% if staff_mode %}

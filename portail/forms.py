@@ -28,8 +28,15 @@ class Etape1Form(forms.Form):
     def __init__(self, *args, **kwargs):
         self.is_edit_mode = kwargs.pop('is_edit_mode', False)
         self.exclude_demande_id = kwargs.pop('exclude_demande_id', None)
+        self.exclude_reservation_ids = kwargs.pop('exclude_reservation_ids', ())
+        self.exclude_campagne_ids = kwargs.pop('exclude_campagne_ids', ())
+        self.locations_only = kwargs.pop('locations_only', False)
         self.has_external_panel = kwargs.pop('has_external_panel', False)
         super().__init__(*args, **kwargs)
+        if self.locations_only:
+            for field_name in ('date_debut', 'date_fin'):
+                self.fields[field_name].disabled = True
+                self.fields[field_name].widget = forms.HiddenInput()
 
     faces_selectionnees = forms.CharField(
         widget=forms.HiddenInput(),
@@ -104,7 +111,13 @@ class Etape1Form(forms.Form):
             indisponibles = [
                 f"{face.support.code} Face {face.label}"
                 for face in faces
-                if not face.is_disponibles(date_debut, date_fin, self.exclude_demande_id)
+                if not face.is_disponibles(
+                    date_debut,
+                    date_fin,
+                    self.exclude_demande_id,
+                    exclude_reservation_ids=self.exclude_reservation_ids,
+                    exclude_campagne_ids=self.exclude_campagne_ids,
+                )
             ]
             if indisponibles:
                 if self.is_edit_mode:

@@ -1,5 +1,6 @@
 from django.db import models, router, transaction
 from django.db.models import Q
+from datetime import datetime, time, timedelta
 from django.utils import timezone
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -1073,7 +1074,6 @@ class FacePanneau(models.Model):
             date_debut = date_debut.date()
         if hasattr(date_fin, 'date'):
             date_fin = date_fin.date()
-
         qs = DemandeReservation.blocages_sur_periode(date_debut, date_fin).filter(faces_souhaitees=self)
         if exclude_demande_id is not None:
             qs = qs.exclude(pk=exclude_demande_id)
@@ -1099,9 +1099,14 @@ class FacePanneau(models.Model):
             )
         ).exists()
         
-    def is_disponibles(self, date_debut=None, date_fin=None, exclude_demande_id=None, *, exclude_reservation_id=None):
+    def is_disponibles(
+        self, date_debut=None, date_fin=None, exclude_demande_id=None, *,
+        exclude_reservation_id=None, exclude_reservation_ids=None,
+        exclude_campagne_ids=None,
+    ):
         """Vérifie si la face est libre sur une période donnée (campagnes + réservations)."""
         from campaigns.models import DemandeReservation, LigneCampagne, ReservationLigne
+        from datetime import datetime, time, timedelta
         from django.utils import timezone
 
         if self.support.etat == ETAT_DEPLACEMENT:
@@ -1115,6 +1120,14 @@ class FacePanneau(models.Model):
             date_debut = date_debut.date()
         if hasattr(date_fin, 'date'):
             date_fin = date_fin.date()
+        date_debut_datetime = timezone.make_aware(
+            datetime.combine(date_debut, time.min),
+            timezone.get_current_timezone(),
+        )
+        date_fin_datetime = timezone.make_aware(
+            datetime.combine(date_fin + timedelta(days=1), time.min),
+            timezone.get_current_timezone(),
+        )
  
         qs = DemandeReservation.blocages_sur_periode(date_debut, date_fin).filter(faces_souhaitees=self)
         if exclude_demande_id is not None:
@@ -1122,7 +1135,7 @@ class FacePanneau(models.Model):
         blocage_actif = qs.exists()
 
         # 1. Vérification via les LigneCampagne (campagnes actives/à venir)
-        occupee_campagne = LigneCampagne.objects.filter(face=self).filter(
+        campagnes = LigneCampagne.objects.filter(face=self).filter(
             Q(
                 campagne__statut__in=['en_cours', 'a_venir'],
                 campagne__date_debut__lte=date_fin,
@@ -1135,18 +1148,23 @@ class FacePanneau(models.Model):
                     | Q(campagne__date_mise_en_pause__lte=date_fin)
                 )
             )
-        ).exists()
+        )
+        if exclude_campagne_ids:
+            campagnes = campagnes.exclude(campagne_id__in=exclude_campagne_ids)
+        occupee_campagne = campagnes.exists()
  
         # 2. Vérification via ReservationLigne (nouveau modèle)
         reservations = ReservationLigne.objects.filter(
             face=self,
-            reservation__date_debut__lt=date_fin,
-            reservation__date_fin__gt=date_debut,
+            reservation__date_debut__lt=date_fin_datetime,
+            reservation__date_fin__gt=date_debut_datetime,
             #reservation__statut__in=['en_attente', 'confirmee'],
             reservation__statut__in=['confirmee'],
         )
         if exclude_reservation_id is not None:
             reservations = reservations.exclude(reservation_id=exclude_reservation_id)
+        if exclude_reservation_ids:
+            reservations = reservations.exclude(reservation_id__in=exclude_reservation_ids)
         occupee_reservation = reservations.exists()
  
         return not blocage_actif and not occupee_campagne and not occupee_reservation

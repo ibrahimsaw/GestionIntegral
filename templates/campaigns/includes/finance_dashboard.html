@@ -9,8 +9,8 @@
     <div class="dl-total finance-period"><i class="bi bi-calendar3" aria-hidden="true"></i><span>Du {{ debut|date:'d/m/Y' }} au {{ fin|date:'d/m/Y' }}</span></div>
   </header>
 
-  <form id="finance-filtres" class="dl-card finance-filters mb-3" method="get" aria-label="Filtres de la vue Finance">
-    <div class="dl-card-head flex-wrap gap-2">
+  <form id="finance-filtres" class="dl-card pg-panel finance-filters mb-3" method="get" aria-label="Filtres de la vue Finance">
+    <div class="dl-card-head pg-panelhead flex-wrap gap-2">
       <h2 class="h6 mb-0"><i class="bi bi-sliders" aria-hidden="true"></i>Critères de consultation</h2>
       {% if request.GET %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'exploitation_finance' %}">Réinitialiser</a>{% endif %}
     </div>
@@ -51,17 +51,17 @@
 
   <section class="finance-chapter" aria-labelledby="finance-facturation">
     <h2 class="finance-chapter-title" id="finance-facturation"><i class="bi bi-receipt me-2" aria-hidden="true"></i>2 — Facturation et recouvrement</h2>
-    <div class="dl-card">
-          <ul class="fin-lines finance-value-grid">
-            <li><span>Facturé {% if mensuel == 'mois' %}ce mois{% else %}sur la période{% endif %}</span><strong>{{ facturation.facture|fcfa }}</strong></li>
-            <li><span>Encaissé {% if mensuel == 'mois' %}ce mois{% else %}sur la période{% endif %}</span><strong>{{ facturation.encaisse|fcfa }}</strong></li>
-            <li><span>Réalisé restant à facturer</span><strong>{{ facturation.a_facturer|fcfa }}</strong></li>
-            <li><span>Total restant à encaisser</span><strong>{{ facturation.a_encaisser|fcfa }}</strong></li>
+    <div class="dl-card pg-panel">
+          <ul class="fin-lines finance-value-grid pg-metrics">
+            <li class="pg-metric"><span class="pg-label">Facturé {% if mensuel == 'mois' %}ce mois{% else %}sur la période{% endif %}</span><strong class="pg-num">{{ facturation.facture|fcfa }}</strong></li>
+            <li class="pg-metric"><span class="pg-label">Encaissé {% if mensuel == 'mois' %}ce mois{% else %}sur la période{% endif %}</span><strong class="pg-num">{{ facturation.encaisse|fcfa }}</strong></li>
+            <li class="pg-metric"><span class="pg-label">Réalisé restant à facturer</span><strong class="pg-num">{{ facturation.a_facturer|fcfa }}</strong></li>
+            <li class="pg-metric"><span class="pg-label">Total restant à encaisser</span><strong class="pg-num">{{ facturation.a_encaisser|fcfa }}</strong></li>
           </ul>
           {% if not facturation.nombre %}<p class="fin-note">Aucune facture client enregistrée. {% if request.user.is_staff %}<a href="{% url 'admin:campaigns_factureclient_add' %}">Saisir une facture client</a>{% endif %}</p>{% endif %}
     </div>
-    <div class="dl-card" aria-labelledby="finance-balance">
-      <div class="dl-card-head"><h3 class="h6 mb-0" id="finance-balance">Situation des créances clients</h3></div>
+    <div class="dl-card pg-panel" aria-labelledby="finance-balance">
+      <div class="dl-card-head pg-panelhead"><h3 class="h6 mb-0" id="finance-balance">Situation des créances clients</h3></div>
       {% if facturation.a_encaisser %}
       <div class="finance-aging-bar" aria-hidden="true">
         {% for libelle, montant, part in facturation.balance_agee %}<span style="flex-basis: {{ part|floatformat:'4u' }}%"></span>{% endfor %}
@@ -76,11 +76,11 @@
 
   <section class="finance-chapter" aria-labelledby="finance-charges">
     <h2 class="finance-chapter-title" id="finance-charges"><i class="bi bi-calculator me-2" aria-hidden="true"></i>3 — Charges d’exploitation</h2>
-    <dl class="fin-kpis-2 mb-0">
-      <div class="fin-kpi"><dt>Charges hors amortissements</dt><dd>{{ detail_charges.hors_amortissements|fcfa }}</dd></div>
-      <div class="fin-kpi"><dt>Amortissements</dt><dd>{{ detail_charges.amortissements|fcfa }}</dd></div>
+    <dl class="pg-metrics fin-kpis-2 mb-0">
+      <div class="fin-kpi pg-metric"><dt class="pg-label">Charges hors amortissements</dt><dd class="pg-num">{{ detail_charges.hors_amortissements|fcfa }}</dd></div>
+      <div class="fin-kpi pg-metric"><dt class="pg-label">Amortissements</dt><dd class="pg-num">{{ detail_charges.amortissements|fcfa }}</dd></div>
     </dl>
-        <section class="dl-card" aria-label="Répartition des charges"><div class="dl-card-head"><h3 class="h6 mb-0">Répartition des charges</h3></div>
+        <section class="dl-card pg-panel" aria-label="Répartition des charges"><div class="dl-card-head pg-panelhead"><h3 class="h6 mb-0">Répartition des charges</h3></div>
           <ul class="fin-bars">
             {% for libelle, montant, part in detail_charges.rubriques %}
               <li><div class="fin-row"><span>{{ libelle }}</span><strong>{{ montant|fcfa }}</strong></div><span class="fin-bar"><i style="width: {{ part }}%"></i></span></li>
@@ -94,13 +94,13 @@
 
   <section class="finance-chapter" aria-labelledby="finance-rentabilite">
     <h2 class="finance-chapter-title" id="finance-rentabilite"><i class="bi bi-bar-chart me-2" aria-hidden="true"></i>4 — Rentabilité et analyse financière</h2>
-        <dl class="fin-kpis-2">
-          <div class="fin-kpi {% if resultats.avant >= 0 %}is-positive{% else %}is-negative{% endif %}"><dt>Résultat avant amort.</dt><dd>{{ resultats.avant|fcfa }}</dd></div>
-          <div class="fin-kpi {% if resultats.avant >= 0 %}is-positive{% else %}is-negative{% endif %}"><dt>Marge avant amort.</dt><dd>{{ resultats.marge_avant|pourcentage }}</dd></div>
-          <div class="fin-kpi {% if resultats.apres >= 0 %}is-positive{% else %}is-negative{% endif %}"><dt>Résultat après amort.</dt><dd>{{ resultats.apres|fcfa }}</dd></div>
-          <div class="fin-kpi {% if resultats.apres >= 0 %}is-positive{% else %}is-negative{% endif %}"><dt>Marge après amort.</dt><dd>{{ resultats.marge_apres|pourcentage }}</dd></div>
+        <dl class="pg-metrics fin-kpis-2">
+          <div class="fin-kpi pg-metric {% if resultats.avant >= 0 %}is-positive is-green{% else %}is-negative is-red{% endif %}"><dt class="pg-label">Résultat avant amort.</dt><dd class="pg-num">{{ resultats.avant|fcfa }}</dd></div>
+          <div class="fin-kpi pg-metric {% if resultats.avant >= 0 %}is-positive is-green{% else %}is-negative is-red{% endif %}"><dt class="pg-label">Marge avant amort.</dt><dd class="pg-num">{{ resultats.marge_avant|pourcentage }}</dd></div>
+          <div class="fin-kpi pg-metric {% if resultats.apres >= 0 %}is-positive is-green{% else %}is-negative is-red{% endif %}"><dt class="pg-label">Résultat après amort.</dt><dd class="pg-num">{{ resultats.apres|fcfa }}</dd></div>
+          <div class="fin-kpi pg-metric {% if resultats.apres >= 0 %}is-positive is-green{% else %}is-negative is-red{% endif %}"><dt class="pg-label">Marge après amort.</dt><dd class="pg-num">{{ resultats.marge_apres|pourcentage }}</dd></div>
         </dl>
-        <section class="dl-card" aria-labelledby="finance-evolution">
+        <section class="dl-card pg-panel" aria-labelledby="finance-evolution">
           <div class="fin-chart">
             <h4 class="h6" id="finance-evolution">Évolution mensuelle</h4>
             <div class="fin-chart-plot" role="img" aria-label="CA, charges et résultat de chaque mois">
@@ -119,8 +119,8 @@
             <p class="small text-body-secondary mt-2 mb-0">Prévision calculée à partir du CA prévisionnel et des charges connues à date, extrapolées sur l’année.</p>
           </div>
         </section>
-        <section class="dl-card" aria-labelledby="finance-analyses">
-          <div class="dl-card-head"><h3 class="h6 mb-0" id="finance-analyses">Accès aux analyses détaillées</h3></div>
+        <section class="dl-card pg-panel" aria-labelledby="finance-analyses">
+          <div class="dl-card-head pg-panelhead"><h3 class="h6 mb-0" id="finance-analyses">Accès aux analyses détaillées</h3></div>
           <div class="table-responsive">
             <table class="table dl-table finance-analysis-table align-middle mb-0" aria-labelledby="finance-analyses">
               <thead><tr><th scope="col">Analyse</th><th scope="col" class="text-end">Détail</th></tr></thead>
@@ -144,17 +144,17 @@
 
   <section class="finance-chapter" aria-labelledby="finance-prestataires">
     <h2 class="finance-chapter-title" id="finance-prestataires"><i class="bi bi-briefcase me-2" aria-hidden="true"></i>5 — Prestataires et engagements</h2>
-        <section class="dl-card" aria-label="Prestataires et engagements">
-          <ul class="fin-lines finance-value-grid">
-            <li><span>Commandes en cours</span><strong><a href="#finance-commandes">{{ commandes_montant|fcfa }}</a></strong></li>
-            <li><span>Factures à vérifier</span><strong><a href="{% url 'exploitation_finance' %}{% querystring etat_facture='verifier' page=None %}#factures-titre">{{ totaux.a_verifier|fcfa }}</a></strong></li>
-            <li><span>Factures validées à régler</span><strong><a href="{% url 'exploitation_finance' %}{% querystring etat_facture='validee' page=None %}#factures-titre">{{ totaux.a_regler|fcfa }}</a></strong></li>
-            <li><span>Règlements {% if mensuel == 'mois' %}du mois{% else %}de la période{% endif %}</span><strong><a href="{% url 'exploitation_finance' %}{% querystring etat_facture='payee' page=None %}#factures-titre">{{ reglements|fcfa }}</a></strong></li>
+        <section class="dl-card pg-panel" aria-label="Prestataires et engagements">
+          <ul class="fin-lines finance-value-grid pg-metrics">
+            <li class="pg-metric"><span class="pg-label">Commandes en cours</span><strong class="pg-num"><a href="#finance-commandes">{{ commandes_montant|fcfa }}</a></strong></li>
+            <li class="pg-metric"><span class="pg-label">Factures à vérifier</span><strong class="pg-num"><a href="{% url 'exploitation_finance' %}{% querystring etat_facture='verifier' page=None %}#factures-titre">{{ totaux.a_verifier|fcfa }}</a></strong></li>
+            <li class="pg-metric"><span class="pg-label">Factures validées à régler</span><strong class="pg-num"><a href="{% url 'exploitation_finance' %}{% querystring etat_facture='validee' page=None %}#factures-titre">{{ totaux.a_regler|fcfa }}</a></strong></li>
+            <li class="pg-metric"><span class="pg-label">Règlements {% if mensuel == 'mois' %}du mois{% else %}de la période{% endif %}</span><strong class="pg-num"><a href="{% url 'exploitation_finance' %}{% querystring etat_facture='payee' page=None %}#factures-titre">{{ reglements|fcfa }}</a></strong></li>
           </ul>
           <div class="fin-note"><h4>Contrôle des pièces et des BTI</h4>Accès au détail des <a href="#finance-commandes">commandes</a> et des <a href="#factures-titre">factures</a>.</div>
         </section>
-      <section class="dl-card" aria-labelledby="factures-titre">
-        <div class="dl-card-head flex-wrap gap-2">
+      <section class="dl-card pg-panel" aria-labelledby="factures-titre">
+        <div class="dl-card-head pg-panelhead flex-wrap gap-2">
           <h3 id="factures-titre" class="h6 mb-0"><i class="bi bi-file-earmark-text" aria-hidden="true"></i>Factures prestataires</h3>
           <span class="finance-count">{{ page.paginator.count }} facture{{ page.paginator.count|pluralize }}</span>
         </div>
@@ -187,8 +187,8 @@
           <div class="dl-empty"><i class="bi bi-receipt" aria-hidden="true"></i><h3>Aucune facture prestataire pour cette sélection</h3></div>
         {% endif %}
       </section>
-      <details class="dl-card finance-orders" id="finance-commandes">
-        <summary class="dl-card-head fw-semibold"><span><i class="bi bi-clipboard-check" aria-hidden="true"></i>Commandes en cours et prestations sans facture</span><i class="bi bi-chevron-down" aria-hidden="true"></i></summary>
+      <details class="dl-card pg-panel finance-orders" id="finance-commandes">
+        <summary class="dl-card-head pg-panelhead fw-semibold"><span><i class="bi bi-clipboard-check" aria-hidden="true"></i>Commandes en cours et prestations sans facture</span><i class="bi bi-chevron-down" aria-hidden="true"></i></summary>
         <div class="list-group list-group-flush">
           {% for bon in commandes %}
             <a class="list-group-item list-group-item-action d-flex flex-wrap justify-content-between gap-2" href="{% url 'exploitation_commande_detail' bon.campagne_id bon.pk %}"><span>{{ bon.reference }} · {{ bon.prestataire }}</span><span>{{ bon.etape_prestation }} · {{ bon.total|floatformat:'-2g' }} FCFA</span></a>
@@ -199,7 +199,7 @@
 
   <section class="finance-chapter" aria-labelledby="finance-classement">
     <h2 class="finance-chapter-title" id="finance-classement"><i class="bi bi-people me-2" aria-hidden="true"></i>6 — Performance commerciale</h2>
-        <section class="dl-card" aria-labelledby="finance-classement">
+        <section class="dl-card pg-panel" aria-labelledby="finance-classement">
           <ul class="fin-bars">
             <li class="fw-semibold small">CA cumulé réalisé — classement</li>
             {% for client, montant, part in classement.principaux %}
@@ -217,8 +217,8 @@
         </section>
     <div class="fin-grid finance-distribution-grid">
       {% for titre, total, segments in repartitions_ca %}
-      <section class="dl-card" aria-labelledby="finance-ca-{{ forloop.counter }}">
-        <div class="dl-card-head"><h3 class="h6 mb-0" id="finance-ca-{{ forloop.counter }}">{{ titre }}</h3></div>
+      <section class="dl-card pg-panel" aria-labelledby="finance-ca-{{ forloop.counter }}">
+        <div class="dl-card-head pg-panelhead"><h3 class="h6 mb-0" id="finance-ca-{{ forloop.counter }}">{{ titre }}</h3></div>
         {% if segments %}
           {% if total > 0 %}
           <div class="finance-donut" aria-hidden="true">
@@ -248,7 +248,7 @@
 
   <section class="finance-chapter" aria-labelledby="finance-alertes">
     <h2 class="finance-chapter-title" id="finance-alertes"><i class="bi bi-bell me-2" aria-hidden="true"></i>7 — Alertes et contrôles</h2>
-        <section class="dl-card" aria-labelledby="finance-alertes">
+        <section class="dl-card pg-panel" aria-labelledby="finance-alertes">
           <div class="table-responsive">
             <table class="table dl-table fin-alerts align-middle mb-0">
               <thead><tr><th scope="col">Alerte</th><th scope="col" class="text-end">Nombre</th></tr></thead>

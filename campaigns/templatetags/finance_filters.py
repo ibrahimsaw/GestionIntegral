@@ -1,6 +1,7 @@
 from decimal import ROUND_HALF_UP, Decimal
 
 from django import template
+from django.utils.html import format_html
 
 register = template.Library()
 ESPACE = ' '
@@ -32,7 +33,18 @@ def fcfa(valeur):
     """Montant exact, utilisé en info-bulle."""
     if valeur in (None, ''):
         return '—'
-    return f'{_decimal(valeur).quantize(Decimal("1"), ROUND_HALF_UP):,.0f}'.replace(',', ESPACE) + ' FCFA'
+    return _format_fcfa(valeur) + ' FCFA'
+
+
+@register.filter
+def fcfa_small(valeur):
+    if valeur in (None, ''):
+        return '—'
+    return format_html('{} <small class="finance-currency">FCFA</small>', _format_fcfa(valeur))
+
+
+def _format_fcfa(valeur):
+    return f'{_decimal(valeur).quantize(Decimal("1"), ROUND_HALF_UP):,.0f}'.replace(',', ESPACE)
 
 
 @register.filter

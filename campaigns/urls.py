@@ -95,8 +95,11 @@ urlpatterns = [
     path('demandes/<uuid:uuid_demande>/supprimer/', views.DemandeSuppressionView.as_view(), name='demande_supprimer'),
     path('demandes/nouvelle/', views.DemandeCreationView.as_view(), name='demande_creation'),
     path('demandes/nouvelle/etape2/', views.DemandeCreationEtape2View.as_view(), name='demande_creation_etape2'),
+    path('demandes/nouvelle/visuels/<int:pk>/', views.DemandeVisuelApercuView.as_view(), name='demande_visuel_apercu'),
     path('demandes/nouvelle/etape3/', views.DemandeCreationEtape3View.as_view(), name='demande_creation_etape3'),
     path('demandes/<uuid:uuid>/', views.DemandeDetailView.as_view(), name='demande_detail'),
+    path('demandes/<uuid:uuid>/visuels/<int:pk>/', views.DemandeVisuelDownloadView.as_view(), name='demande_visuel'),
+    path('demandes/<uuid:uuid>/visuels/', views.DemandeVisuelsGestionView.as_view(), name='demande_visuels_gerer'),
     path(
         'demandes/<uuid:uuid>/autoriser-modification/',
         views.DemandeAutoriserModificationView.as_view(),

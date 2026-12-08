@@ -37,7 +37,7 @@ from inventory.confrere_catalogue import (
     catalogue_confreres, ligne_support_confrere, lignes_recap_confreres, statut_validation_confreres, synchroniser_dossiers_confreres,
     verifier_supports_confreres,
 )
-from campaigns.tarification import TYPES_IMPRESSION, cle_tarif_ville, coefficient_tarif_mensuel, lignes_impression, tarif_par_ville
+from campaigns.tarification import TYPES_IMPRESSION, cle_tarif_ville, coefficient_tarif_mensuel, lignes_impression, ordre_ville_format, tarif_par_ville
 from campaigns.confrere_disponibilite import occupations_confreres, verifier_disponibilite_confreres
 from inventory.models import SupportConfrere
 from .models import *
@@ -4992,6 +4992,8 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
                         value = datetime.strptime(value, '%Y-%m-%d').date()
                     except ValueError:
                         continue
+                    if demande and not demande.date_debut_souhaitee <= value <= demande.date_fin_souhaitee:
+                        continue
                 initial[field] = value
         return initial
 
@@ -5255,6 +5257,14 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
         if fichiers:
             for f in fichiers:
                 CampagneVisuel.objects.create(campagne=self.object, fichier=f)
+        elif is_create and dossier:
+            from .visuels_demande import reprendre_visuels_demande
+
+            try:
+                reprendre_visuels_demande(self.object, demande_verrouillee)
+            except OSError:
+                logging.getLogger(__name__).exception("Reprise des visuels de la demande impossible")
+                messages.warning(self.request, "La campagne a été créée. Réessayez de reprendre les visuels depuis le dossier.")
 
         self.object.auto_update_statut()
         
@@ -5302,6 +5312,16 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
         source = self.object or demande or reservation
         context['demande_source'] = demande
         context['dossier_source'] = getattr(source, 'exploitation', None)
+        dossier = context['dossier_source']
+        demande_des_visuels = demande or (dossier.demande if dossier else None)
+        context['demande_des_visuels'] = demande_des_visuels
+        if demande_des_visuels:
+            context['visuels_demande_source'] = demande_des_visuels.visuels_liste
+        if self.object:
+            context['visuels_campagne'] = [
+                (visuel, Path(visuel.fichier.name).suffix.lower())
+                for visuel in self.object.visuels.exclude(fichier='').order_by('numero_affiche')
+            ]
         context['plages_disponibles'] = getattr(self, 'plages_disponibles', None)
         context['tarifs_demande_par_format'] = self.tarification_demande.get('lignes', [])
         context['totaux_tarifs_categories'] = self.tarification_demande.get('totaux_categories', [])
@@ -6992,6 +7012,7 @@ class StaffDemandeWizardBase(StaffRequiredMixin, View):
     session_frais_key = 'gestion_demande_frais_diffusion'
     session_frais_format_key = 'gestion_demande_frais_formats'
     session_project_key = 'gestion_demande_projet'
+    session_visuels_key = 'gestion_demande_visuels'
     session_contact_key = 'gestion_demande_contact'
     session_edit_key = 'gestion_demande_edit_uuid'
     session_tarif_mensuel_key = 'gestion_demande_tarif_mensuel_avec_quinzaine'
@@ -7021,6 +7042,9 @@ class StaffDemandeWizardBase(StaffRequiredMixin, View):
         )
 
     def clear_wizard_session(self, request):
+        ids_visuels = request.session.pop(self.session_visuels_key, [])
+        if ids_visuels:
+            DemandeVisuel.objects.filter(pk__in=ids_visuels, demande__isnull=True).delete()
         for key in (
             self.session_faces_key,
             self.session_supports_key,
@@ -7037,7 +7061,17 @@ class StaffDemandeWizardBase(StaffRequiredMixin, View):
         ):
             request.session.pop(key, None)
 
+    def visuels_du_wizard(self, request):
+        condition_visuels = Q(pk__in=request.session.get(self.session_visuels_key, []), demande__isnull=True)
+        if edit_uuid := request.session.get(self.session_edit_key):
+            condition_visuels |= Q(demande__uuid=edit_uuid)
+        return DemandeVisuel.objects.filter(condition_visuels)
+
     def step_context(self, request, **context):
+        context['visuels_demande'] = [
+            {**visuel, 'est_pdf': visuel['nom'].lower().endswith('.pdf')}
+            for visuel in DemandeVisuel.sans_doublons(self.visuels_du_wizard(request)).values('pk', 'nom')
+        ]
         project = request.session.get(self.session_project_key, {}) or {}
         context.update(self.template_context)
         camp = project.get('nom_campagne', '')
@@ -7420,7 +7454,28 @@ class DemandeCreationView(StaffDemandeWizardBase):
         if not frais_valid:
             selection_form.add_error(None, "Vérifiez les frais de pose et d’impression par format.")
         contact_valid = contact_form.is_valid()
-        forms_valid = selection_valid and contact_valid and confrere_valid and frais_valid
+        visuels_valides = True
+        fichiers = request.FILES.getlist('visuels_demande')
+        if fichiers:
+            from .visuels_demande import lire_visuels
+
+            ids_visuels = request.session.get(self.session_visuels_key, [])
+            try:
+                visuels_existants = self.visuels_du_wizard(request)
+                visuels = [
+                    DemandeVisuel(nom=nom, contenu=contenu)
+                    for nom, contenu in lire_visuels(fichiers)
+                    if not visuels_existants.filter(contenu=contenu).exists()
+                ]
+                if len(ids_visuels) + len(visuels) > 5:
+                    raise ValidationError("Ajoutez au maximum cinq visuels de 10 Mo chacun.")
+            except ValidationError as exc:
+                selection_form.add_error(None, exc)
+                visuels_valides = False
+            else:
+                nouveaux = DemandeVisuel.objects.bulk_create(visuels)
+                request.session[self.session_visuels_key] = ids_visuels + [visuel.pk for visuel in nouveaux]
+        forms_valid = selection_valid and contact_valid and confrere_valid and frais_valid and visuels_valides
         selection = selection_form.cleaned_data
         if 'faces_uuids' in selection and 'supports_uuids' in selection:
             request.session[self.session_faces_key] = selection['faces_uuids']
@@ -7563,7 +7618,11 @@ def recap_tarification_faces(
         groupe = groupes.setdefault((panneau.get('ville'), code, code), [0, libelle, {}])
         groupe[0] += panneau['nombre_faces']
         groupe[2][panneau['nom']] = None
-    for (ville, code, _), (quantite, libelle, categories) in groupes.items():
+    def ordre_groupe(item):
+        (ville, code, _), (_, libelle, _) = item
+        return ordre_ville_format(ville, libelle, formats.get(code))
+
+    for (ville, code, _), (quantite, libelle, categories) in sorted(groupes.items(), key=ordre_groupe):
         prix = tarif_par_ville(tarifs, ville, code)
         if prix in (None, ''):
             continue
@@ -7841,6 +7900,13 @@ class DemandeCreationEtape2View(StaffDemandeWizardBase):
                 # Coordonnées facultatives à l'étape 1 : on ne les exige pas ici.
                 demande.full_clean(exclude=['reference', 'nom_contact', 'email', 'telephone'])
                 demande.save()
+                visuels_a_rattacher = DemandeVisuel.objects.filter(
+                    pk__in=request.session.get(self.session_visuels_key, []), demande__isnull=True,
+                )
+                for visuel in visuels_a_rattacher:
+                    if not demande.visuels.filter(contenu=visuel.contenu).exists():
+                        visuel.demande = demande
+                        visuel.save(update_fields=['demande'])
                 demande.faces_souhaitees.set(context['faces'])
                 demande.supports_souhaites.set(context['supports'])
                 synchroniser_dossiers_confreres(demande)
@@ -7910,6 +7976,104 @@ def reservations_client_pendant_demande(demande):
         .order_by('date_debut', 'pk')
         if client_reservations else Reservation.objects.none()
     )
+
+
+def servir_visuel_demande(visuel, apercu=False):
+    if apercu:
+        extension = visuel.nom.rsplit('.', 1)[-1].lower()
+        content_type = {'png': 'image/png', 'jpg': 'image/jpeg', 'jpeg': 'image/jpeg'}.get(extension)
+        if content_type:
+            response = HttpResponse(bytes(visuel.contenu), content_type=content_type)
+            response['Cache-Control'] = 'private, no-store'
+            response['X-Content-Type-Options'] = 'nosniff'
+            return response
+
+    from .exploitation_views import fichier_prive
+
+    return fichier_prive(visuel.contenu, visuel.nom)
+
+
+class DemandeVisuelApercuView(StaffDemandeWizardBase):
+    def get(self, request, pk):
+        autorises = Q(pk__in=request.session.get(self.session_visuels_key, []), demande__isnull=True)
+        if edit_uuid := request.session.get(self.session_edit_key):
+            autorises |= Q(demande__uuid=edit_uuid)
+        visuel = get_object_or_404(DemandeVisuel.objects.filter(autorises), pk=pk)
+        return servir_visuel_demande(visuel, apercu=True)
+
+
+class DemandeVisuelDownloadView(StaffRequiredMixin, View):
+    def get(self, request, uuid, pk):
+        visuel = get_object_or_404(DemandeVisuel, demande__uuid=uuid, pk=pk)
+        return servir_visuel_demande(visuel, apercu=request.GET.get('apercu') == '1')
+
+
+class DemandeVisuelsGestionView(StaffRequiredMixin, View):
+    def post(self, request, uuid):
+        from .visuels_demande import ajouter_visuels_campagne, lire_visuels
+
+        demande = get_object_or_404(DemandeReservation, uuid=uuid)
+        campagne = None
+        if campagne_id := request.POST.get('campagne'):
+            if not campagne_id.isascii() or not campagne_id.isdecimal() or len(campagne_id) > 18:
+                raise Http404
+            campagne = get_object_or_404(
+                Campagne.objects.filter(Q(exploitation__demande=demande) | Q(pk=demande.campagne_id)),
+                pk=int(campagne_id),
+            )
+        dossier = getattr(demande, 'exploitation', None)
+        if dossier:
+            retour = reverse('exploitation_detail', args=[dossier.pk])
+            if campagne and campagne.exploitation_id == dossier.pk:
+                retour += f'?campagne={campagne.pk}'
+        else:
+            retour = reverse('demande_detail', args=[demande.uuid])
+        retour += '#visuels-campagne-titre'
+        action = request.POST.get('action')
+        try:
+            if action == 'ajouter':
+                visuels = list(lire_visuels(request.FILES.getlist('visuels_demande')))
+                if campagne:
+                    ajouter_visuels_campagne(campagne, visuels)
+                else:
+                    with transaction.atomic():
+                        DemandeReservation.objects.select_for_update().get(pk=demande.pk)
+                        DemandeVisuel.objects.bulk_create([
+                            DemandeVisuel(demande=demande, nom=nom, contenu=contenu)
+                            for nom, contenu in visuels
+                            if not demande.visuels.filter(contenu=contenu).exists()
+                        ])
+                messages.success(request, 'Visuels enregistrés.')
+            elif action == 'supprimer':
+                visuel_id = request.POST.get('visuel', '')
+                if not visuel_id.isascii() or not visuel_id.isdecimal() or len(visuel_id) > 18:
+                    raise Http404
+                source = request.POST.get('source')
+                with transaction.atomic():
+                    if campagne and source == 'campagne':
+                        visuel = get_object_or_404(campagne.visuels.select_for_update(), pk=int(visuel_id))
+                        if visuel.lignecommandeexploitation_set.exists() or visuel.poseexploitation_set.exists():
+                            raise ValidationError('Ce visuel est utilisé par un bon de commande ou une pose.')
+                        fichier = visuel.fichier
+                        visuel.delete()
+                        if fichier:
+                            transaction.on_commit(lambda: fichier.delete(save=False), robust=True)
+                    elif source == 'demande':
+                        visuel = get_object_or_404(demande.visuels.select_for_update(), pk=int(visuel_id))
+                        demande.visuels.filter(contenu=visuel.contenu).delete()
+                    else:
+                        raise Http404
+                messages.success(request, 'Visuel supprimé.')
+            else:
+                raise Http404
+        except ValidationError as exc:
+            messages.error(request, ' '.join(exc.messages))
+        except ProtectedError:
+            messages.error(request, 'Ce visuel est déjà utilisé par la campagne.')
+        except OSError:
+            logging.getLogger(__name__).exception("Échec de l’enregistrement des visuels")
+            messages.error(request, 'Impossible d’enregistrer les visuels.')
+        return redirect(retour)
 
 
 class DemandeDetailView(LoginRequiredMixin, View):

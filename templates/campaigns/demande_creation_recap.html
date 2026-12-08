@@ -247,6 +247,9 @@
   .dr-total small { display: block; font-size: .66rem; font-weight: 650; opacity: .82; }
   .dr-total b { font-size: 1.1rem; letter-spacing: -.02em; white-space: nowrap; }
   .dr-project-name { color: var(--dr-ink); font-size: .92rem; font-weight: 800; }
+  .dr-project-visuels { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr)); gap: .75rem; }
+  .dr-project-visuels a { display: grid; place-items: center; aspect-ratio: 4 / 3; background: var(--dr-soft); border: 1px solid var(--dr-line); border-radius: .5rem; overflow: hidden; }
+  .dr-project-visuels img { width: 100%; height: 100%; object-fit: contain; }
   .dr-project-msg { margin-top: 8px; padding: 10px 12px; border-left: 3px solid var(--dr-brand-line); background: var(--dr-soft); border-radius: 0 6px 6px 0; color: var(--dr-ink-2); font-size: .78rem; line-height: 1.55; }
 
   .dr-action-card {
@@ -596,12 +599,8 @@
           {% endfor %}
           {% for frais in frais_lignes %}
             <div class="dr-tarif">
-              <h3>Pose et impression · {{ frais.label }}</h3>
+              <h3>Impression et pose · {{ frais.label }}</h3>
               <dl class="dr-tarif-values">
-                {% if frais.affichage %}
-                  <dt>Pose · {{ frais.affichage|floatformat:"-2g" }} FCFA × {{ frais.quantite }} face{{ frais.quantite|pluralize }}</dt>
-                  <dd>{{ frais.total_affichage|floatformat:"-2g" }} FCFA</dd>
-                {% endif %}
                 {% if frais.impression %}
                   <dt>Impression · {{ frais.impression|floatformat:"-2g" }} FCFA × {{ frais.quantite }} face{{ frais.quantite|pluralize }}</dt>
                   <dd>{{ frais.total_impression|floatformat:"-2g" }} FCFA</dd>
@@ -610,6 +609,10 @@
                   <dt>{{ article.label }} · {{ article.prix|floatformat:"-2g" }} FCFA × {{ article.quantite }} face{{ article.quantite|pluralize }}</dt>
                   <dd>{{ article.total|floatformat:"-2g" }} FCFA</dd>
                 {% endfor %}
+                {% if frais.affichage %}
+                  <dt>Pose · {{ frais.affichage|floatformat:"-2g" }} FCFA × {{ frais.quantite }} face{{ frais.quantite|pluralize }}</dt>
+                  <dd>{{ frais.total_affichage|floatformat:"-2g" }} FCFA</dd>
+                {% endif %}
               </dl>
             </div>
           {% endfor %}
@@ -636,7 +639,7 @@
       </section>
       {% endif %}
 
-      {% if project.nom_campagne or project.message %}
+      {% if project.nom_campagne or project.message or visuels_demande %}
       <section class="dr-panel">
         <div class="dr-panel-head">
           <div class="dr-panel-heading">
@@ -647,6 +650,19 @@
         <div class="dr-panel-body">
           {% if project.nom_campagne %}<div class="dr-project-name">{{ project.nom_campagne }}</div>{% endif %}
           {% if project.message %}<div class="dr-project-msg">{{ project.message|linebreaksbr }}</div>{% endif %}
+          {% if visuels_demande %}
+            <div class="dr-project-visuels mt-3">
+              {% for visuel in visuels_demande %}
+                <a href="{% url 'demande_visuel_apercu' visuel.pk %}" {% if not visuel.est_pdf %}target="_blank" rel="noopener"{% endif %}>
+                  {% if visuel.est_pdf %}
+                    <span><i class="bi bi-file-earmark-pdf me-2" aria-hidden="true"></i>Télécharger le PDF<span class="visually-hidden"> {{ visuel.nom }}</span></span>
+                  {% else %}
+                    <img src="{% url 'demande_visuel_apercu' visuel.pk %}" alt="Aperçu de {{ visuel.nom }}" loading="lazy">
+                  {% endif %}
+                </a>
+              {% endfor %}
+            </div>
+          {% endif %}
         </div>
       </section>
       {% endif %}

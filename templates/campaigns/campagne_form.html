@@ -478,24 +478,8 @@
                   <!-- Zone de prévisualisation dynamique -->
                   <div id="multi-preview-container" class="d-flex flex-wrap gap-2 mb-2"></div>
 
-                  <!-- Visuels existants -->
-                  {% if obj.visuels.all %}
-                    <div class="p-3 bg-light rounded-2 border mb-3" style="border-radius: 8px !important;">
-                      <div class="small fw-bold text-muted text-uppercase mb-2" style="font-size: 0.7rem; letter-spacing: 0.5px;">
-                        Visuels déjà enregistrés pour cette campagne :
-                      </div>
-                      <div class="d-flex flex-wrap gap-2">
-                        {% for v in obj.visuels.all %}
-                          <div class="position-relative">
-                            {% if v.fichier.url|lower|slice:"-4:" == ".mp4" %}
-                              <video src="{{ v.fichier.url }}" style="height:80px;width:100px;object-fit:cover;border-radius:6px;border:1px solid #cbd5e1;"></video>
-                            {% else %}
-                              <img src="{{ v.fichier.url }}" style="height:80px;width:100px;object-fit:cover;border-radius:6px;border:1px solid #cbd5e1;">
-                            {% endif %}
-                          </div>
-                        {% endfor %}
-                      </div>
-                    </div>
+                  {% if visuels_campagne or visuels_demande_source %}
+                    {% include "campaigns/includes/galerie_visuels.html" with demande=demande_des_visuels visuels=visuels_demande_source %}
                   {% endif %}
 
                   <div class="geoad-media-dropzone">
@@ -648,6 +632,7 @@ document.addEventListener('DOMContentLoaded', function () {
         }
 
         function appliquerDemandeReference() {
+            if (reservationReferenceInput.disabled) return;
             const reference = reservationReferenceInput.value.trim().toLowerCase();
             const demande = reservationsOptions.find(option =>
                 option.dataset.type === 'demande'
@@ -677,12 +662,12 @@ document.addEventListener('DOMContentLoaded', function () {
         function appliquerPeriodeReservation() {
             const reference = reservationReferenceInput.value.trim().toLowerCase();
             const reservation = reservationsOptions.find(option =>
-                option.dataset.type === 'reservation'
-                && option.value.toLowerCase() === reference
+                option.value.toLowerCase() === reference
                 && option.dataset.client === clientSelect.value
             );
 
             if (!dateDebutInput || !dateFinInput) return;
+            if (reservationReferenceInput.disabled && dateDebutInput.min && dateDebutInput.max) return;
             if (!reservation) {
                 if (dateDebutInput.min === dateDebutInput.dataset.reservationMin) {
                     dateDebutInput.removeAttribute('min');
@@ -824,7 +809,7 @@ document.addEventListener('DOMContentLoaded', function () {
         fin.setDate(fin.getDate() + (duree - 1));
 
         let dateFinCalculee = formatDateISO(fin);
-        const dateFinMax = dateFinInput.dataset.reservationMax;
+        const dateFinMax = dateFinInput.max;
         if (dateFinMax && dateFinCalculee > dateFinMax) {
             dateFinCalculee = dateFinMax;
             const finMax = new Date(`${dateFinMax}T00:00:00`);
@@ -984,6 +969,15 @@ document.addEventListener('DOMContentLoaded', function () {
 
     formulaire.addEventListener('input', actualiserRecapCampagne);
     formulaire.addEventListener('change', actualiserRecapCampagne);
+    formulaire.addEventListener('submit', event => {
+        const dateHorsPeriode = [dateDebutInput, dateFinInput].find(champ =>
+            champ && (champ.validity.rangeUnderflow || champ.validity.rangeOverflow)
+        );
+        if (dateHorsPeriode) {
+            event.preventDefault();
+            dateHorsPeriode.reportValidity();
+        }
+    });
     actualiserRecapCampagne();
 });
 </script>

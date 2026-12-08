@@ -1,0 +1,42 @@
+<div class="dr-visuels-campagne">
+  {% for visuel, extension in visuels_campagne %}
+    {% url 'protected_media' visuel.fichier.name as url_visuel %}
+    <figure class="dr-visuel-campagne">
+      {% if extension == '.mp4' or extension == '.webm' %}
+        <video class="dr-visuel-apercu" src="{{ url_visuel }}" controls playsinline preload="metadata" aria-label="{{ visuel.nom_affiche }}"></video>
+      {% elif extension == '.jpg' or extension == '.jpeg' or extension == '.png' or extension == '.webp' %}
+        <a class="dr-visuel-apercu" href="{{ url_visuel }}" target="_blank" rel="noopener">
+          <img src="{{ url_visuel }}" alt="Agrandir {{ visuel.nom_affiche }}" loading="lazy">
+        </a>
+      {% else %}
+        <a class="dr-visuel-apercu" href="{{ url_visuel }}" target="_blank" rel="noopener" aria-label="Ouvrir {{ visuel.nom_affiche }}">
+          <i class="bi bi-file-earmark-image fs-3" aria-hidden="true"></i>
+        </a>
+      {% endif %}
+      <figcaption class="px-2 py-1 small fw-semibold">{{ visuel.nom_affiche }}</figcaption>
+      {% if gestion_visuels %}
+        {% include 'campaigns/includes/visuel_supprimer.html' with source='campagne' %}
+      {% endif %}
+    </figure>
+  {% endfor %}
+    {% if not visuels_campagne %}
+    {% for visuel in visuels %}
+    {% url 'demande_visuel' demande.uuid visuel.pk as url_visuel %}
+    <figure class="dr-visuel-campagne">
+      {% if visuel.nom|slice:"-4:"|lower == '.pdf' %}
+        <a class="dr-visuel-apercu" href="{{ url_visuel }}" aria-label="Télécharger {{ visuel.nom }}">
+          <i class="bi bi-file-earmark-pdf fs-3" aria-hidden="true"></i>
+        </a>
+      {% else %}
+        <a class="dr-visuel-apercu" href="{{ url_visuel }}?apercu=1" target="_blank" rel="noopener">
+          <img src="{{ url_visuel }}?apercu=1" alt="Agrandir {{ visuel.nom }}" loading="lazy">
+        </a>
+      {% endif %}
+      <figcaption class="px-2 py-1 small fw-semibold">{{ visuel.nom }}</figcaption>
+      {% if gestion_visuels %}
+        {% include 'campaigns/includes/visuel_supprimer.html' with source='demande' %}
+      {% endif %}
+    </figure>
+    {% endfor %}
+    {% endif %}
+</div>

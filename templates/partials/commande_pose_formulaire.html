@@ -3,40 +3,40 @@
   {% if not affiches_pretes %}
     <section class="dl-card mb-3" aria-labelledby="reception-client-titre">
       <div class="dl-card-head cpd-card-header">
-        <i class="bi bi-box-seam" aria-hidden="true"></i><h2 id="reception-client-titre" class="h6 mb-0">Affiches fournies par le client</h2>
+        <i class="bi bi-box-seam" aria-hidden="true"></i><h2 id="reception-client-titre" class="h6 mb-0">Visuels fournis par le client</h2>
       </div>
       <form method="post" action="{% url 'campagne_suivi' campagne.pk %}" class="cpd-card-body d-flex flex-wrap align-items-center justify-content-between gap-2">
         {% csrf_token %}
         <input type="hidden" name="action" value="affiches_fournies_par_client">
         <input type="hidden" name="depuis_bon_pose" value="1">
-        <p class="small text-body-secondary mb-0">Si le client fournit ses affiches, passez directement à la commande de pose.</p>
-        <button class="btn btn-outline-primary btn-sm" type="submit">Le client fournit les affiches</button>
+        <p class="small text-body-secondary mb-0">Si le client fournit ses visuels, passez directement à la commande de pose.</p>
+        <button class="btn btn-outline-primary btn-sm" type="submit">Le client fournit les visuels</button>
       </form>
     </section>
   {% endif %}
   <form method="post" class="d-flex flex-column gap-3">
     {% csrf_token %}
     <input type="hidden" name="pose_par_face" value="1">
+    <input type="hidden" name="prix_pose_direct" value="1">
     {{ form.non_field_errors }}
     {% include 'partials/commande_campagne_informations.html' with form=form nature='pose' only %}
     <div class="cpd-overview">
       <section class="dl-card cpd-overview-main" id="bon-lignes">
         <div class="dl-card-head flex-wrap">
-          <h2 class="h6 mb-0"><i class="bi bi-grid" aria-hidden="true"></i>Supports et affiches</h2>
-          <a class="btn btn-outline-secondary btn-sm" href="{% url 'exploitation_prestataires' %}"><i class="bi bi-tags me-1" aria-hidden="true"></i>Tarifs prestataires</a>
+          <h2 class="h6 mb-0"><i class="bi bi-grid" aria-hidden="true"></i>Supports et visuels</h2>
         </div>
         <div class="cpd-card-body">
-          {% if not affiches_pretes %}<p class="alert alert-warning">Pour une impression commandée, enregistrez la réception des affiches sur le bon d’impression.</p>{% endif %}
-          {% if not affiches %}<p class="alert alert-info">Aucune affiche disponible pour cette campagne.</p>{% endif %}
-          <p class="small text-body-secondary mb-2">Choisissez l’affiche de chaque face à poser. Le prix dépend du prestataire.</p>
+          {% if not affiches_pretes %}<p class="alert alert-warning">Émettez le bon d’impression pour pouvoir commander la pose.</p>{% endif %}
+          {% if not affiches %}<p class="alert alert-info">Aucun visuel disponible pour cette campagne.</p>{% endif %}
+          {% if lignes_pose %}<p class="small text-body-secondary mb-2">{% if choix_visuel_necessaire %}Choisissez un visuel pour les faces qui en ont besoin, puis saisissez les prix de pose.{% else %}Saisissez le prix de pose pour chaque face.{% endif %}</p>{% endif %}
           {% if lignes_pose %}
           <div class="table-responsive bon-pose-table-region" tabindex="0" role="region" aria-label="Faces du bon de pose">
             <table class="table dl-table bon-pose-table align-middle">
               <thead>
                 <tr>
                   <th scope="col">Support et face</th>
-                  <th scope="col">Affiche à poser</th>
-                  <th scope="col" class="text-end">Prix de pose</th>
+                  <th scope="col">Visuel à poser</th>
+                  <th scope="col" class="text-end">Prix de pose par face</th>
                 </tr>
               </thead>
               {% regroup lignes_pose by support as supports %}
@@ -46,7 +46,7 @@
                   <th scope="rowgroup" colspan="3"><i class="bi bi-signpost-2 me-2 text-primary" aria-hidden="true"></i>{{ support.grouper }}</th>
                 </tr>
                 {% for ligne in support.list %}
-                <tr data-face-pose="{{ ligne.cle }}"{% if ligne.choix_explicite %} data-choix-explicite{% endif %}>
+                <tr data-face-pose="{{ ligne.cle }}">
                   <th scope="row">
                     {% if ligne.face %}Face {{ ligne.face }}{% else %}Emplacement{% endif %}
                     <small class="d-block text-body-secondary fw-normal">
@@ -54,8 +54,13 @@
                     </small>
                   </th>
                   <td>
+                    {% if ligne.visuel_auto %}
+                      <input type="hidden" name="{{ ligne.cle }}" value="{{ ligne.visuel_auto.pk }}" data-affiche-pose>
+                      {% include 'partials/parcours_affiche.html' with visuel=ligne.visuel_auto only %}
+                      {% if ligne.erreur %}<div class="small text-danger mt-1" role="alert">{{ ligne.erreur }}</div>{% endif %}
+                    {% else %}
                     <fieldset{% if ligne.erreur %} aria-describedby="{{ ligne.cle }}-erreur"{% endif %}>
-                      <legend class="visually-hidden">Affiche pour {{ support.grouper }}{% if ligne.face %} &middot; Face {{ ligne.face }}{% endif %}</legend>
+                      <legend class="visually-hidden">Visuel pour {{ support.grouper }}{% if ligne.face %} &middot; Face {{ ligne.face }}{% endif %}</legend>
                       <div class="commande-affiches-pose">
                       {% for affiche in affiches %}
                         <label class="commande-affiche-pose">
@@ -68,16 +73,18 @@
                           <span>{{ affiche.nom_affiche }}</span>
                         </label>
                       {% endfor %}
-                        <label class="commande-affiche-pose bon-pose-exclure">
-                          <input class="form-check-input" type="radio" name="{{ ligne.cle }}" value="" data-affiche-pose{% if not ligne.selection %} checked{% endif %}>
-                          <span>Exclure</span>
-                        </label>
                       </div>
                       {% if ligne.erreur %}<div class="small text-danger mt-1" id="{{ ligne.cle }}-erreur" role="alert">{{ ligne.erreur }}</div>{% endif %}
                     </fieldset>
+                    {% endif %}
                   </td>
                   <td class="text-end">
-                    <output class="fw-semibold" data-prix-pose>{% if ligne.tarif_affiche %}{{ ligne.tarif_affiche.prix_unitaire|floatformat:'-2g' }} FCFA / {{ ligne.tarif_affiche.unite }}{% elif prestataire_selectionne %}Aucun tarif pour cette face{% else %}En attente du prestataire{% endif %}</output>
+                    <div class="input-group input-group-sm bon-pose-prix">
+                      <input class="form-control text-end" type="text" inputmode="decimal"
+                        name="prix_{{ ligne.cle }}" value="{{ ligne.prix_saisi }}" data-prix-pose data-montant-bon
+                        aria-label="Prix de pose par face en FCFA pour {{ ligne.support }} {{ ligne.face }}">
+                      <span class="input-group-text" aria-hidden="true">FCFA</span>
+                    </div>
                   </td>
                 </tr>
                 {% endfor %}
@@ -97,7 +104,7 @@
           </div>
           <div class="cpd-card-body d-grid gap-2" aria-live="polite">
             <div class="cpd-stat">
-              <div class="cpd-stat-label">Faces à poser et tarifées</div>
+              <div class="cpd-stat-label">Faces à poser</div>
               <output class="cpd-stat-value" id="nombre-faces-pose">{{ nombre_faces_pose }}</output>
             </div>
             <div class="cpd-stat cpd-stat-accent">
@@ -107,17 +114,15 @@
           </div>
           <div class="d-flex flex-wrap gap-2 p-3 border-top">
             <a class="btn btn-outline-secondary btn-sm" href="{{ retour }}">Annuler</a>
-            <button class="btn btn-primary btn-sm" type="submit"><i class="bi bi-check-lg me-1" aria-hidden="true"></i>Enregistrer le brouillon</button>
+            <button class="btn btn-primary btn-sm" type="submit" name="emettre" value="1"><i class="bi bi-check-lg me-1" aria-hidden="true"></i>Émettre le bon</button>
           </div>
         </section>
       </aside>
     </div>
   </form>
 </div>
-{{ tarifs_pose|json_script:'tarifs-pose-par-face' }}
 <script>
 (() => {
-  const tarifs = JSON.parse(document.getElementById('tarifs-pose-par-face').textContent);
   const prestataire = document.getElementById('id_prestataire');
   const lignes = document.querySelectorAll('[data-face-pose]');
   const totalPose = document.getElementById('total-pose');
@@ -128,13 +133,11 @@
     let total = 0;
     let faces = 0;
     for (const ligne of lignes) {
-      const tarif = tarifs[ligne.dataset.facePose]?.[prestataire.value];
       const prix = ligne.querySelector('[data-prix-pose]');
-      const affiche = ligne.querySelector('[data-affiche-pose]:checked');
-      prix.textContent = tarif ? `${nombre.format(Number(tarif.prix))} FCFA / ${tarif.unite}`
-        : prestataire.value ? 'Aucun tarif pour cette face' : 'En attente du prestataire';
-      if (tarif && affiche?.value) {
-        total += Number(tarif.prix);
+      const affiche = ligne.querySelector('[data-affiche-pose]:checked, input[type="hidden"][data-affiche-pose]');
+      prix.required = Boolean(affiche?.value);
+      if (affiche?.value) {
+        total += lireMontantBon(prix.value);
         faces += 1;
       }
     }
@@ -142,19 +145,9 @@
     totalPose.textContent = `${nombre.format(total)} FCFA`;
   }
 
-  prestataire.form.addEventListener('change', (event) => {
-    if (event.target === prestataire) {
-      for (const ligne of lignes) {
-        if (ligne.hasAttribute('data-choix-explicite')) continue;
-        const affiche = tarifs[ligne.dataset.facePose]?.[prestataire.value]
-          ? ligne.querySelector('[data-affiche-pose]:not([value=""])')
-          : null;
-        (affiche || ligne.querySelector('[data-affiche-pose][value=""]')).checked = true;
-      }
-    } else if (event.target.matches('[data-affiche-pose]')) {
-      event.target.closest('[data-face-pose]').setAttribute('data-choix-explicite', '');
-    }
-    actualiserPrix();
+  prestataire.form.addEventListener('change', actualiserPrix);
+  prestataire.form.addEventListener('input', event => {
+    if (event.target.matches('[data-prix-pose]')) actualiserPrix();
   });
   actualiserPrix();
 })();

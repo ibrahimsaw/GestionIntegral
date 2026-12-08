@@ -3,13 +3,13 @@ from collections import defaultdict
 
 from django.contrib import messages
 from django.db import transaction
-from django.db.models import Q
 from django.http import StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views import View
 
 from accounts.decorators import StaffRequiredMixin
+from campaigns.exploitation_progression import poses_eligibles_aux_piges
 from campaigns.models import Campagne, EvenementExploitation, LigneCampagne, PoseExploitation
 
 from .drive_piges import (
@@ -41,7 +41,7 @@ class PigesUploadView(StaffRequiredMixin, View):
         return (
             campagne.poses.select_related('face__support')
             .exclude(etat=PoseExploitation.Etat.ANNULEE)
-            .filter(Q(commande__isnull=True) | Q(commande__termine_le__isnull=False, commande__annulee_le__isnull=True))
+            .filter(poses_eligibles_aux_piges())
             .order_by('emplacement', 'pk')
         )
 

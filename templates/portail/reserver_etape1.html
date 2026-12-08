@@ -1413,24 +1413,24 @@
   #sec-tarif, #sec-tarif > .nd-body, #tarification-faces { min-width: 0; max-width: 100%; }
   .nd-tarif-wrap { min-width: 0; max-width: 100%; border: 1px solid var(--line); border-radius: var(--radius); }
   .nd-tarif { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: .8rem; overflow-wrap: anywhere; }
-  .nd-tarif .col-tarif { width: 19%; }
-  .nd-tarif .col-pose { width: 14%; }
-  .nd-tarif .col-impression { width: 24%; }
-  .nd-tarif .col-remise { width: 20%; }
+  .nd-tarif col { width: 20%; }
   .nd-tarif th, .nd-tarif td { padding: .45rem .5rem; vertical-align: middle; }
+  .nd-tarif td { vertical-align: top; }
   .nd-tarif th { text-align: left; background: var(--tone-wash); color: var(--ink); }
   .nd-tarif th small { display: block; font-weight: 500; }
-  .nd-tarif .nd-tarif-support { border-top: 1px solid var(--line); background: var(--wash); }
+  .nd-tarif + .nd-tarif { border-top: 1px solid var(--line); }
+  .nd-tarif .nd-tarif-support {
+    caption-side: top; padding: .55rem .5rem; border-bottom: 1px solid var(--line); background: var(--wash);
+  }
   .nd-tarif td { border-top: 1px solid var(--line); }
   .nd-tarif tr:focus-within { background: var(--wash); }
   .nd-tarif .num { text-align: right; }
   .nd-tarif .nd-in {
-    box-sizing: border-box; width: 6.25rem; max-width: 100%; min-width: 0; min-height: 32px; padding: .2rem .4rem;
+    display: block; box-sizing: border-box; width: 100%; min-width: 0; height: 34px; padding: .2rem .4rem;
     font-size: .8rem; font-weight: 650; font-variant-numeric: tabular-nums;
   }
-  .nd-tarif .nd-in-sm { width: 5rem; }
-  .nd-tarif select.nd-in { width: 8rem; }
-  .nd-tarif .nd-impression-inputs, .nd-remise { display: grid; gap: 4px; }
+  .nd-tarif input.nd-in { text-align: right; }
+  .nd-tarif .nd-impression-inputs, .nd-tarif-options-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .nd-support-name { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
   .nd-support-name strong { color: var(--ink); font-size: .85rem; overflow-wrap: anywhere; }
   .nd-support-name .nd-support-faces { flex-shrink: 0; margin-inline-start: auto; color: var(--ink-2); font-size: .76rem; white-space: nowrap; }
@@ -1442,7 +1442,6 @@
     #sec-tarif > .nd-body { padding-inline: .5rem; }
     .nd-tarif th, .nd-tarif td { padding-inline: .2rem; }
     .nd-tarif .nd-in, .nd-montant { padding-inline: .2rem; }
-    .nd-tarif .nd-impression-inputs, .nd-remise { grid-template-columns: minmax(0, 1fr); }
   }
   .nd-tarif-total {
     display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; margin-top: 16px; padding: 14px 16px;
@@ -1629,7 +1628,6 @@
             <button type="button" class="diffusion-source" data-source="confrere" aria-controls="confrere-panel" aria-pressed="{{ show_confrere|yesno:'true,false' }}">Réseau Confrère</button>
           </div>
           <div id="parc-integral-filtres" class="cf-block cf-block-where"{% if show_confrere %} hidden{% endif %}>
-            <div class="cf-block-h"><b>Où diffuser ?</b></div>
             <div id="filtres-carte" class="diffusion-filters" style="display:none">
               <div class="diffusion-field">
                 <label class="diffusion-label" for="filter-ville">Ville</label>
@@ -1673,7 +1671,6 @@
           </div>
 
           <div class="cf-block">
-            <div class="cf-block-h"><b>Quand ?</b></div>
             <div class="dates-bar">
               <div class="diffusion-field">
                 <label class="diffusion-label" for="date-debut">Date de début</label>
@@ -1810,6 +1807,15 @@
                      value="{% if nom_campagne %}{{ nom_campagne }}{% elif state.nom_campagne %}{{ state.nom_campagne }}{% endif %}"
                      placeholder="Ex : Lancement produit été 2026" maxlength="200" autocomplete="off">
             </div>
+            <div class="nd-fld">
+              <label for="visuels-demande">Visuels de la campagne (facultatif)</label>
+              <input type="file" id="visuels-demande" name="visuels_demande" form="form-etape1"
+                     class="nd-in" accept=".pdf,.png,.jpg,.jpeg" multiple aria-describedby="visuels-demande-aide">
+              <small id="visuels-demande-aide">PDF, PNG ou JPEG, jusqu’à 5 fichiers de 10 Mo chacun.</small>
+              {% if visuels_demande %}
+                <ul class="small mb-0">{% for visuel in visuels_demande %}<li>{{ visuel.nom }}</li>{% endfor %}</ul>
+              {% endif %}
+            </div>
             <!--
             <div class="nd-fld">
               <label for="marque_produit">Marque / Produit</label>
@@ -1842,23 +1848,26 @@
         </summary>
         <div class="nd-body">
           <div id="tarification-faces" style="display:none">
-            <div class="nd-tarif-wrap">
+            <div class="nd-tarif-wrap" id="tarifs-formats-champs" data-tarification-detaillee></div>
+            <template id="nd-tarif-support-template">
               <table class="nd-tarif" aria-label="Tarification par support">
-                <colgroup><col class="col-tarif"><col class="col-pose"><col class="col-impression"><col class="col-remise"><col></colgroup>
+                <caption class="nd-tarif-support"></caption>
+                <colgroup><col class="col-tarif"><col class="col-impression"><col class="col-pose"><col class="col-remise"><col></colgroup>
                 <thead><tr>
                   <th scope="col">Tarif unitaire<small>Par face{% if tarif_mensuel_demande %} · par mois{% endif %}</small></th>
-                  <th scope="col">Pose<small>Par face</small></th>
                   <th scope="col">Impression<small>Par face</small></th>
+                  <th scope="col">Pose<small>Par face</small></th>
                   <th scope="col">Remise</th>
                   <th scope="col" class="num">Montant</th>
                 </tr></thead>
-                <tbody id="tarifs-formats-champs" data-tarification-detaillee></tbody>
+                <tbody></tbody>
               </table>
-            </div>
-            <p class="nd-tarif-note mb-0">Le prix d’impression par face s’applique à toutes les faces de la ligne.</p>
+            </template>
             <div class="nd-tarif-total"><span>Montant total estimatif</span><span class="v" id="tarifs-total-value">0 FCFA</span></div>
             <div id="tarifs-estimation" class="nd-tarif-note"></div>
+            {% comment %} 
             <div class="nd-tarif-note">{% if tarif_mensuel_demande %}Saisissez le tarif mensuel par face et indiquez la remise éventuelle. Les frais de pose et d’impression sont comptés une seule fois.{% else %}Le tarif et la remise s’appliquent par face sur toute la période choisie.{% endif %}</div>
+            {% endcomment %}
           </div>
           <div class="nd-tarif-empty"><i class="bi bi-info-circle me-1"></i>Sélectionnez des emplacements et des dates pour renseigner les tarifs.</div>
         </div>
@@ -1917,7 +1926,7 @@
         <div class="nd-period" id="nd-period">Période à définir</div>
         <div class="dates-hint" id="dates-hint"><i class="bi bi-calendar-event"></i>Saisissez les dates pour continuer</div>
       </div>
-      <form method="post" id="form-etape1">
+      <form method="post" id="form-etape1" enctype="multipart/form-data">
         {% csrf_token %}
         <input type="hidden" name="faces_selectionnees" id="faces-input" value="">
         <input type="hidden" name="supports_selectionnees" id="supports-input" value="[]">
@@ -1927,7 +1936,7 @@
         <input type="hidden" name="remises_faces_par_format" id="remises-faces-input" value="{}">
         <input type="hidden" name="frais_faces_par_format" id="frais-faces-input" value="{}">
         <input type="hidden" name="panneaux_confreres" id="confrere-input" value="[]">
-        <button type="submit" class="btn-continuer" id="btn-continuer" disabled>
+        <button type="button" class="btn-continuer" id="btn-continuer" data-recap-only disabled>
           Voir le récapitulatif <i class="bi bi-arrow-right" aria-hidden="true"></i>
         </button>
       </form>
@@ -2281,6 +2290,8 @@
     let currentView    = 'liste';
     let currentPopup   = null;
     let datesOk        = false;
+    let supportsCharges = false;
+    let facesRetirees = 0;
     let checkDispoTimer = null;
     let availabilityVersion = 0;
 
@@ -2564,7 +2575,27 @@
         current.confreres.add(item.nom);
         formats.set(cle, current);
       });
-      return formats;
+      const normaliser = valeur => String(valeur || '').normalize('NFKD').toLowerCase().replace(/[^a-z0-9]/g, '');
+      const rangVille = ville => ({
+        ouaga: 0, ouagadougou: 0, bobo: 1, bobodioulasso: 1, koudougou: 2,
+      })[normaliser(ville)] ?? (ville ? 3 : 4);
+      const surfaceFormat = format => formatMeasure(format.label) ?? formatMeasure(format.ancienCode);
+      const rangFormat = format => {
+        const categorie = normaliser(format.categorie);
+        const surface = surfaceFormat(format);
+        if (categorie === '12m2' || surface === 12 || normaliser(format.label) === '12m2') return 0;
+        if (['geant', 'geants'].includes(categorie) || (!format.categorie && surface > 12)) return 1;
+        if (categorie.includes('sucette')) return 2;
+        return 3;
+      };
+      return new Map([...formats.entries()].sort(([cleA, a], [cleB, b]) => (
+        rangVille(a.ville) - rangVille(b.ville)
+        || a.ville.localeCompare(b.ville, 'fr', { sensitivity: 'base' })
+        || rangFormat(a) - rangFormat(b)
+        || (surfaceFormat(a) ?? Infinity) - (surfaceFormat(b) ?? Infinity)
+        || compareFormatLabels(a.label, b.label)
+        || cleA.localeCompare(cleB, 'fr', { numeric: true })
+      )));
     }
 
     function renderTarifsFaces() {
@@ -2622,10 +2653,8 @@
 
         const ligne = document.createElement('tr');
         ligne.dataset.tarifKey = cle;
-        const enteteSupport = document.createElement('tr');
-        const cName = document.createElement('th');
-        cName.colSpan = 5;
-        cName.className = 'nd-tarif-support';
+        const tableau = document.getElementById('nd-tarif-support-template').content.firstElementChild.cloneNode(true);
+        const cName = tableau.caption;
         const nomSupport = [format.confreres ? [...format.confreres].join(' / ') : format.categorie, format.ville].filter(Boolean).join(' · ');
         cName.innerHTML = `
           <div class="nd-support-name">
@@ -2633,13 +2662,12 @@
             <span class="nd-support-faces">${format.count} face${format.count > 1 ? 's' : ''}</span>
           </div>
         `;
-        enteteSupport.appendChild(cName);
         const cPrice = document.createElement('td');
         if (code) cPrice.append(input);
         else cPrice.textContent = '—';
         const cRemise = document.createElement('td');
         const remiseControl = document.createElement('div');
-        remiseControl.className = 'nd-remise';
+        remiseControl.className = 'nd-tarif-options-stack';
         remiseControl.append(remise, uniteRemise);
         if (code) cRemise.appendChild(remiseControl);
         else cRemise.textContent = '—';
@@ -2662,8 +2690,17 @@
         const fraisInitiaux = { ...fraisDefaut, ...(fraisSaisis[cle] ?? fraisSaisis[format.ancienneCle]) };
         const typesImpression = { dos_bleu: 'Dos bleu', vinyle: 'Vinyle', bache: 'Bâche' };
         const celluleImpression = document.createElement('td');
+        const impressionControl = document.createElement('div');
+        impressionControl.className = 'nd-tarif-options-stack';
+        celluleImpression.append(impressionControl);
+        const prixInactif = document.createElement('input');
+        prixInactif.className = 'nd-in';
+        prixInactif.placeholder = '0';
+        prixInactif.disabled = true;
+        prixInactif.setAttribute('aria-label', 'Prix d’impression après sélection du type');
+        impressionControl.append(prixInactif);
         const choixImpression = document.createElement('select');
-        choixImpression.className = 'nd-in mb-1';
+        choixImpression.className = 'nd-in';
         choixImpression.setAttribute('aria-label', `Type d’impression pour ${groupeLabel}`);
         choixImpression.append(new Option('Sélectionner', ''));
         for (const [type, label] of Object.entries(typesImpression)) {
@@ -2678,11 +2715,10 @@
         } else {
           choixImpression.value = articles[0]?.type ?? '';
         }
-        celluleImpression.append(choixImpression);
         const saisies = {};
         for (const [type, label] of Object.entries(typesImpression)) {
           const controles = document.createElement('div');
-          controles.className = 'nd-impression-inputs mb-1';
+          controles.className = 'nd-impression-inputs';
           const article = articles.find(ligne => ligne.type === type);
           const prix = document.createElement('input');
           prix.className = 'nd-in nd-in-sm';
@@ -2694,24 +2730,26 @@
             saisie.montant = valeur;
             enregistrerImpressions();
           });
+          controles.append(prix);
           if (articles.length > 1 && article) {
             const titre = document.createElement('small');
             titre.textContent = `${label} · ${article.quantite} face${article.quantite > 1 ? 's' : ''}`;
             controles.append(titre);
           }
-          controles.append(prix);
-          celluleImpression.append(controles);
+          impressionControl.append(controles);
         }
         const ancienTarif = !fraisInitiaux.impressions && toNum(fraisInitiaux.prix_impression)
           ? celluleFrais('prix_impression', 'Ancien tarif d’impression').firstChild : null;
         if (ancienTarif) {
           const label = document.createElement('label');
           label.textContent = 'Ancien tarif / face';
-          label.append(ancienTarif);
-          celluleImpression.append(label);
+          label.prepend(ancienTarif);
+          impressionControl.append(label);
         }
+        impressionControl.append(choixImpression);
 
         function afficherImpression() {
+          prixInactif.classList.toggle('d-none', Boolean(choixImpression.value || ancienTarif?.parentElement));
           for (const [type, { controles, prix, article }] of Object.entries(saisies)) {
             const visible = choixImpression.value === type
               || (choixImpression.value === 'existant' && Boolean(article));
@@ -2740,6 +2778,7 @@
             }
           }
           ancienTarif?.closest('label')?.remove();
+          if (!choixImpression.value) prixInactif.classList.remove('d-none');
           fraisSaisis[cle] = { ...fraisInitiaux, ...fraisSaisis[cle], prix_impression: '0', impressions };
         }
 
@@ -2757,8 +2796,9 @@
         montant.textContent = '0 FCFA';
         cMontant.appendChild(montant);
         cMontant.className = 'num';
-        ligne.append(cPrice, pose, celluleImpression, cRemise, cMontant);
-        fields.append(enteteSupport, ligne);
+        ligne.append(cPrice, celluleImpression, pose, cRemise, cMontant);
+        tableau.tBodies[0].append(ligne);
+        fields.append(tableau);
       });
 
       syncTarifsHidden();
@@ -2918,6 +2958,7 @@
       const filtered = getFilteredFeatures(false);
       renderMarkers(filtered);
       if (fitCamera) fitMapToFeatures(filtered);
+      if (currentView === 'carte') updateAvailabilityStatus(filtered);
     }
 
     // Recentre/zoome la carte sur les supports actuellement affichés.
@@ -2955,6 +2996,8 @@
       const text = String(label || '');
       const displayedMeasure = text.match(/\(([\d.,]+)\s*(?:m²|cellules?)/i);
       if (displayedMeasure) return Number(displayedMeasure[1].replace(',', '.'));
+      const surfaceSeule = text.match(/^\s*(\d+(?:[.,]\d+)?)\s*m[²2]\s*$/i);
+      if (surfaceSeule) return Number(surfaceSeule[1].replace(',', '.'));
 
       const dimensions = text.match(/(\d+(?:[.,]\d+)?)\s*m?\s*[x×*]\s*(\d+(?:[.,]\d+)?)/i);
       if (!dimensions) return null;
@@ -3021,7 +3064,10 @@
           }
         });
 
-        const placeholder = el.options[0] && !el.options[0].value ? el.options[0] : null;
+        const placeholder = el.options[0] && !el.options[0].value ? el.options[0]
+          : field === 'ville' ? new Option('Toutes les villes', '')
+          : field === 'categorie' ? new Option(REQUIRE_CATEGORY ? 'Choisir une catégorie' : 'Toutes les catégories', '')
+          : null;
         el.innerHTML = '';
         if (placeholder) el.appendChild(placeholder);
 
@@ -3052,10 +3098,10 @@
         el.value = selectedValue;
       }
 
-      rebuild(elVille,     'ville',     'ville',     { ville: current.ville });
-      current.ville = elVille ? elVille.value : '';
-      rebuild(elCategorie, 'categorie', 'categorie', { ville: current.ville });
+      rebuild(elCategorie, 'categorie', 'categorie', {});
       current.categorie = elCategorie ? elCategorie.value : '';
+      rebuild(elVille, 'ville', 'ville', { categorie: current.categorie });
+      current.ville = elVille ? elVille.value : '';
       const formatFilters = { ville: current.ville, categorie: current.categorie };
       rebuild(elFormat,    'format',    'format',    formatFilters, p => p.format_display || p.format);
 
@@ -3081,11 +3127,17 @@
 
     // ── NAVIGUER VERS UN SUPPORT SUR LA CARTE (depuis la vue Liste) ────────────
     function goToOnMap(supportId) {
+      const support = allFeatures.find(({ properties }) => String(properties.id) === String(supportId))?.properties;
       ['filter-ville', 'filter-categorie', 'filter-format'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.value = '';
       });
       refreshFacetSelects('filter-');
+      const categorie = document.getElementById('filter-categorie');
+      if (support && categorie) {
+        categorie.value = support.categorie || '';
+        refreshFacetSelects('filter-');
+      }
       applyCarteFilters(false);
 
       switchView('carte');
@@ -3110,7 +3162,10 @@
       document.getElementById('filtres-carte').style.display = vue === 'carte' ? 'flex' : 'none';
       document.getElementById('filtres-liste').style.display = vue === 'liste' ? 'flex' : 'none';
       { const es = document.getElementById('emp-search'); if (es) es.style.display = vue === 'liste' ? 'flex' : 'none'; }
-      if (vue === 'carte') setTimeout(() => map && map.invalidateSize(), 50);
+      if (vue === 'carte') {
+        updateAvailabilityStatus(getFilteredFeatures(false));
+        setTimeout(() => map && map.invalidateSize(), 50);
+      }
       else renderListe();
     }
 
@@ -3147,6 +3202,7 @@
 
       if (REQUIRE_CATEGORY && !document.getElementById('list-filter-categorie').value) {
         grid.innerHTML = `<div class="liste-empty"><i class="bi bi-funnel"></i><p>Choisissez une catégorie pour afficher les supports.</p></div>`;
+        if (currentView === 'liste') updateAvailabilityStatus([]);
         return;
       }
       const q = document.getElementById('list-search').value.trim().toLocaleLowerCase('fr');
@@ -3156,6 +3212,7 @@
           .some(value => String(value || '').toLocaleLowerCase('fr').includes(q));
       })
         .sort((x, y) => compareSupportCodes(x.properties.code, y.properties.code));
+      if (currentView === 'liste') updateAvailabilityStatus(filtered);
       if (!filtered.length) {
         grid.innerHTML = `<div class="liste-empty"><i class="bi bi-inbox"></i><p>Aucun panneau ne correspond aux filtres.</p></div>`;
         return;
@@ -3281,8 +3338,7 @@
     }
 
     // ── Triggers : vue Carte ────────────────────────────────────────────────
-    function onCarteFilterChange(event) {
-      if (event.target.id === 'filter-ville' && filterCategorie) filterCategorie.value = '';
+    function onCarteFilterChange() {
       refreshFacetSelects('filter-');
       applyCarteFilters(true);
     }
@@ -3292,8 +3348,7 @@
     document.getElementById('filter-ville').addEventListener('change', onCarteFilterChange);
 
     // ── Triggers : vue Liste ─────────────────────────────────────────────────
-    function onListeFilterChange(event) {
-      if (event.target.id === 'list-filter-ville' && listFilterCategorie) listFilterCategorie.value = '';
+    function onListeFilterChange() {
       refreshFacetSelects('list-filter-');
       renderListe();
     }
@@ -3799,10 +3854,27 @@
       elStatus.innerHTML = `${icons[state] || ''} ${text}`;
     }
 
+    function updateAvailabilityStatus(features) {
+      if (!datesOk || !supportsCharges) return;
+      const prefix = currentView === 'liste' ? 'list-filter-' : 'filter-';
+      if (REQUIRE_CATEGORY && !document.getElementById(prefix + 'categorie')?.value) {
+        setDatesStatus('waiting', 'Choisissez une catégorie pour voir les disponibilités.');
+        return;
+      }
+      const nbLibres = features.reduce((total, { properties }) => (
+        total + (properties.faces || []).filter(face => getFaceStatut(face) === 'libre').length
+      ), 0);
+      const plural = nbLibres > 1 ? 's' : '';
+      const retrait = facesRetirees === 1 ? ' · 1 face occupée retirée de la sélection'
+        : facesRetirees ? ` · ${facesRetirees} faces occupées retirées de la sélection` : '';
+      setDatesStatus('ok', `${nbLibres.toLocaleString('fr-FR')} face${plural} disponible${plural} pour les dates et filtres choisis${retrait}`);
+    }
+
     function onDatesChange() {
       clearTimeout(checkDispoTimer);
       const version = ++availabilityVersion;
       datesOk = false;
+      facesRetirees = 0;
       facesOccupees.clear();
       facesInfo = {};
       occupationsConfreres = {};
@@ -3858,11 +3930,7 @@
           datesOk = true;
           occupationsConfreres = data.faces_confreres || {};
           removed += refreshConfrereAvailability?.() || 0;
-          const nbLibres = facesData.filter(([, info]) => info?.statut === 'libre').length;
-          const plural = nbLibres === 1 ? '' : 's';
-          const retrait = removed === 1 ? ' · 1 face occupée retirée de la sélection'
-            : removed ? ` · ${removed} faces occupées retirées de la sélection` : '';
-          setDatesStatus('ok', `${nbLibres.toLocaleString('fr-FR')} face${plural} disponible${plural} pour les dates choisies${retrait}`);
+          facesRetirees = removed;
           refreshAll();
         })
         .catch(err => {
@@ -3883,6 +3951,34 @@
     if (elDateDebut)  elDateDebut.addEventListener('change', onDateDebutChange);
     if (elDateFin)    elDateFin.addEventListener('change', onDateFinChange);
     if (elDureeJours) elDureeJours.addEventListener('input', onDureeChange);
+
+    const recapButton = document.querySelector('[data-recap-only]');
+    if (recapButton) {
+      const form = recapButton.form;
+      let recapRequested = false;
+      form.addEventListener('submit', event => {
+        if (!recapRequested) event.preventDefault();
+      });
+      const page = recapButton.closest('.reservation-page');
+      const champsPourEntree = 'input:not([type="hidden"], [type="button"], [type="submit"], [type="reset"], [type="checkbox"], [type="radio"], [type="file"]), select';
+      page.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' || event.defaultPrevented || event.isComposing
+            || !event.target.matches(champsPourEntree)) return;
+        event.preventDefault();
+        const champs = Array.from(page.querySelectorAll(champsPourEntree + ', textarea'))
+          .filter(champ => !champ.matches(':disabled, [readonly], [tabindex="-1"]') && champ.getClientRects().length);
+        const position = champs.indexOf(event.target);
+        if (position >= 0) champs[position + 1]?.focus();
+      });
+      recapButton.addEventListener('click', () => {
+        recapRequested = true;
+        try {
+          form.requestSubmit();
+        } finally {
+          recapRequested = false;
+        }
+      });
+    }
 
   // ── PANIER ────────────────────────────────────────────────────────────────
     function isPanierContainsSupport(supportId) {
@@ -4037,9 +4133,10 @@
   .then(r => r.json())
   .then(data => {
     allFeatures = (data.features || []).filter(f => f.properties.type === 'panneau');
+    supportsCharges = true;
 
-    renderMarkers(allFeatures);
     populateAllSelects();
+    applyCarteFilters();
 
   })
   .catch(err => {

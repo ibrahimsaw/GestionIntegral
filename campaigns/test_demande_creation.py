@@ -320,6 +320,110 @@ class DemandeCreationViewTests(TestCase):
     def complete_step_two(self):
         return self.client.post(reverse('demande_creation_etape2'), {})
 
+    def test_visuel_de_demande_est_conserve_et_telechargeable(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        contenu = b'%PDF-1.7\n'.ljust(10 * 1024 * 1024, b' ')
+        fichier = SimpleUploadedFile('affiche.pdf', contenu, content_type='application/pdf')
+        recap_url = reverse('demande_creation_etape2')
+        self.assertRedirects(self.complete_step_one(visuels_demande=[fichier]), recap_url)
+        self.assertContains(self.client.get(recap_url), 'affiche.pdf')
+        self.assertEqual(self.complete_step_two().status_code, 302)
+        demande = DemandeReservation.objects.get()
+        visuel = demande.visuels.get()
+        response = self.client.get(reverse('demande_visuel', args=[demande.uuid, visuel.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(b''.join(response.streaming_content), contenu)
+
+    def test_apercu_du_visuel_dans_le_recap_reserve_a_la_session(self):
+        from base64 import b64decode
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        contenu = b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l2sAAAAASUVORK5CYII=')
+        fichier = SimpleUploadedFile('affiche.png', contenu, content_type='image/png')
+        recap_url = reverse('demande_creation_etape2')
+        self.assertRedirects(self.complete_step_one(visuels_demande=[fichier]), recap_url)
+        recap = self.client.get(recap_url)
+        url = reverse('demande_visuel_apercu', args=[recap.context['visuels_demande'][0]['pk']])
+        self.assertContains(recap, f'src="{url}"')
+        apercu = self.client.get(url)
+        self.assertEqual(apercu['Content-Type'], 'image/png')
+        self.assertEqual(apercu.content, contenu)
+        autre_session = self.client_class()
+        autre_session.force_login(self.staff)
+        self.assertEqual(autre_session.get(url).status_code, 404)
+        self.assertEqual(self.complete_step_two().status_code, 302)
+        demande = DemandeReservation.objects.get()
+        campagne_form = self.client.get(reverse('campagne_create', query={'demande': demande.uuid}))
+        visuel = demande.visuels.get()
+        url_enregistre = reverse('demande_visuel', args=[demande.uuid, visuel.pk])
+        self.assertContains(campagne_form, f'src="{url_enregistre}?apercu=1"')
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as repertoire, self.settings(MEDIA_ROOT=repertoire):
+            creation = self.client.post(reverse('campagne_create', query={'demande': demande.uuid}), {
+                'nom': 'Campagne avec affiche', 'date_debut': self.start.isoformat(),
+                'date_fin': self.end.isoformat(),
+            })
+            self.assertEqual(creation.status_code, 302)
+            campagne = demande.exploitation.campagnes.get()
+            with campagne.visuels.get().fichier.open('rb') as copie:
+                self.assertEqual(copie.read(), contenu)
+            self.client.post(reverse('campagne_suivi', args=[campagne.pk]), {'action': 'reprendre_visuels_demande'})
+            self.assertEqual(campagne.visuels.count(), 1)
+
+    def test_modifier_demande_ne_duplique_pas_un_visuel_identique(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        contenu = b'%PDF-1.7\n'
+        recap_url = reverse('demande_creation_etape2')
+        self.assertRedirects(self.complete_step_one(
+            visuels_demande=[SimpleUploadedFile('affiche.pdf', contenu)],
+        ), recap_url)
+        self.assertEqual(self.complete_step_two().status_code, 302)
+        demande = DemandeReservation.objects.get()
+
+        self.assertEqual(self.client.get(reverse('demande_modifier', args=[demande.uuid])).status_code, 302)
+        self.assertRedirects(self.complete_step_one(
+            visuels_demande=[SimpleUploadedFile('affiche-copie.pdf', contenu)],
+        ), recap_url)
+        self.assertEqual(len(self.client.get(recap_url).context['visuels_demande']), 1)
+        self.assertEqual(self.complete_step_two().status_code, 302)
+        self.assertEqual(demande.visuels.count(), 1)
+
+    def test_gerer_les_visuels_depuis_le_detail_de_la_demande(self):
+        from tempfile import TemporaryDirectory
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        self.complete_step_one()
+        self.complete_step_two()
+        demande = DemandeReservation.objects.get()
+        url = reverse('demande_visuels_gerer', args=[demande.uuid])
+
+        def ajouter(**contexte):
+            fichier = SimpleUploadedFile('visuel.pdf', b'%PDF-1.7\n')
+            return self.client.post(url, {'action': 'ajouter', 'visuels_demande': [fichier], **contexte})
+
+        self.assertEqual(ajouter().status_code, 302)
+        visuel = demande.visuels.get()
+        self.assertEqual(self.client.post(url, {
+            'action': 'supprimer', 'source': 'demande', 'visuel': visuel.pk,
+        }).status_code, 302)
+        self.assertFalse(demande.visuels.exists())
+
+        campagne = Campagne.objects.create(
+            nom='Campagne du dossier', client=demande.client, exploitation=demande.exploitation,
+            date_debut=self.start, date_fin=self.end, type_support='panneau',
+        )
+        with TemporaryDirectory() as repertoire, self.settings(MEDIA_ROOT=repertoire):
+            self.assertEqual(ajouter(campagne=campagne.pk).status_code, 302)
+            visuel = campagne.visuels.get()
+            with self.captureOnCommitCallbacks(execute=True):
+                self.assertEqual(self.client.post(url, {
+                    'action': 'supprimer', 'source': 'campagne', 'visuel': visuel.pk, 'campagne': campagne.pk,
+                }).status_code, 302)
+            self.assertFalse(campagne.visuels.exists())
+
     def test_tarif_de_quinze_jours_applique_uniquement_la_remise_saisie(self):
         format_support = FormatSupport.objects.create(code='QUINZAINE-12', dimensions='4 m × 3 m')
         self.panel.format = format_support.code

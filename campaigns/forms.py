@@ -377,6 +377,15 @@ class CampagneForm(forms.ModelForm):
                 if choice[0] not in statuts_geres_par_actions
             ]
         self.formulaire_simplifie = bool(self.demande_source or self.instance.exploitation_id)
+        demande_periode = self.demande_source or (
+            self.instance.exploitation.demande if self.instance.exploitation_id else None
+        )
+        if demande_periode:
+            for field in ('date_debut', 'date_fin'):
+                self.fields[field].widget.attrs.update({
+                    'min': demande_periode.date_debut_souhaitee.isoformat(),
+                    'max': demande_periode.date_fin_souhaitee.isoformat(),
+                })
         if self.formulaire_simplifie:
             champs_modifiables = {'nom', 'date_debut', 'date_fin', 'visuels_multiples'}
             for nom, champ in self.fields.items():
@@ -490,15 +499,15 @@ class CampagneForm(forms.ModelForm):
                     "Le client de cette demande sera créé automatiquement.",
                 )
 
-            if d1 and d1 < self.demande_source.date_debut_souhaitee:
+            if d1 and not self.demande_source.date_debut_souhaitee <= d1 <= self.demande_source.date_fin_souhaitee:
                 self.add_error(
                     'date_debut',
-                    "La campagne ne peut pas commencer avant la période demandée.",
+                    "La date de début doit être comprise dans la période demandée.",
                 )
-            if d2 and d2 > self.demande_source.date_fin_souhaitee:
+            if d2 and not self.demande_source.date_debut_souhaitee <= d2 <= self.demande_source.date_fin_souhaitee:
                 self.add_error(
                     'date_fin',
-                    "La campagne ne peut pas finir après la période demandée.",
+                    "La date de fin doit être comprise dans la période demandée.",
                 )
             if (
                 self.reservations_existantes

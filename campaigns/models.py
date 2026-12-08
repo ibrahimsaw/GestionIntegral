@@ -6,7 +6,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import FileExtensionValidator, MaxValueValidator, MinValueValidator
 from django.db import models, router, transaction
-from django.db.models import Q
+from django.db.models import Min, Q
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
@@ -883,6 +883,10 @@ class DemandeReservation(models.Model):
     prix_affichage = models.DecimalField(max_digits=14, decimal_places=2, default=0, blank=True)
     prix_impression = models.DecimalField(max_digits=14, decimal_places=2, default=0, blank=True)
     frais_faces_par_format = models.JSONField(default=dict, blank=True)
+
+    @property
+    def visuels_liste(self):
+        return DemandeVisuel.sans_doublons(self.visuels.all()).values('pk', 'nom')
 
     @property
     def panneaux_confreres(self):
@@ -1800,7 +1804,7 @@ class CampagneVisuel(models.Model):
         while numero:
             numero, reste = divmod(numero - 1, 26)
             lettres = chr(ord('A') + reste) + lettres
-        return f'Affiche {lettres}'
+        return f'Visuel {lettres}'
 
     def save(self, *args, **kwargs):
         if self.numero_affiche is not None:
@@ -2084,6 +2088,20 @@ class PreuveDiffusion(models.Model):
                 })
 
 # Modèles du suivi commercial et opérationnel.
+class DemandeVisuel(models.Model):
+    demande = models.ForeignKey(
+        DemandeReservation, on_delete=models.CASCADE, related_name='visuels', null=True, blank=True,
+    )
+    nom = models.CharField(max_length=255)
+    contenu = models.BinaryField(editable=False)
+    cree_le = models.DateTimeField(auto_now_add=True)
+
+    @staticmethod
+    def sans_doublons(visuels):
+        premiers = visuels.order_by().values('contenu').annotate(premier=Min('pk')).values('premier')
+        return visuels.filter(pk__in=premiers).order_by('pk')
+
+
 from .exploitation_models import (
     Amortissement, ChargeExploitation, CommandeExploitation, EncaissementClient, Exploitation,
     EvenementExploitation, FacturePrestataire, FactureClient, LigneCommandeExploitation,

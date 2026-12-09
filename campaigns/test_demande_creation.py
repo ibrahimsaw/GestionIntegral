@@ -66,10 +66,21 @@ class DemandHoldTests(TestCase):
                 'supports_selectionnees': '[]',
                 'date_debut': self.start.isoformat(),
                 'date_fin': self.end.isoformat(),
-            }
+            },
+            show_occupant=True,
         )
         self.assertFalse(form.is_valid())
         self.assertIn('plus disponibles', form.non_field_errors()[0])
+        self.assertIn(self.start.strftime('%d/%m/%Y'), form.non_field_errors()[0])
+        self.assertIn(self.end.strftime('%d/%m/%Y'), form.non_field_errors()[0])
+        public_form = Etape1Form(data={
+            'faces_selectionnees': json.dumps([self.face.pk]),
+            'supports_selectionnees': '[]',
+            'date_debut': self.start.isoformat(),
+            'date_fin': self.end.isoformat(),
+        })
+        self.assertFalse(public_form.is_valid())
+        self.assertNotIn(demande.societe, public_form.non_field_errors()[0])
 
     def test_demand_hold_can_be_extended(self):
         demande = DemandeReservation.objects.create(
@@ -188,26 +199,35 @@ class DemandHoldTests(TestCase):
             follow=True,
         )
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'Modifiez uniquement les emplacements demandés')
+        self.assertContains(response, 'Modifiez les dates et les emplacements demandés')
         self.assertNotContains(response, 'name="contact"')
+        self.assertContains(response, f'id="date-debut" value="{self.start.isoformat()}"')
+        self.assertNotContains(
+            response,
+            f'id="date-debut" value="{self.start.isoformat()}" disabled',
+        )
         availability = self.client.get(
             reverse('api_check_dispo', args=[0]),
             {'date_debut': self.start.isoformat(), 'date_fin': self.end.isoformat()},
         )
         self.assertEqual(availability.json()['faces'][str(self.face.pk)]['statut'], 'libre')
+        updated_start = self.start + datetime.timedelta(days=2)
+        updated_end = self.end + datetime.timedelta(days=2)
         form = Etape1Form(
             data={
                 'faces_selectionnees': json.dumps([self.face.pk]),
                 'supports_selectionnees': '[]',
-                'date_debut': self.start.isoformat(),
-                'date_fin': self.end.isoformat(),
+                'date_debut': updated_start.isoformat(),
+                'date_fin': updated_end.isoformat(),
             },
             exclude_demande_id=demande.pk,
             exclude_reservation_ids=[reservation.pk],
             exclude_campagne_ids=[campagne.pk],
             is_edit_mode=True,
+            locations_only=True,
         )
         self.assertTrue(form.is_valid(), form.errors)
+        self.assertFalse(form.fields['date_debut'].disabled)
 
         other_support = Support.objects.create(
             code='HOLD-OTHER-PANEL',
@@ -222,10 +242,10 @@ class DemandHoldTests(TestCase):
             label=FacePanneau.LABEL_A,
         )
         step1_response = self.client.post(reverse('demande_creation'), {
-            'faces_selectionnees': json.dumps([other_face.pk]),
+            'faces_selectionnees': json.dumps([self.face.pk, other_face.pk]),
             'supports_selectionnees': '[]',
-            'date_debut': self.start.isoformat(),
-            'date_fin': self.end.isoformat(),
+            'date_debut': updated_start.isoformat(),
+            'date_fin': updated_end.isoformat(),
             'panneaux_confreres': '[]',
             'tarifs_faces_par_format': '{}',
             'remises_faces_par_format': '{}',
@@ -242,11 +262,23 @@ class DemandHoldTests(TestCase):
         demande.refresh_from_db()
         campagne.refresh_from_db()
         reservation.refresh_from_db()
-        self.assertEqual(list(demande.faces_souhaitees.all()), [other_face])
-        self.assertEqual(list(campagne.lignes.values_list('face_id', flat=True)), [other_face.pk])
-        self.assertEqual(list(reservation.lignes.values_list('face_id', flat=True)), [other_face.pk])
+        expected_faces = {self.face.pk, other_face.pk}
+        self.assertEqual(set(demande.faces_souhaitees.values_list('pk', flat=True)), expected_faces)
+        self.assertEqual(set(campagne.lignes.values_list('face_id', flat=True)), expected_faces)
+        self.assertEqual(set(reservation.lignes.values_list('face_id', flat=True)), expected_faces)
         self.assertEqual(demande.nom_campagne, 'Campagne conservée')
-        self.assertEqual(demande.date_debut_souhaitee, self.start)
+        self.assertEqual(demande.date_debut_souhaitee, updated_start)
+        self.assertEqual(demande.date_fin_souhaitee, updated_end)
+        self.assertEqual(campagne.date_debut, updated_start)
+        self.assertEqual(campagne.date_fin, updated_end)
+        self.assertEqual(
+            reservation.date_debut,
+            timezone.make_aware(datetime.datetime.combine(updated_start, datetime.time.min)),
+        )
+        self.assertEqual(
+            reservation.date_fin,
+            timezone.make_aware(datetime.datetime.combine(updated_end, datetime.time.max)),
+        )
 
     def test_validated_request_with_only_a_finished_campaign_can_be_edited(self):
         client = Client.objects.create(nom='Client campagne terminée')
@@ -351,8 +383,75 @@ class DemandHoldTests(TestCase):
         self.client.force_login(staff)
         response = self.client.get(url, dates)
         self.assertIn(demande.societe, response.json()['faces'][str(self.face.pk)]['info'])
+        self.assertIn(
+            f"du {self.start:%d/%m/%Y} au {self.end:%d/%m/%Y}",
+            response.json()['faces'][str(self.face.pk)]['info'],
+        )
         response = self.client.get(url, {**dates, 'statuts_seuls': '1'})
         self.assertEqual(response.json()['faces'][str(self.face.pk)], public_status)
+
+    def test_api_check_dispo_includes_campaign_and_reservation_periods(self):
+        staff = get_user_model().objects.create_user(
+            username='occupancy-staff',
+            role='staff',
+        )
+        client = Client.objects.create(nom='Client occupation')
+        campaign = Campagne.objects.create(
+            client=client,
+            nom='Campagne période connue',
+            type_support='panneau',
+            date_debut=self.start,
+            date_fin=self.end,
+            statut=Campagne.STATUT_EN_COURS,
+        )
+        LigneCampagne.objects.create(
+            campagne=campaign,
+            support=self.panel,
+            face=self.face,
+        )
+        other_support = Support.objects.create(
+            code='HOLD-RESERVED-PANEL',
+            nom='Panneau réservation date',
+            type_support=Support.TYPE_PANNEAU,
+            latitude=12.42,
+            longitude=-1.52,
+            ville='Ouagadougou',
+        )
+        other_face = FacePanneau.objects.create(
+            support=other_support,
+            label=FacePanneau.LABEL_A,
+        )
+        reservation = Reservation.objects.create(
+            client=client,
+            nom='Réservation période connue',
+            date_debut=timezone.make_aware(
+                datetime.datetime.combine(self.start, datetime.time.min),
+            ),
+            date_fin=timezone.make_aware(
+                datetime.datetime.combine(self.end, datetime.time.max),
+            ),
+            statut=STATUT_CONFIRMEE,
+        )
+        ReservationLigne.objects.create(
+            reservation=reservation,
+            support=other_support,
+            face=other_face,
+        )
+
+        self.client.force_login(staff)
+        response = self.client.get(
+            reverse('api_check_dispo', args=[0]),
+            {'date_debut': self.start.isoformat(), 'date_fin': self.end.isoformat()},
+        )
+
+        self.assertIn(
+            f"du {self.start:%d/%m/%Y} au {self.end:%d/%m/%Y}",
+            response.json()['faces'][str(self.face.pk)]['info'],
+        )
+        self.assertIn(
+            f"du {self.start:%d/%m/%Y} au {self.end:%d/%m/%Y}",
+            response.json()['faces'][str(other_face.pk)]['info'],
+        )
 
     def test_api_check_dispo_excludes_own_hold_for_the_shared_request(self):
         token = uuid.uuid4()

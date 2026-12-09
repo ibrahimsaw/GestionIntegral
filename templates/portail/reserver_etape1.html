@@ -849,6 +849,9 @@
   .support-card:focus { outline: 2px solid var(--brand); outline-offset: 2px; }
   .pi-code { font-size: .82rem; font-weight: 700; color: var(--ink); }
   .pi-addr { font-size: .72rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .panier-item.has-conflict { border-color: #fecaca; background: #fff7f7; }
+  .pi-conflict-info { margin-top: 3px; color: #b91c1c; font-size: .66rem; font-weight: 700; line-height: 1.4; }
+  .pi-conflict-info[hidden] { display: none !important; }
   .pi-remove {
     width: 24px; height: 24px; flex-shrink: 0;
     display: flex; align-items: center; justify-content: center;
@@ -1499,7 +1502,7 @@
           {% if editing_request or shared_edit_mode %}
             <span class="cf-pill">Modification</span>
             <h1 class="cf-title">Modifier la demande.</h1>
-            <p class="cf-lead">{% if locations_only %}Modifiez uniquement les emplacements demandés; les autres informations restent inchangées.{% else %}Ajustez les informations de votre demande avant de passer à la vérification.{% endif %}</p>
+            <p class="cf-lead">{% if locations_only %}Modifiez les dates et les emplacements demandés; les autres informations restent inchangées.{% else %}Ajustez les informations de votre demande avant de passer à la vérification.{% endif %}</p>
           {% elif staff_mode %}
             <span class="cf-pill">Demande client</span>
             <h1 class="cf-title">Créer une demande</h1>
@@ -1678,14 +1681,14 @@
                 <label class="diffusion-label" for="date-debut">Date de début</label>
                 <div class="date-input-wrap">
                   <i class="bi bi-calendar-plus" style="color:#10b981"></i>
-                <input type="date" id="date-debut" value="{{ form.date_debut.value|default:'' }}"{% if locations_only %} disabled{% elif not editing_request %} min="{% now 'Y-m-d' %}"{% endif %} required>
+                <input type="date" id="date-debut" value="{{ form.date_debut.value|default:'' }}"{% if not editing_request %} min="{% now 'Y-m-d' %}"{% endif %} required>
                 </div>
               </div>
               <div class="diffusion-field">
                 <label class="diffusion-label" for="date-fin">Date de fin</label>
                 <div class="date-input-wrap" id="wrap-date-fin">
                   <i class="bi bi-calendar-minus" style="color:#ef4444"></i>
-                  <input type="date" id="date-fin" value="{{ form.date_fin.value|default:'' }}"{% if locations_only %} disabled{% elif not editing_request %} min="{% now 'Y-m-d' %}"{% endif %} required>
+                  <input type="date" id="date-fin" value="{{ form.date_fin.value|default:'' }}"{% if not editing_request %} min="{% now 'Y-m-d' %}"{% endif %} required>
                 </div>
               </div>
               <div class="diffusion-field">
@@ -2295,7 +2298,6 @@
     let currentPopup   = null;
     let datesOk        = false;
     let supportsCharges = false;
-    let facesRetirees = 0;
     let checkDispoTimer = null;
     let availabilityVersion = 0;
 
@@ -2889,7 +2891,9 @@
         const statut = getFaceStatut(face);
         const canToggle = statut === 'libre' || inPanier;
         const icon = inPanier ? 'bi-dash-circle' : (canToggle ? 'bi-plus-circle' : 'bi-lock-fill');
-        const txt = inPanier ? `${face.label} — Retirer`
+        const conflictInfo = inPanier && datesOk && facesOccupees.has(key)
+          ? (facesInfo[key]?.info || 'Occupé à cette période') : '';
+        const txt = inPanier ? `${face.label} — Retirer${conflictInfo ? ` · ${conflictInfo}` : ''}`
                   : canToggle ? `${face.label} — Ajouter`
                   : `${face.label} — ${occupiedFaceLabel(key)}`;
         const disabled = !canToggle ? 'disabled' : '';
@@ -2900,7 +2904,7 @@
           <div class="rl-face-row">
             <button class="rl-face-btn ${cls}" ${disabled}
               onclick="toggleFace('${key}','${escQ(p.code)}','${face.label}','${escQ(p.quartier||p.ville||'')}','${p.id}','${escQ(p.format||'')}','${escQ(p.format_display||p.format||'')}','${escQ(p.categorie||'Autres')}','${escQ(p.ville||'')}')">
-              <span><i class="bi ${icon} me-1"></i>${txt}</span>
+              <span><i class="bi ${icon} me-1"></i>${escapeAvailabilityText(txt)}</span>
             </button>
             ${photoTrigger}
           </div>`;
@@ -2935,6 +2939,11 @@
     }
 
     function escQ(s) { return String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'"); }
+    function escapeAvailabilityText(value) {
+      const element = document.createElement('span');
+      element.textContent = String(value || '');
+      return element.innerHTML;
+    }
 
     // ── FILTRES SÉLECTIFS (PANNEAUX UNIQUEMENT) ───────────────────────────────
     function getFilteredFeatures(isListeView = false) {
@@ -3861,6 +3870,17 @@
     function updateAvailabilityStatus(features) {
       if (!datesOk || !supportsCharges) return;
       const prefix = currentView === 'liste' ? 'list-filter-' : 'filter-';
+      const conflicts = Object.entries(panier).filter(([id]) => facesOccupees.has(id));
+      if (conflicts.length) {
+        const details = conflicts.map(([id, item]) => {
+          const emplacement = `${item.code} — Face ${item.label.replace(/^Face\\s+/i, '')}`;
+          const info = facesInfo[id]?.info || 'Occupé à cette période';
+          return `${escapeAvailabilityText(emplacement)} : ${escapeAvailabilityText(info)}`;
+        }).join(' · ');
+        const verb = conflicts.length === 1 ? "n'est pas disponible" : 'ne sont pas disponibles';
+        setDatesStatus('error', `${conflicts.length} emplacement${conflicts.length > 1 ? 's' : ''} sélectionné${conflicts.length > 1 ? 's' : ''} ${verb} pour cette période : ${details}`);
+        return;
+      }
       if (REQUIRE_CATEGORY && !document.getElementById(prefix + 'categorie')?.value) {
         setDatesStatus('waiting', 'Choisissez une catégorie pour voir les disponibilités.');
         return;
@@ -3869,16 +3889,13 @@
         total + (properties.faces || []).filter(face => getFaceStatut(face) === 'libre').length
       ), 0);
       const plural = nbLibres > 1 ? 's' : '';
-      const retrait = facesRetirees === 1 ? ' · 1 face occupée retirée de la sélection'
-        : facesRetirees ? ` · ${facesRetirees} faces occupées retirées de la sélection` : '';
-      setDatesStatus('ok', `${nbLibres.toLocaleString('fr-FR')} face${plural} disponible${plural} pour les dates et filtres choisis${retrait}`);
+      setDatesStatus('ok', `${nbLibres.toLocaleString('fr-FR')} face${plural} disponible${plural} pour les dates et filtres choisis`);
     }
 
     function onDatesChange() {
       clearTimeout(checkDispoTimer);
       const version = ++availabilityVersion;
       datesOk = false;
-      facesRetirees = 0;
       facesOccupees.clear();
       facesInfo = {};
       occupationsConfreres = {};
@@ -3924,17 +3941,9 @@
           );
           facesInfo = data.faces || {};
 
-          let removed = 0;
-          for (const id of Object.keys(panier)) {
-            if (facesOccupees.has(id)) {
-              delete panier[id];
-              removed += 1;
-            }
-          }
           datesOk = true;
           occupationsConfreres = data.faces_confreres || {};
-          removed += refreshConfrereAvailability?.() || 0;
-          facesRetirees = removed;
+          refreshConfrereAvailability?.();
           refreshAll();
         })
         .catch(err => {
@@ -4009,7 +4018,10 @@
       const hasExternalPanel = externalCount > 0;
       const datesEntered = elDateDebut?.value && elDateFin?.value && elDateDebut.value < elDateFin.value;
       const hasCatalogueFaces = panneauxConfreres.some(panneau => panneau.support_id);
-      const canContinue = count || hasCatalogueFaces ? datesOk : hasExternalPanel && datesEntered;
+      const hasUnavailableFace = Object.keys(panier).some(faceId => facesOccupees.has(faceId));
+      const canContinue = count || hasCatalogueFaces
+        ? datesOk && !hasUnavailableFace
+        : hasExternalPanel && datesEntered;
       const btnCount = document.getElementById('btn-count');
       const btnCont = document.getElementById('btn-continuer');
       const datesHint = document.getElementById('dates-hint');
@@ -4082,13 +4094,16 @@
       if (count) {
         items.forEach(([uuid, item]) => {
           const el = document.createElement('div');
-          el.className = 'panier-item';
+          const conflictInfo = datesOk && facesOccupees.has(uuid)
+            ? (facesInfo[uuid]?.info || 'Occupé à cette période') : '';
+          el.className = `panier-item${conflictInfo ? ' has-conflict' : ''}`;
           const faceLabel = item.label.replace(/^Face\s+/i, '');
           el.innerHTML = `
             <div class="pi-icon"></div>
             <button type="button" class="pi-info pi-support-link">
               <span class="pi-code d-block"></span>
               <span class="pi-addr d-block"></span>
+              <span class="pi-conflict-info d-block"></span>
             </button>
             <button class="pi-remove" onclick="removePanierItem('${uuid}')" title="Retirer">
               <i class="bi bi-x"></i>
@@ -4096,6 +4111,9 @@
           el.querySelector('.pi-icon').textContent = faceLabel;
           el.querySelector('.pi-code').textContent = [item.code, item.format_display].filter(Boolean).join(' · ');
           el.querySelector('.pi-addr').textContent = item.quartier || '';
+          const conflictEl = el.querySelector('.pi-conflict-info');
+          conflictEl.textContent = conflictInfo ? `Indisponible : ${conflictInfo}` : '';
+          conflictEl.hidden = !conflictInfo;
           el.querySelector('.pi-support-link').addEventListener('click', () => afficherSupportIntegral(item.support_id));
           if (emptyEl) bodyEl.insertBefore(el, emptyEl);
           else bodyEl.appendChild(el);

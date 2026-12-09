@@ -6564,7 +6564,10 @@ def api_check_dispo(request, client_pk):
         for face in demande.faces_souhaitees.all():
             faces_demandes.setdefault(face.pk, {
                 'statut': 'occupe',
-                'info': f"Demande {demande.reference} · {demande.societe or 'Blocage temporaire'}",
+                'info': (
+                    f"Demande {demande.reference} · {demande.societe or 'Blocage temporaire'}"
+                    f" · du {demande.date_debut_souhaitee:%d/%m/%Y} au {demande.date_fin_souhaitee:%d/%m/%Y}"
+                ),
             })
 
     # ── Faces occupées par une campagne ────────────────────────────────────
@@ -6588,6 +6591,7 @@ def api_check_dispo(request, client_pk):
         .values(
             'face_id',
             'campagne__client__nom',
+            'campagne__date_debut',
             'campagne__date_fin',
             'campagne__nom',
         )
@@ -6607,6 +6611,8 @@ def api_check_dispo(request, client_pk):
         .values(
             'face_id',
             'reservation__client__nom',
+            'reservation__date_debut',
+            'reservation__date_fin',
         )
     }
 
@@ -6630,14 +6636,22 @@ def api_check_dispo(request, client_pk):
             lc = faces_campagne[fid]
             result[fid] = {
                 'statut': 'occupe',
-                'info': f"{lc['campagne__client__nom']} · jusqu'au {lc['campagne__date_fin'].strftime('%d/%m/%Y')}",
+                'info': (
+                    f"{lc['campagne__client__nom']} · {lc['campagne__nom']} · "
+                    f"du {lc['campagne__date_debut'].strftime('%d/%m/%Y')} "
+                    f"au {lc['campagne__date_fin'].strftime('%d/%m/%Y')}"
+                ),
             }
 
         elif fid in faces_reservation:
             rl = faces_reservation[fid]
             result[fid] = {
                 'statut': 'reserve',
-                'info': rl['reservation__client__nom'],
+                'info': (
+                    f"{rl['reservation__client__nom']} · du "
+                    f"{rl['reservation__date_debut'].strftime('%d/%m/%Y')} au "
+                    f"{rl['reservation__date_fin'].strftime('%d/%m/%Y')}"
+                ),
             }
 
         else:
@@ -7351,8 +7365,10 @@ class DemandeCreationView(StaffDemandeWizardBase):
         )
         if locations_only:
             periode = {
-                'date_debut': edit_demande.date_debut_souhaitee.isoformat(),
-                'date_fin': edit_demande.date_fin_souhaitee.isoformat(),
+                'date_debut': periode.get('date_debut')
+                or edit_demande.date_debut_souhaitee.isoformat(),
+                'date_fin': periode.get('date_fin')
+                or edit_demande.date_fin_souhaitee.isoformat(),
             }
         selection_form = Etape1Form(
             initial={
@@ -7370,6 +7386,10 @@ class DemandeCreationView(StaffDemandeWizardBase):
             exclude_campagne_ids=list(campagnes_liees.values_list('pk', flat=True)),
             is_edit_mode=bool(edit_demande_id),
             locations_only=locations_only,
+            show_occupant=bool(
+                request.user.is_authenticated
+                and request.user.is_staff_regie_role
+            ),
         )
         return self._render_step(
             request,
@@ -7396,12 +7416,6 @@ class DemandeCreationView(StaffDemandeWizardBase):
             _campagnes_liees_a_demande(edit_demande, reservations_liees)
             if edit_demande else Campagne.objects.none()
         )
-        initial_period = None
-        if locations_only:
-            initial_period = {
-                'date_debut': edit_demande.date_debut_souhaitee,
-                'date_fin': edit_demande.date_fin_souhaitee,
-            }
         panneaux_confreres = []
         faces_catalogue = set()
         try:
@@ -7439,12 +7453,15 @@ class DemandeCreationView(StaffDemandeWizardBase):
             request.session[self.session_confrere_key] = panneaux_confreres
         selection_form = Etape1Form(
             request.POST,
-            initial=initial_period,
             exclude_demande_id=edit_demande_id,
             exclude_reservation_ids=list(reservations_liees.values_list('pk', flat=True)),
             exclude_campagne_ids=list(campagnes_liees.values_list('pk', flat=True)),
             is_edit_mode=bool(edit_demande_id),
             locations_only=locations_only,
+            show_occupant=bool(
+                request.user.is_authenticated
+                and request.user.is_staff_regie_role
+            ),
             has_external_panel=bool(panneaux_confreres),
         )
         contact_form = DemandeGestionContactForm(
@@ -7634,7 +7651,7 @@ class DemandeCreationView(StaffDemandeWizardBase):
             request.session[self.session_prices_key] = tarifs_demande
             request.session[self.session_discounts_key] = remises_demande
 
-        if not locations_only and 'date_debut' in selection and 'date_fin' in selection:
+        if 'date_debut' in selection and 'date_fin' in selection:
             request.session[self.session_period_key] = {
                 'date_debut': str(selection['date_debut']),
                 'date_fin': str(selection['date_fin']),
@@ -7992,6 +8009,33 @@ class DemandeCreationEtape2View(StaffDemandeWizardBase):
                         if not demande.visuels.filter(contenu=visuel.contenu).exists():
                             visuel.demande = demande
                             visuel.save(update_fields=['demande'])
+                else:
+                    demande.date_debut_souhaitee = debut
+                    demande.date_fin_souhaitee = fin
+                    demande.save(update_fields=[
+                        'date_debut_souhaitee', 'date_fin_souhaitee', 'updated_at',
+                    ])
+                    reservation_debut = timezone.make_aware(
+                        datetime.combine(debut, time.min)
+                    )
+                    reservation_fin = timezone.make_aware(
+                        datetime.combine(fin, time.max)
+                    )
+                    for reservation in reservations_liees:
+                        if (
+                            reservation.date_debut != reservation_debut
+                            or reservation.date_fin != reservation_fin
+                        ):
+                            reservation.date_debut = reservation_debut
+                            reservation.date_fin = reservation_fin
+                            reservation.save(update_fields=[
+                                'date_debut', 'date_fin', 'updated_at',
+                            ])
+                    for campagne in campagnes_liees:
+                        if campagne.date_debut != debut or campagne.date_fin != fin:
+                            campagne.date_debut = debut
+                            campagne.date_fin = fin
+                            campagne.save(update_fields=['date_debut', 'date_fin'])
                 synchroniser_emplacements_demande(
                     demande,
                     context['faces'],

@@ -31,12 +31,9 @@ class Etape1Form(forms.Form):
         self.exclude_reservation_ids = kwargs.pop('exclude_reservation_ids', ())
         self.exclude_campagne_ids = kwargs.pop('exclude_campagne_ids', ())
         self.locations_only = kwargs.pop('locations_only', False)
+        self.show_occupant = kwargs.pop('show_occupant', False)
         self.has_external_panel = kwargs.pop('has_external_panel', False)
         super().__init__(*args, **kwargs)
-        if self.locations_only:
-            for field_name in ('date_debut', 'date_fin'):
-                self.fields[field_name].disabled = True
-                self.fields[field_name].widget = forms.HiddenInput()
 
     faces_selectionnees = forms.CharField(
         widget=forms.HiddenInput(),
@@ -108,17 +105,36 @@ class Etape1Form(forms.Form):
 
         # ── Vérification de disponibilité réelle sur la période ───────────
         if date_debut and date_fin and not self.errors:
-            indisponibles = [
-                f"{face.support.code} Face {face.label}"
-                for face in faces
-                if not face.is_disponibles(
+            indisponibles = []
+            for face in faces:
+                if face.is_disponibles(
                     date_debut,
                     date_fin,
                     self.exclude_demande_id,
                     exclude_reservation_ids=self.exclude_reservation_ids,
                     exclude_campagne_ids=self.exclude_campagne_ids,
-                )
-            ]
+                ):
+                    continue
+                detail = f"{face.support.code} Face {face.label}"
+                if self.show_occupant:
+                    demandes_occupantes = DemandeReservation.blocages_sur_periode(
+                        date_debut, date_fin,
+                    ).filter(faces_souhaitees=face)
+                    if self.exclude_demande_id:
+                        demandes_occupantes = demandes_occupantes.exclude(
+                            pk=self.exclude_demande_id,
+                        )
+                    demande = demandes_occupantes.order_by(
+                        'date_debut_souhaitee', 'pk',
+                    ).first()
+                    if demande:
+                        detail += (
+                            f" — Demande {demande.reference} · "
+                            f"{demande.societe or 'Blocage temporaire'} · "
+                            f"du {demande.date_debut_souhaitee:%d/%m/%Y} "
+                            f"au {demande.date_fin_souhaitee:%d/%m/%Y}"
+                        )
+                indisponibles.append(detail)
             if indisponibles:
                 if self.is_edit_mode:
                     message = (

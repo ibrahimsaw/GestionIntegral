@@ -548,6 +548,124 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             campaign_groups.append(group)
         return support_groups, campaign_groups
 
+    def _build_campaign_type_modal_groups(self, campaigns):
+        format_categories = dict(
+            FormatSupport.objects.values_list('code', 'categorie')
+        )
+        type_definitions = (
+            ('statique', 'Panneaux', 'Campagnes statiques'),
+            ('ecrans', 'Écrans', 'Campagnes numériques'),
+            ('marches', 'Marchés', 'Campagnes en marché'),
+        )
+        status_definitions = (
+            ('en_cours', 'En cours', {Campagne.STATUT_EN_COURS, Campagne.STATUT_EN_PAUSE}),
+            ('a_venir', 'À venir', {Campagne.STATUT_A_VENIR}),
+            ('terminee', 'Terminées', {Campagne.STATUT_TERMINEE}),
+        )
+        category_labels = {
+            'statique_12m2': '12m²',
+            'statique_sucettes': 'Sucette',
+            'statique_geants': 'Géant',
+            'ecrans': 'Écrans',
+            'marches': 'Marchés',
+            'autres_statiques': 'Autres supports statiques',
+        }
+        category_kinds = {
+            key: (
+                'statique'
+                if key.startswith('statique_') or key == 'autres_statiques'
+                else key
+            )
+            for key, _, _ in self.SUPPORT_GROUP_DEFINITIONS
+        }
+        groups = {
+            kind: {
+                'key': kind,
+                'label': label,
+                'description': description,
+                'campaign_ids': {status_key: set() for status_key, _, _ in status_definitions},
+                'status_categories': {
+                    status_key: {}
+                    for status_key, _, _ in status_definitions
+                },
+            }
+            for kind, label, description in type_definitions
+        }
+
+        for campaign in campaigns:
+            status_key = next(
+                (
+                    key for key, _, values in status_definitions
+                    if campaign.statut in values
+                ),
+                None,
+            )
+            if status_key is None:
+                continue
+
+            campaign_categories = set()
+            for ligne in campaign.lignes.all():
+                support = ligne.support
+                if support is None and ligne.face_id:
+                    support = ligne.face.support
+                if support is not None:
+                    campaign_categories.add(
+                        self._support_category_key(support, format_categories)
+                    )
+                elif ligne.emplacement_id:
+                    campaign_categories.add('marches')
+
+            for category_key in campaign_categories:
+                kind = category_kinds.get(category_key)
+                if kind not in groups:
+                    continue
+                category = groups[kind]['status_categories'][status_key].setdefault(
+                    category_key,
+                    {
+                        'key': category_key,
+                        'label': category_labels.get(category_key, category_key),
+                        'campaigns': {},
+                    },
+                )
+                category['campaigns'][campaign.pk] = campaign
+                groups[kind]['campaign_ids'][status_key].add(campaign.pk)
+
+        result = []
+        for kind, label, description in type_definitions:
+            group = groups[kind]
+            statuses = []
+            for status_key, status_label, _ in status_definitions:
+                categories = []
+                for category_key, _, _ in self.SUPPORT_GROUP_DEFINITIONS:
+                    category = group['status_categories'][status_key].get(category_key)
+                    if category is None:
+                        continue
+                    categories.append({
+                        'key': category_key,
+                        'label': category['label'],
+                        'campagnes': sorted(
+                            category['campaigns'].values(),
+                            key=lambda campaign: (
+                                campaign.date_debut or date.min,
+                                (campaign.nom or '').casefold(),
+                            ),
+                        ),
+                    })
+                statuses.append({
+                    'key': status_key,
+                    'label': status_label,
+                    'count': len(group['campaign_ids'][status_key]),
+                    'categories': categories,
+                })
+            result.append({
+                'key': kind,
+                'label': label,
+                'description': description,
+                'total': sum(status['count'] for status in statuses),
+                'statuses': statuses,
+            })
+        return result
+
     @staticmethod
     def _build_market_stats(ville_active, faces_occupees_ids, faces_reservees_ids):
         """Compte les panneaux et faces installés par marché, sans confondre emplacements et panneaux."""
@@ -576,6 +694,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
                 1 for face in faces if face.etat in Support.ETATS_OPERATIONNELS
             )
             stats.append({
+                'id': marche.pk,
                 'nom': marche.nom,
                 'nb_panneaux': len(supports),
                 'nb_faces': len(faces),
@@ -630,7 +749,10 @@ class DashboardView(LoginRequiredMixin, TemplateView):
                 campagne__statut__in=statuts_campagne,
                 campagne__date_debut__lte=month_end,
                 campagne__date_fin__gte=month_start,
-            ).select_related('campagne__client', 'face__support').order_by(
+            ).select_related(
+                'campagne__client',
+                'face__support__emplacement',
+            ).order_by(
                 'campagne__date_debut',
                 'campagne__nom',
                 'face__support__code',
@@ -656,6 +778,11 @@ class DashboardView(LoginRequiredMixin, TemplateView):
                     'code': ligne.face.support.code,
                     'label': ligne.face.label,
                     'nom': ligne.face.support.nom,
+                    'marche_id': (
+                        ligne.face.support.emplacement.marche_id
+                        if ligne.face.support.emplacement_id
+                        else None
+                    ),
                 }
                 campaigns_by_id[campaign_key]['faces'].append(face_snapshot)
                 campaigns_by_face.setdefault(ligne.face_id, []).append(campagne.nom)
@@ -670,6 +797,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
                     'code': row['code'],
                     'label': row['label'],
                     'nom': row['nom'],
+                    'marche_id': row.get('marche_id'),
                     'campagnes': face_campaigns,
                 }
                 if row['id'] in occupied_face_ids:
@@ -815,6 +943,11 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             row = {
                 'id': fid,
                 'support_id': support.pk,
+                'marche_id': (
+                    support.emplacement.marche_id
+                    if support.emplacement_id
+                    else None
+                ),
                 'code': support.code,
                 'label': face.label,
                 'nom': support.nom,
@@ -1982,6 +2115,24 @@ class DashboardView(LoginRequiredMixin, TemplateView):
                 'lignes__emplacement__marche',
             )
         )
+        campagnes_type_modal_list = list(
+            campagnes_qs.filter(
+                est_mere=False,
+                statut__in=[
+                    Campagne.STATUT_EN_COURS,
+                    Campagne.STATUT_EN_PAUSE,
+                    Campagne.STATUT_A_VENIR,
+                    Campagne.STATUT_TERMINEE,
+                ],
+            ).prefetch_related(
+                'lignes__support',
+                'lignes__face__support',
+                'lignes__emplacement__marche',
+            ).distinct()
+        )
+        campaign_type_modal_groups = self._build_campaign_type_modal_groups(
+            campagnes_type_modal_list
+        )
 
         revenu_actif = sum(c.montant_total() for c in campagnes_actives_list)
         revenu_a_venir = sum(c.montant_total() for c in campagnes_a_venir_list)
@@ -2151,6 +2302,16 @@ class DashboardView(LoginRequiredMixin, TemplateView):
         marches_stats = self._build_market_stats(
             ville_active, faces_occupees_ids, faces_reservees_ids
         )
+        marches_stats_totals = {
+            key: sum(marche[key] for marche in marches_stats)
+            for key in (
+                'nb_panneaux',
+                'nb_faces',
+                'nb_faces_occupees',
+                'nb_faces_reservees',
+                'nb_faces_libres',
+            )
+        }
         screen_spot_stats = self._build_screen_spot_stats(
             ville_active, selected_screen_date
         )
@@ -2481,6 +2642,142 @@ class DashboardView(LoginRequiredMixin, TemplateView):
                 initial={'contrat': int(package_contrat_id)}
             )
 
+        modal_format_rows = FormatSupport.objects.values_list(
+            'code', 'dimensions', 'categorie'
+        )
+        category_by_code = {}
+        category_by_dimension = {}
+        category_by_name = {}
+        for code, dimensions, category in modal_format_rows:
+            category = normaliser_categorie_format(category)
+            if not category:
+                continue
+            category_by_name[category.casefold()] = category
+            if code:
+                category_by_code[code.casefold()] = category
+            if dimensions:
+                category_by_dimension.setdefault(dimensions.casefold(), category)
+
+        def modal_category(value):
+            value = normaliser_categorie_format(value)
+            if not value:
+                return ''
+            key = value.casefold()
+            if key in ('ecran', 'écran', 'ecrans', 'écrans'):
+                return 'Écrans'
+            if key in ('marche', 'marché'):
+                return 'Marché'
+            if key in ('panneau', 'statique'):
+                return ''
+            return (
+                category_by_name.get(key)
+                or category_by_code.get(key)
+                or category_by_dimension.get(key)
+                or ''
+            )
+
+        def add_support_category(categories, support):
+            if support.type_support == Support.TYPE_ECRAN:
+                categories.add('Écrans')
+                return
+            if support.emplacement_id:
+                categories.add('Marché')
+                return
+            category = modal_category(support.format)
+            if category:
+                categories.add(category)
+
+        category_order = {
+            '12m²': 0, 'Sucette': 1, 'Géant': 2, 'Support Mural': 3,
+            'Écrans': 4, 'Marché': 5, 'Branding': 6,
+        }
+
+        def ordered_modal_categories(categories):
+            return sorted(
+                categories,
+                key=lambda category: (
+                    category_order.get(category, len(category_order)),
+                    category.casefold(),
+                ),
+            ) or ['Catégorie non renseignée']
+
+        demandes_en_cours_list = list(
+            DemandeReservation.objects.filter(
+                statut=DemandeReservation.STATUT_EN_COURS
+            ).select_related('client').prefetch_related(
+                'faces_souhaitees__support', 'supports_souhaites',
+            ).order_by('-created_at')[:5]
+        )
+        for demande in demandes_en_cours_list:
+            categories = set()
+            for face in demande.faces_souhaitees.all():
+                add_support_category(categories, face.support)
+            for support in demande.supports_souhaites.all():
+                add_support_category(categories, support)
+            for panneau in demande.panneaux_confreres:
+                category = modal_category(
+                    panneau.get('categorie') or panneau.get('format')
+                )
+                if category:
+                    categories.add(category)
+            demande.modal_categories = ordered_modal_categories(categories)
+
+        campagnes_en_cours_list = sorted(
+            campagnes_actives_list, key=lambda campagne: campagne.date_debut,
+            reverse=True,
+        )[:6]
+        for campagne in campagnes_en_cours_list:
+            categories = set()
+            category = modal_category(campagne.type_support)
+            if category:
+                categories.add(category)
+            for ligne in campagne.lignes.all():
+                if ligne.emplacement_id:
+                    categories.add('Marché')
+                support = ligne.support
+                if support is None and ligne.face_id:
+                    support = ligne.face.support
+                if support:
+                    add_support_category(categories, support)
+            for panneau in campagne.panneaux_confreres:
+                category = modal_category(
+                    panneau.get('categorie') or panneau.get('format')
+                )
+                if category:
+                    categories.add(category)
+            campagne.modal_categories = ordered_modal_categories(categories)
+
+        reservations_en_cours_list = list(
+            Reservation.objects.filter(
+                date_debut__lte=timezone.now(),
+                date_fin__gte=timezone.now(),
+                statut=STATUT_CONFIRMEE,
+            ).select_related('client').prefetch_related(
+                'lignes__support',
+            ).order_by('-date_debut')[:5]
+        )
+        for reservation in reservations_en_cours_list:
+            categories = set()
+            for ligne in reservation.lignes.all():
+                add_support_category(categories, ligne.support)
+            for panneau in normaliser_panneaux_confreres(
+                reservation.panneaux_confreres_reserves
+            ):
+                category = modal_category(
+                    panneau.get('categorie') or panneau.get('format')
+                )
+                if category:
+                    categories.add(category)
+            reservation.modal_categories = ordered_modal_categories(categories)
+
+        def modal_category_options(items):
+            categories = {
+                category
+                for item in items
+                for category in item.modal_categories
+            }
+            return ordered_modal_categories(categories) if categories else []
+
         context.update({
             'ville_active': ville_active,
             'villes': villes,
@@ -2521,6 +2818,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             'marches_total': len(marches_stats),
             'marches_bon_etat': support_totals_by_kind['marches']['bon'],
             'marches_stats': marches_stats,
+            'marches_stats_totals': marches_stats_totals,
             'panneaux_campagnes_en_cours': campaign_totals_by_kind['statique']['en_cours'],
             'panneaux_campagnes_a_venir': campaign_totals_by_kind['statique']['a_venir'],
             'ecrans_campagnes_en_cours': campaign_totals_by_kind['ecrans']['en_cours'],
@@ -2535,6 +2833,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             ),
             'campaign_category_groups': campaign_category_groups,
             'campaign_category_groups_present': campaign_category_groups_present,
+            'campaign_type_modal_groups': campaign_type_modal_groups,
             'supports_bon': parc['nb_supports_bon'],
             'supports_panne': parc['nb_supports_panne'],
             'total_clients': clients_qs.count(),
@@ -2544,16 +2843,13 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             'alertes': get_cached_alertes(),
 
             'clients_actifs_list': clients_qs.order_by('nom')[:8],
-            'campagnes_en_cours_list': sorted(campagnes_actives_list, key=lambda c: c.date_debut, reverse=True)[:6],
+            'campagnes_en_cours_list': campagnes_en_cours_list,
             'campagnes_a_venir_list': sorted(campagnes_a_venir_list, key=lambda c: c.date_debut)[:6],
-            'demandes_en_cours_list': DemandeReservation.objects.filter(
-                statut=DemandeReservation.STATUT_EN_COURS
-            ).select_related('client').order_by('-created_at')[:5],
-            'reservations_en_cours_list': Reservation.objects.filter(
-                date_debut__lte=timezone.now(),
-                date_fin__gte=timezone.now(),
-                statut=STATUT_CONFIRMEE,
-            ).select_related('client').order_by('-date_debut')[:5],
+            'demandes_en_cours_list': demandes_en_cours_list,
+            'demandes_modal_categories': modal_category_options(demandes_en_cours_list),
+            'reservations_en_cours_list': reservations_en_cours_list,
+            'reservations_modal_categories': modal_category_options(reservations_en_cours_list),
+            'campagnes_modal_categories': modal_category_options(campagnes_en_cours_list),
 
             'nb_panneaux': parc['nb_panneaux'],
             'nb_panneaux_bon': parc['nb_panneaux_bon'],

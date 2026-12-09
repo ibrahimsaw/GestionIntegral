@@ -156,12 +156,88 @@
 
   .pg-list-modal .pg-modal {
     width: min(620px, 100%);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .pg-list-modal .pg-modalhead {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    flex: 0 0 auto;
+    padding-bottom: 14px;
+    border-bottom: 1px solid #e4e9f1;
+    background: #fff;
+  }
+
+  .pg-modalhead-filter {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 7px;
+    margin-top: 12px;
+  }
+
+  .pg-modalhead-filter-label {
+    color: #68798d;
+    font-size: 0.78rem;
+    font-weight: 700;
+  }
+
+  .pg-modal-filter-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .pg-modal-filter-button {
+    flex: 0 0 auto;
+    min-height: 34px;
+    padding: 6px 10px;
+    border: 1px solid #dfe7f3;
+    border-radius: 999px;
+    background: #fff;
+    color: #41536b;
+    font: inherit;
+    font-size: 0.75rem;
+    font-weight: 700;
+    line-height: 1.2;
+    cursor: pointer;
+  }
+
+  .pg-modal-filter-button:hover {
+    border-color: #9eb4df;
+    background: #f4f7ff;
+  }
+
+  .pg-modal-filter-button[aria-pressed="true"] {
+    border-color: #2457d6;
+    background: #2457d6;
+    color: #fff;
+  }
+
+  @media (max-width: 575.98px) {
+    .pg-modal-filter-buttons {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      padding-bottom: 4px;
+    }
   }
 
   .pg-modal-list {
     display: grid;
     gap: 12px;
-    margin-top: 20px;
+    flex: 1 1 auto;
+    min-height: 0;
+    margin-top: 14px;
+    padding: 2px 6px 6px 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 
   .pg-modal-item {
@@ -174,6 +250,8 @@
     text-decoration: none;
     transition: transform .15s ease, border-color .15s ease, box-shadow .15s ease;
   }
+
+  .pg-modal-item[hidden] { display: none !important; }
 
   .pg-modal-item:hover {
     color: #1f2d3d;
@@ -205,6 +283,26 @@
 
   .pg-modal-item-meta {
     margin-top: 5px;
+  }
+
+  .pg-modal-categories {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-top: 8px;
+  }
+
+  .pg-modal-category {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 8px;
+    border: 1px solid #dfe7f3;
+    border-radius: 999px;
+    background: #eef4ff;
+    color: #2457d6;
+    font-size: 0.72rem;
+    font-weight: 700;
+    line-height: 1.3;
   }
 
   .pg {
@@ -445,7 +543,7 @@
   .pg-modalfoot { margin-top: 18px; }
 
   /* ── Alertes / campagnes ── */
-  .pg-two { display: grid; grid-template-columns: 1fr 1fr; gap: 17px; align-items: start; }
+  .pg-two { display: grid; grid-template-columns: 1fr 1fr; gap: 17px; align-items: stretch; }
   .pg-stack { display: grid; gap: 17px; min-width: 0; }
   .pg-alerts { display: grid; gap: 8px; max-height: 19.5rem; overflow-y: auto; }
   .pg-alert {
@@ -460,12 +558,42 @@
   .pg-ok { display: flex; align-items: center; gap: .5rem; padding: .65rem .75rem; border: 1px solid #cfe7da; border-radius: 8px; background: #f3faf6; color: var(--green); font-size: 12.5px; }
   .pg-typegrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
   .pg-type { background: #f6f8fb; border-radius: 9px; padding: 14px; }
-  .pg-type h3 { margin: 0 0 2px; font-size: 13px; font-weight: 700; }
-  .pg-type p { margin: 0 0 10px; font-size: 11px; color: var(--muted); }
-  .pg-type div { display: flex; gap: 14px; }
+  .pg-type-title { display: block; margin: 0 0 2px; font-size: 13px; font-weight: 700; }
+  .pg-type-description { display: block; margin: 0 0 10px; font-size: 11px; color: var(--muted); }
+  .pg-type-trigger { width: 100%; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .pg-type-trigger:hover { box-shadow: 0 8px 20px rgba(36, 87, 214, .1); transform: translateY(-1px); }
+  .pg-type .pg-type-counts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .pg-type .pg-type-counts > span { min-width: 0; }
   .pg-type span { font-size: 11px; color: #7a889c; display: block; }
   .pg-type b { display: block; font-size: 20px; margin-top: 4px; }
   .pg-type .is-current b { color: var(--blue); }
+  .pg-campaign-type-modal .pg-modal {
+    display: flex; flex-direction: column; width: min(900px, 100%); height: min(82vh, 760px); min-height: 0;
+  }
+  .pg-campaign-type-content { display: flex; flex: 1 1 0; flex-direction: column; min-height: 0; }
+  .pg-campaign-status-tabs {
+    position: sticky; top: 0; z-index: 2; display: flex; flex: 0 0 auto; gap: 6px;
+    margin-top: 14px; padding: 4px 0; background: #fff; overflow-x: auto;
+  }
+  .pg-campaign-status-tab {
+    display: inline-flex; align-items: center; gap: 7px; padding: 8px 11px; border: 1px solid var(--line);
+    border-radius: 8px; background: #fff; color: #65748b; font: inherit; font-size: 12px; font-weight: 650;
+    white-space: nowrap; cursor: pointer;
+  }
+  .pg-campaign-status-tab[aria-pressed="true"] { border-color: #cdd9f5; background: #eef3ff; color: var(--blue); }
+  .pg-campaign-status-tab span { font-variant-numeric: tabular-nums; }
+  .pg-campaign-status-panel {
+    flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  }
+  .pg-campaign-category { border-bottom: 1px solid #eef1f7; }
+  .pg-campaign-category > summary {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 4px;
+    list-style: none; font-weight: 650; cursor: pointer;
+  }
+  .pg-campaign-category > summary::-webkit-details-marker { display: none; }
+  .pg-campaign-category-count { color: var(--muted); font-size: 12px; }
+  .pg-campaign-category-list { padding: 0 4px 8px; }
+  .pg-market-filter-empty { align-self: center; color: var(--muted); font-size: 12px; }
   .pg-cat { border-top: 1px solid var(--line); }
   .pg-cat:first-of-type { border-top: 0; }
   .pg-cat > summary, .pg-recent > summary {
@@ -598,6 +726,24 @@
     background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
     box-shadow: var(--shadow-sm); overflow-x: auto; flex-wrap: nowrap;
     scrollbar-width: thin;
+  }
+  .pg-market-filter {
+    display: flex; align-items: center; flex-wrap: nowrap; gap: 4px;
+    margin: 22px 0 18px; padding: 6px; border: 1px solid var(--line); border-radius: 8px;
+    background: var(--surface); box-shadow: var(--shadow-sm); overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .pg-market-filter::-webkit-scrollbar { display: none; }
+  .pg-market-filter-button {
+    display: inline-flex; align-items: center; flex: 0 0 auto; gap: 9px;
+    padding: 9px 15px; border: 0; border-radius: 10px; background: transparent;
+    color: #546580; font: inherit; font-size: 13px; font-weight: 650; white-space: nowrap;
+    cursor: pointer; transition: background .18s, color .18s, box-shadow .18s;
+  }
+  .pg-market-filter-button:hover { background: #f1f4fb; color: var(--text); }
+  .pg-market-filter-button.is-active {
+    background: linear-gradient(135deg, var(--navy), var(--navy-2)); color: #fff;
+    box-shadow: 0 6px 16px rgba(15, 27, 51, .25);
   }
   .pg-tab {
     flex: 0 0 auto; border: 0; background: transparent; border-radius: 10px;
@@ -974,9 +1120,9 @@
 
   {# ── Choix de la catégorie ── #}
   <nav class="pg-tabs" role="tablist" aria-label="Catégorie de supports">
-    <button type="button" class="pg-tab" role="tab" data-target="cat-toutes" data-label="Toutes les catégories" aria-selected="false">
+    <button type="button" class="pg-tab is-active" role="tab" data-target="cat-toutes" data-label="Toutes les catégories" aria-selected="true">
       <span class="pg-dot" style="background: var(--blue)"></span>
-      Toutes les catégories
+      Toutes
     </button>
     {% for cat in parc_categories %}
       {% if cat.categorie == 'Marché' %}
@@ -986,7 +1132,7 @@
           <small>{{ ecrans_total }}</small>
         </button>
       {% endif %}
-      <button type="button" class="pg-tab" role="tab" data-target="cat-{{ forloop.counter }}" data-label="{{ cat.categorie }}" aria-selected="false">
+      <button type="button" class="pg-tab" role="tab" data-target="cat-{{ forloop.counter }}" data-label="{{ cat.categorie }}"{% if cat.categorie == 'Marché' %} data-market-category-tab="true"{% endif %} aria-selected="false">
         <span class="pg-dot" style="background: {{ cat.color }}"></span>
         {{ cat.categorie }}
       </button>
@@ -1005,24 +1151,46 @@
 
     {% if not request.user.is_technicien %}
       <div class="pg-tab-actions">
-        <button type="button" class="pg-tab-action pg-list-modal-trigger" data-modal-target="pg-demandes-modal">
-          <i class="bi bi-inboxes"></i>
-          <span>Demandes</span>
-          {% if demandes_en_cours_list %}<span class="badge text-bg-primary-subtle">{{ demandes_en_cours_list|length }}</span>{% endif %}
-        </button>
-        <button type="button" class="pg-tab-action pg-list-modal-trigger" data-modal-target="pg-campaigns-modal">
-          <i class="bi bi-broadcast"></i>
-          <span>Campagnes</span>
-          {% if campagnes_en_cours_list %}<span class="badge text-bg-success-subtle">{{ campagnes_en_cours_list|length }}</span>{% endif %}
-        </button>
-        <button type="button" class="pg-tab-action pg-list-modal-trigger" data-modal-target="pg-reservations-modal">
-          <i class="bi bi-calendar2-check"></i>
-          <span>Réservations</span>
-          {% if reservations_en_cours_list %}<span class="badge text-bg-secondary">{{ reservations_en_cours_list|length }}</span>{% endif %}
-        </button>
+        {% if demandes_en_cours_list %}
+          <button type="button" class="pg-tab-action pg-list-modal-trigger" data-modal-target="pg-demandes-modal">
+            <i class="bi bi-inboxes"></i>
+            <span>Demandes</span>
+            <span class="badge text-bg-primary-subtle">{{ demandes_en_cours_list|length }}</span>
+          </button>
+        {% endif %}
+        {% if campagnes_en_cours_list %}
+          <button type="button" class="pg-tab-action pg-list-modal-trigger" data-modal-target="pg-campaigns-modal">
+            <i class="bi bi-broadcast"></i>
+            <span>Campagnes</span>
+            <span class="badge text-bg-success-subtle">{{ campagnes_en_cours_list|length }}</span>
+          </button>
+        {% endif %}
+        {% if reservations_en_cours_list %}
+          <button type="button" class="pg-tab-action pg-list-modal-trigger" data-modal-target="pg-reservations-modal">
+            <i class="bi bi-calendar2-check"></i>
+            <span>Réservations</span>
+            <span class="badge text-bg-secondary">{{ reservations_en_cours_list|length }}</span>
+          </button>
+        {% endif %}
       </div>
     {% endif %}
   </nav>
+
+  {% if parc_has_marche %}
+    <div class="pg-market-filter" id="pg-market-filter" role="group" aria-label="Filtrer par marché" hidden>
+      <button type="button" class="pg-market-filter-button is-active" data-market-filter aria-pressed="true">
+        Tous
+      </button>
+      {% for marche in marches_stats %}
+        <button type="button" class="pg-market-filter-button" data-market-filter
+                data-market-id="{{ marche.id }}" aria-pressed="false">
+          {{ marche.nom }}
+        </button>
+      {% empty %}
+        <span class="pg-market-filter-empty">Aucun marché trouvé dans cette ville.</span>
+      {% endfor %}
+    </div>
+  {% endif %}
 
   <section class="pg-catpanel" id="cat-toutes" data-index="global" hidden>
     {% if total_faces %}
@@ -1167,33 +1335,33 @@
 
   {# ══════════ Panneaux par catégorie ══════════ #}
   {% for cat in parc_categories %}
-  <section class="pg-catpanel" id="cat-{{ forloop.counter }}" data-index="{{ forloop.counter0 }}" hidden>
+  <section class="pg-catpanel" id="cat-{{ forloop.counter }}" data-index="{{ forloop.counter0 }}" {% if cat.categorie == 'Marché' %}data-market-category="true"{% endif %} hidden>
 
     <div class="pg-metrics">
       <div class="pg-metric">
         <span class="pg-mdot"></span>
         <div class="pg-label">Total des faces</div>
-        <div class="pg-num">{{ cat.nb_faces }} <small> /{{ cat.nb_supports }} supports</small></div>
-        <div class="pg-foot">Capacité annuelle : {{ cat.capacite|floatformat:"0g" }} journées-faces</div>
+        <div class="pg-num"><span data-market-analytics="nb_faces">{{ cat.nb_faces }}</span> <small> /<span data-market-analytics="nb_supports">{{ cat.nb_supports }}</span> supports</small></div>
+        <div class="pg-foot">Capacité annuelle : <span data-market-analytics="capacite">{{ cat.capacite|floatformat:"0g" }}</span> journées-faces</div>
       </div>
       <div class="pg-metric is-green">
         <span class="pg-mdot"></span>
         <div class="pg-label">Occupées aujourd'hui</div>
-        <div class="pg-num">{{ cat.nb_occupe }} 
+        <div class="pg-num"><span data-market-analytics="nb_occupe">{{ cat.nb_occupe }}</span>
           {% comment %} <small>/{{ cat.nb_supports_occupe }} supports</small> {% endcomment %}
         </div>
-        <div class="pg-foot">{{ cat.nb_disponibles }} face{{ cat.nb_disponibles|pluralize }} disponible{{ cat.nb_disponibles|pluralize }}</div>
+        <div class="pg-foot" data-market-available-foot>{{ cat.nb_disponibles }} face{{ cat.nb_disponibles|pluralize }} disponible{{ cat.nb_disponibles|pluralize }}</div>
       </div>
       <div class="pg-metric is-orange">
         <span class="pg-mdot"></span>
         <div class="pg-label">Occupation du jour</div>
-        <div class="pg-num">{{ cat.taux_jour }} %</div>
+        <div class="pg-num"><span data-market-analytics="taux_jour">{{ cat.taux_jour }}</span> %</div>
         <div class="pg-foot">Photo instantanée au {% now "d/m" %}</div>
       </div>
       <div class="pg-metric">
         <span class="pg-mdot"></span>
         <div class="pg-label">Occupation cumulée</div>
-        <div class="pg-num">{{ cat.taux_cumule }} %</div>
+        <div class="pg-num"><span data-market-analytics="taux_cumule">{{ cat.taux_cumule }}</span> %</div>
         <div class="pg-foot">Depuis le 1er janvier • {{ parc_meta.elapsed_days }} jours</div>
       </div>
     </div>
@@ -1201,17 +1369,17 @@
     <div class="pg-metrics is-three">
       <div class="pg-metric">
         <div class="pg-label">Annuel réalisé à date</div>
-        <div class="pg-num">{{ cat.annuel_realise }} %</div>
-        <div class="pg-foot">Journées réalisées ÷ {{ cat.capacite|floatformat:"0g" }}</div>
+        <div class="pg-num"><span data-market-analytics="annuel_realise">{{ cat.annuel_realise }}</span> %</div>
+        <div class="pg-foot">Journées réalisées ÷ <span data-market-analytics="capacite">{{ cat.capacite|floatformat:"0g" }}</span></div>
       </div>
       <div class="pg-metric is-green">
         <div class="pg-label">Annuel sécurisé</div>
-        <div class="pg-num">{{ cat.annuel_securise }} %</div>
+        <div class="pg-num"><span data-market-analytics="annuel_securise">{{ cat.annuel_securise }}</span> %</div>
         <div class="pg-foot">Réalisé + contrats futurs fermes</div>
       </div>
       <div class="pg-metric is-red">
         <div class="pg-label">Faces libres depuis +60 j</div>
-        <div class="pg-num">{{ cat.libres_60 }}</div>
+        <div class="pg-num"><span data-market-analytics="libres_60">{{ cat.libres_60 }}</span></div>
         <div class="pg-foot">À traiter en priorité par les commerciaux</div>
       </div>
     </div>
@@ -1235,23 +1403,23 @@
 
       <div class="pg-panel">
         <h2>Situation du réseau aujourd'hui</h2>
-        <p class="pg-desc">Occupation instantanée des {{ cat.nb_faces }} faces</p>
+        <p class="pg-desc">Occupation instantanée des <span data-market-analytics="nb_faces">{{ cat.nb_faces }}</span> faces</p>
         <div class="pg-donutrow">
-          <div class="pg-donut" style="--occ: {{ cat.taux_jour|unlocalize }}%;">
-            <div class="pg-donutinner"><strong>{{ cat.taux_jour }} %</strong><span>occupées</span></div>
+          <div class="pg-donut" data-market-donut style="--occ: {{ cat.taux_jour|unlocalize }}%;">
+            <div class="pg-donutinner"><strong><span data-market-analytics="taux_jour">{{ cat.taux_jour }}</span> %</strong><span>occupées</span></div>
           </div>
           <div class="pg-donutlegend">
-            <div><span style="color:#11876b">●</span> Occupées <b>{{ cat.nb_occupe }}</b></div>
-            <div><span style="color:#b6c0d0">●</span> Disponibles <b>{{ cat.nb_disponibles }}</b></div>
-            <div><span style="color:#c94a55">●</span> Libres +60 j <b>{{ cat.libres_60 }}</b></div>
+            <div><span style="color:#11876b">●</span> Occupées <b><span data-market-analytics="nb_occupe">{{ cat.nb_occupe }}</span></b></div>
+            <div><span style="color:#b6c0d0">●</span> Disponibles <b><span data-market-analytics="nb_disponibles">{{ cat.nb_disponibles }}</span></b></div>
+            <div><span style="color:#c94a55">●</span> Libres +60 j <b><span data-market-analytics="libres_60">{{ cat.libres_60 }}</span></b></div>
           </div>
         </div>
         <div class="pg-chips">
-          <span class="pg-chip">{{ cat.nb_faces }} faces suivies</span>
-          <span class="pg-chip">{{ cat.nb_libre }} disponible{{ cat.nb_libre|pluralize }} à vendre</span>
-          <span class="pg-chip">{{ cat.libres_60 }} alerte{{ cat.libres_60|pluralize }} commerciale{{ cat.libres_60|pluralize }}</span>
-          {% if cat.nb_reserve %}<span class="pg-chip">{{ cat.nb_reserve }} réservée{{ cat.nb_reserve|pluralize }}</span>{% endif %}
-          {% if cat.nb_panne %}<span class="pg-chip">{{ cat.nb_panne }} en panne</span>{% endif %}
+          <span class="pg-chip" data-market-chip="faces">{{ cat.nb_faces }} faces suivies</span>
+          <span class="pg-chip" data-market-chip="libres">{{ cat.nb_libre }} disponible{{ cat.nb_libre|pluralize }} à vendre</span>
+          <span class="pg-chip" data-market-chip="alertes">{{ cat.libres_60 }} alerte{{ cat.libres_60|pluralize }} commerciale{{ cat.libres_60|pluralize }}</span>
+          <span class="pg-chip" data-market-chip="reservees" {% if not cat.nb_reserve %}hidden{% endif %}>{{ cat.nb_reserve }} réservée{{ cat.nb_reserve|pluralize }}</span>
+          <span class="pg-chip" data-market-chip="pannes" {% if not cat.nb_panne %}hidden{% endif %}>{{ cat.nb_panne }} en panne</span>
         </div>
       </div>
     </div>
@@ -1421,6 +1589,10 @@
           <thead><tr><th>Écran</th><th>Jour J</th><th>Mois</th><th>Année</th><th>Valorisation annuelle estimée</th><th>Résultat</th><th>Occupation du jour</th></tr></thead>
           <tbody id="led-overview-rows"></tbody>
         </table></div>
+        <div class="pg-tablefoot">
+          <span id="led-overview-count"></span>
+          <nav class="pg-pagination" id="led-overview-pagination" aria-label="Pagination du réseau"></nav>
+        </div>
       </div>
     </section>
 
@@ -1435,6 +1607,10 @@
           <thead><tr><th>Annonceur / campagne</th><th>Plages horaires</th><th>Fréquence</th><th class="num">Passages programmés / jour</th><th>Type de réservation</th><th>Contrat</th></tr></thead>
           <tbody id="led-screen-campaigns"></tbody>
         </table></div>
+        <div class="pg-tablefoot">
+          <span id="led-screen-campaigns-count"></span>
+          <nav class="pg-pagination" id="led-screen-campaigns-pagination" aria-label="Pagination des campagnes actives"></nav>
+        </div>
         <p class="pg-led-note">Aucune ligne distincte n'identifie les spots gratuits dans les données métier. Les passages gratuits et les créneaux libres ne sont donc pas estimés.</p>
       </div>
       <div class="pg-panel">
@@ -1444,6 +1620,10 @@
           <thead><tr><th>Heure</th><th>Écran / campagnes actives</th><th class="num">Spots prévus</th><th class="num">Capacité de l’heure</th><th class="num">Occupation</th></tr></thead>
           <tbody id="led-hourly-schedule"></tbody>
         </table></div>
+        <div class="pg-tablefoot">
+          <span id="led-hourly-schedule-count"></span>
+          <nav class="pg-pagination" id="led-hourly-schedule-pagination" aria-label="Pagination des horaires"></nav>
+        </div>
       </div>
     </section>
 
@@ -1464,6 +1644,10 @@
           <thead><tr><th>Écran</th><th>Campagne</th><th>Client</th><th>Période</th><th>Statut</th><th class="num">Spots programmés · année</th><th class="num">Logs</th><th>Contrat</th></tr></thead>
           <tbody id="led-history-rows"></tbody>
         </table></div>
+        <div class="pg-tablefoot">
+          <span id="led-history-count"></span>
+          <nav class="pg-pagination" id="led-history-pagination" aria-label="Pagination de l'historique"></nav>
+        </div>
       </div>
     </section>
 
@@ -1481,6 +1665,10 @@
           <thead><tr><th>Référence / contrat</th><th>Client</th><th>Document / type</th><th>Période</th><th>Statut</th><th class="num">Volume contractuel</th><th class="num">Spots programmés</th><th class="num">Logs dans l'année</th><th>Package</th><th>Campagnes liées</th></tr></thead>
           <tbody id="led-contract-rows"></tbody>
         </table></div>
+        <div class="pg-tablefoot">
+          <span id="led-contract-count"></span>
+          <nav class="pg-pagination" id="led-contract-pagination" aria-label="Pagination des contrats"></nav>
+        </div>
         {% if ecran_can_edit %}
           <div class="pg-panel mt-3">
             <h3>Enregistrer les informations d’un package</h3>
@@ -1520,6 +1708,10 @@
           <thead><tr><th>Écran</th><th class="num">Spots programmés</th><th class="num">Diffusions journalisées</th><th class="num">Valorisation indicative</th><th class="num">Charges complètes · mois</th><th class="num">Encaissements saisis · mois</th></tr></thead>
           <tbody id="led-finance-rows"></tbody>
         </table></div>
+        <div class="pg-tablefoot">
+          <span id="led-finance-count"></span>
+          <nav class="pg-pagination" id="led-finance-pagination" aria-label="Pagination financière"></nav>
+        </div>
         {% if ecran_can_edit and ecran_form_bilan %}
           <div class="pg-panel mt-3">
             <h3>Saisir le bilan du mois sélectionné</h3>
@@ -1555,6 +1747,10 @@
           <thead><tr><th>Écran</th><th>État inventaire</th><th>Plages actives</th><th>Allumage configuré</th><th>Extinction configurée</th><th>Puissance (kW)</th><th>Mode de commande</th><th>Intervention (FCFA)</th><th>Seuil (h)</th></tr></thead>
           <tbody id="led-energy-rows"></tbody>
         </table></div>
+        <div class="pg-tablefoot">
+          <span id="led-energy-count"></span>
+          <nav class="pg-pagination" id="led-energy-pagination" aria-label="Pagination énergétique"></nav>
+        </div>
         <p class="pg-led-note is-warning">Les horaires et paramètres sont des informations configurées, pas une télémétrie de fonctionnement. Aucune commande automatique n'est exécutée et aucune économie n'est estimée sans relevé de consommation et contraintes du site.</p>
         {% if ecran_can_edit and ecran_form_exploitation %}
           <div class="pg-panel mt-3">
@@ -1583,150 +1779,74 @@
 
   {# ══════════ Alertes & campagnes ══════════ #}
   <div class="pg-two pg-section">
-
-    <div class="pg-stack">
-      <section class="pg-panel" aria-labelledby="pg-campaign-types-title">
-        <div class="pg-panelhead">
-          <div>
-            <h2 id="pg-campaign-types-title">Campagnes par type</h2>
-            <p class="pg-desc">En cours et à venir.</p>
-          </div>
-          {% if not request.user.is_technicien %}
-            <a href="{% url 'campagne_list' %}" class="pg-btn">Toutes</a>
-          {% endif %}
+    <section class="pg-panel" aria-labelledby="pg-campaign-types-title">
+      <div class="pg-panelhead">
+        <div>
+          <h2 id="pg-campaign-types-title">Campagnes par type</h2>
+          <p class="pg-desc">Sélectionnez un type pour consulter les campagnes par catégorie et période.</p>
         </div>
-        <div class="pg-typegrid">
-          {% if panneaux_campagnes_en_cours or panneaux_campagnes_a_venir %}
-            <div class="pg-type">
-              <h3>Panneaux</h3><p>Campagnes statiques</p>
-              <div>
-                <div class="is-current"><span>En cours</span><b>{{ panneaux_campagnes_en_cours }}</b></div>
-                <div><span>À venir</span><b>{{ panneaux_campagnes_a_venir }}</b></div>
-              </div>
-            </div>
-          {% endif %}
-          {% if ecrans_campagnes_en_cours or ecrans_campagnes_a_venir %}
-            <div class="pg-type">
-              <h3>Écrans</h3><p>Campagnes numériques</p>
-              <div>
-                <div class="is-current"><span>En cours</span><b>{{ ecrans_campagnes_en_cours }}</b></div>
-                <div><span>À venir</span><b>{{ ecrans_campagnes_a_venir }}</b></div>
-              </div>
-            </div>
-          {% endif %}
-          {% if marches_campagnes_en_cours or marches_campagnes_a_venir %}
-            <div class="pg-type">
-              <h3>Marchés</h3><p>Campagnes en marché</p>
-              <div>
-                <div class="is-current"><span>En cours</span><b>{{ marches_campagnes_en_cours }}</b></div>
-                <div><span>À venir</span><b>{{ marches_campagnes_a_venir }}</b></div>
-              </div>
-            </div>
-          {% endif %}
-        </div>
-      </section>
-      
-      <section class="pg-panel" aria-labelledby="pg-alerts-title">
-        <div class="pg-panelhead">
-          <div>
-            <h2 id="pg-alerts-title">Alertes</h2>
-            <p class="pg-desc">Campagnes sans document commercial ou bon de commande en attente.</p>
-          </div>
-          <span class="badge {% if alertes %}text-bg-warning{% else %}text-bg-success{% endif %}">{{ alertes|length }}</span>
-        </div>
-        {% if alertes %}
-          <div class="pg-alerts">
-            {% for alerte in alertes %}
-              {% if not request.user.is_technicien %}
-                <a href="{{ alerte.url }}" class="pg-alert is-{{ alerte.type }}">
-                  <i class="bi {% if alerte.type == 'danger' %}bi-exclamation-octagon-fill{% else %}bi-exclamation-triangle-fill{% endif %}"></i>
-                  <span>{{ alerte.msg }}</span>
-                  <i class="bi bi-arrow-up-right pg-alert-arrow"></i>
-                </a>
-              {% else %}
-                <div class="pg-alert is-{{ alerte.type }}">
-                  <i class="bi {% if alerte.type == 'danger' %}bi-exclamation-octagon-fill{% else %}bi-exclamation-triangle-fill{% endif %}"></i>
-                  <span>{{ alerte.msg }}</span>
-                </div>
-              {% endif %}
-            {% endfor %}
-          </div>
-        {% else %}
-          <div class="pg-ok">
-            <i class="bi bi-check-circle-fill"></i>
-            <span>Aucune alerte : les campagnes actives ou à venir ont leurs documents.</span>
-          </div>
+        {% if not request.user.is_technicien %}
+          <a href="{% url 'campagne_list' %}" class="pg-btn">Toutes</a>
         {% endif %}
-      </section>
-    </div>
-
-    <div class="pg-stack">
-      <section class="pg-panel" aria-labelledby="pg-campaign-groups-title">
-        <div class="pg-panelhead">
-          <div>
-            <h2 id="pg-campaign-groups-title">Campagnes par catégorie</h2>
-            <p class="pg-desc">Regroupées selon les supports réservés.</p>
-          </div>
-        </div>
-        {% for groupe in campaign_category_groups_present %}{% if groupe.nb_campagnes %}
-          <details class="pg-cat">
-            <summary>
-              <span>{% if groupe.key == 'statique_12m2' %}12m²{% else %}{{ groupe.label|cut:"Statique — " }}{% endif %}</span>
-              <span class="pg-cat-count">{{ groupe.nb_campagnes }}<i class="bi bi-chevron-down" aria-hidden="true"></i></span>
-            </summary>
-            <div class="pg-list">
-              {% for campagne in groupe.campagnes %}
-                <div class="pg-lrow">
-                  <div class="pg-lrow-main">
-                    {% if not request.user.is_technicien %}
-                      <a href="{% url 'campagne_detail' campagne.pk %}" class="pg-lrow-name">{{ campagne.nom }}</a>
-                    {% else %}
-                      <span class="pg-lrow-name">{{ campagne.nom }}</span>
-                    {% endif %}
-                    <div>
-                      {% if campagne.nb_faces_reservees %}<span class="pg-tag">{{ campagne.nb_faces_reservees }} face{% if campagne.nb_faces_reservees != 1 %}s{% endif %} {% if campagne.statut == 'en_cours' %}occupée{% else %}réservée{% endif %}{% if campagne.nb_faces_reservees != 1 %}s{% endif %}</span>{% endif %}
-                      {% if campagne.nb_ecrans_reserves %}<span class="pg-tag">{{ campagne.nb_ecrans_reserves }} écran{% if campagne.nb_ecrans_reserves != 1 %}s{% endif %} {% if campagne.statut == 'en_cours' %}occupé{% else %}réservé{% endif %}{% if campagne.nb_ecrans_reserves != 1 %}s{% endif %}</span>{% endif %}
-                      {% if campagne.nb_emplacements_reserves %}<span class="pg-tag">{{ campagne.nb_emplacements_reserves }} emplacement{% if campagne.nb_emplacements_reserves != 1 %}s{% endif %} {% if campagne.statut == 'en_cours' %}occupé{% else %}réservé{% endif %}{% if campagne.nb_emplacements_reserves != 1 %}s{% endif %}</span>{% endif %}
-                    </div>
-                    <div class="pg-lrow-meta">{{ campagne.date_debut|date:"d/m/Y" }} – {{ campagne.date_fin|date:"d/m/Y" }}</div>
-                  </div>
-                  <span class="badge bg-{{ campagne.get_statut_badge }}" style="color:#fff;">{{ campagne.get_statut_display }}</span>
-                </div>
-              {% endfor %}
-            </div>
-          </details>
-        {% endif %}{% empty %}
-          <p class="pg-empty">Aucune campagne en cours ou à venir.</p>
+      </div>
+      <div class="pg-typegrid">
+        {% for campaign_type in campaign_type_modal_groups %}
+          {% if campaign_type.total %}
+            <button type="button" class="pg-type pg-type-trigger pg-list-modal-trigger"
+                    data-modal-target="pg-campaign-type-modal"
+                    data-campaign-type-trigger="{{ campaign_type.key }}"
+                    data-campaign-type-label="{{ campaign_type.label }}"
+                    aria-haspopup="dialog" aria-controls="pg-campaign-type-modal">
+              <span class="pg-type-title">{{ campaign_type.label }}</span>
+              <span class="pg-type-description">{{ campaign_type.description }}</span>
+              <span class="pg-type-counts">
+                {% for status in campaign_type.statuses %}
+                  <span class="{% if status.key == 'en_cours' %}is-current{% endif %}">
+                    <span>{{ status.label }}</span>
+                    <b>{{ status.count }}</b>
+                  </span>
+                {% endfor %}
+              </span>
+            </button>
+          {% endif %}
+        {% empty %}
+          <p class="pg-empty">Aucune campagne à afficher.</p>
         {% endfor %}
-      </section>
+      </div>
+    </section>
 
-      <section class="pg-panel">
-        <details class="pg-recent">
-          <summary>
-            <span>Campagnes récentes <span class="pg-hint fw-normal">({{ campagnes_recentes|length }})</span></span>
-            <i class="bi bi-chevron-down" aria-hidden="true"></i>
-          </summary>
-          <div class="pg-list">
-            {% for campagne in campagnes_recentes %}
-              <div class="pg-lrow">
-                <div class="pg-lrow-main">
-                  {% if not request.user.is_technicien %}
-                    <a href="{% url 'campagne_detail' campagne.pk %}" class="pg-lrow-name">{{ campagne.nom }}</a>
-                  {% else %}
-                    <span class="pg-lrow-name">{{ campagne.nom }}</span>
-                  {% endif %}
-                  <div class="pg-lrow-meta">{{ campagne.client.nom }} · {{ campagne.date_debut|date:"d/m/Y" }} – {{ campagne.date_fin|date:"d/m/Y" }}</div>
-                </div>
-                <span class="badge bg-{{ campagne.get_statut_badge }}" style="color:#fff;">{{ campagne.get_statut_display }}</span>
+    <section class="pg-panel" aria-labelledby="pg-alerts-title">
+      <div class="pg-panelhead">
+        <div>
+          <h2 id="pg-alerts-title">Alertes</h2>
+          <p class="pg-desc">Campagnes sans document commercial ou bon de commande en attente.</p>
+        </div>
+        <span class="badge {% if alertes %}text-bg-warning{% else %}text-bg-success{% endif %}">{{ alertes|length }}</span>
+      </div>
+      {% if alertes %}
+        <div class="pg-alerts">
+          {% for alerte in alertes %}
+            {% if not request.user.is_technicien %}
+              <a href="{{ alerte.url }}" class="pg-alert is-{{ alerte.type }}">
+                <i class="bi {% if alerte.type == 'danger' %}bi-exclamation-octagon-fill{% else %}bi-exclamation-triangle-fill{% endif %}"></i>
+                <span>{{ alerte.msg }}</span>
+                <i class="bi bi-arrow-up-right pg-alert-arrow"></i>
+              </a>
+            {% else %}
+              <div class="pg-alert is-{{ alerte.type }}">
+                <i class="bi {% if alerte.type == 'danger' %}bi-exclamation-octagon-fill{% else %}bi-exclamation-triangle-fill{% endif %}"></i>
+                <span>{{ alerte.msg }}</span>
               </div>
-            {% empty %}
-              <p class="pg-empty">Aucune campagne à afficher pour cette sélection.</p>
-            {% endfor %}
-          </div>
-        </details>
-      </section>
-    </div>
-
+            {% endif %}
+          {% endfor %}
+        </div>
+      {% else %}
+        <div class="pg-ok">
+          <i class="bi bi-check-circle-fill"></i>
+          <span>Aucune alerte : les campagnes actives ou à venir ont leurs documents.</span>
+        </div>
+      {% endif %}
+    </section>
   </div>
 
   {# ── Fiche individuelle d'une face ── #}
@@ -1770,6 +1890,15 @@
           <h2 id="pg-demandes-title">Demandes en cours</h2>
         </div>
         <button type="button" class="pg-close pg-list-close" data-modal-target="pg-demandes-modal" aria-label="Fermer">×</button>
+        <div class="pg-modalhead-filter">
+          <span class="pg-modalhead-filter-label">Catégorie</span>
+          <div class="pg-modal-filter-buttons" role="group" aria-label="Filtrer les demandes par catégorie" data-pg-modal-category-filters>
+            <button type="button" class="pg-modal-filter-button" data-modal-category="" aria-pressed="true">Toutes</button>
+            {% for categorie in demandes_modal_categories %}
+              <button type="button" class="pg-modal-filter-button" data-modal-category="{{ categorie }}" aria-pressed="false">{{ categorie }}</button>
+            {% endfor %}
+          </div>
+        </div>
       </div>
       {% if demandes_en_cours_list %}
         <div class="pg-modal-list">
@@ -1780,6 +1909,11 @@
                 <span class="badge text-bg-primary" style="color:#fff;">En cours</span>
               </div>
               <small>{{ demande.client.nom|default:"Client" }}</small>
+              <div class="pg-modal-categories" aria-label="Catégories associées">
+                {% for categorie in demande.modal_categories %}
+                  <span class="pg-modal-category">{{ categorie }}</span>
+                {% endfor %}
+              </div>
               <span class="pg-modal-item-meta">Créée le {{ demande.created_at|date:"d/m/Y" }}</span>
             </a>
           {% endfor %}
@@ -1798,6 +1932,15 @@
           <h2 id="pg-campaigns-title">Campagnes en cours</h2>
         </div>
         <button type="button" class="pg-close pg-list-close" data-modal-target="pg-campaigns-modal" aria-label="Fermer">×</button>
+        <div class="pg-modalhead-filter">
+          <span class="pg-modalhead-filter-label">Catégorie</span>
+          <div class="pg-modal-filter-buttons" role="group" aria-label="Filtrer les campagnes par catégorie" data-pg-modal-category-filters>
+            <button type="button" class="pg-modal-filter-button" data-modal-category="" aria-pressed="true">Toutes</button>
+            {% for categorie in campagnes_modal_categories %}
+              <button type="button" class="pg-modal-filter-button" data-modal-category="{{ categorie }}" aria-pressed="false">{{ categorie }}</button>
+            {% endfor %}
+          </div>
+        </div>
       </div>
       {% if campagnes_en_cours_list %}
         <div class="pg-modal-list">
@@ -1808,6 +1951,11 @@
                 <span class="badge bg-{{ campagne.get_statut_badge }}" style="color:#fff;">{{ campagne.get_statut_display }}</span>
               </div>
               <small>{{ campagne.client.nom|default:"Client" }}</small>
+              <div class="pg-modal-categories" aria-label="Catégories associées">
+                {% for categorie in campagne.modal_categories %}
+                  <span class="pg-modal-category">{{ categorie }}</span>
+                {% endfor %}
+              </div>
               <span class="pg-modal-item-meta">{{ campagne.date_debut|date:"d/m/Y" }} → {{ campagne.date_fin|date:"d/m/Y" }}</span>
             </a>
           {% endfor %}
@@ -1826,6 +1974,15 @@
           <h2 id="pg-reservations-title">Réservations en cours</h2>
         </div>
         <button type="button" class="pg-close pg-list-close" data-modal-target="pg-reservations-modal" aria-label="Fermer">×</button>
+        <div class="pg-modalhead-filter">
+          <span class="pg-modalhead-filter-label">Catégorie</span>
+          <div class="pg-modal-filter-buttons" role="group" aria-label="Filtrer les réservations par catégorie" data-pg-modal-category-filters>
+            <button type="button" class="pg-modal-filter-button" data-modal-category="" aria-pressed="true">Toutes</button>
+            {% for categorie in reservations_modal_categories %}
+              <button type="button" class="pg-modal-filter-button" data-modal-category="{{ categorie }}" aria-pressed="false">{{ categorie }}</button>
+            {% endfor %}
+          </div>
+        </div>
       </div>
       {% if reservations_en_cours_list %}
         <div class="pg-modal-list">
@@ -1836,6 +1993,11 @@
                 <span class="badge text-bg-success" style="color:#fff;">Confirmée</span>
               </div>
               <small>{{ reservation.client.nom|default:"Client" }}</small>
+              <div class="pg-modal-categories" aria-label="Catégories associées">
+                {% for categorie in reservation.modal_categories %}
+                  <span class="pg-modal-category">{{ categorie }}</span>
+                {% endfor %}
+              </div>
               <span class="pg-modal-item-meta">{{ reservation.date_debut|date:"d/m/Y" }} → {{ reservation.date_fin|date:"d/m/Y" }}</span>
             </a>
           {% endfor %}
@@ -1843,6 +2005,67 @@
       {% else %}
         <p class="pg-empty">Aucune réservation en cours.</p>
       {% endif %}
+    </div>
+  </div>
+
+  <div class="pg-modalback pg-list-modal pg-campaign-type-modal" id="pg-campaign-type-modal" hidden>
+    <div class="pg-modal" role="dialog" aria-modal="true" aria-labelledby="pg-campaign-type-modal-title">
+      <div class="pg-modalhead">
+        <div>
+          <div class="pg-eyebrow">Campagnes par catégorie</div>
+          <h2 id="pg-campaign-type-modal-title">Campagnes</h2>
+        </div>
+        <button type="button" class="pg-close pg-list-close" data-modal-target="pg-campaign-type-modal" aria-label="Fermer">×</button>
+      </div>
+      {% for campaign_type in campaign_type_modal_groups %}
+        <div class="pg-campaign-type-content" data-campaign-type-panel="{{ campaign_type.key }}" hidden>
+          <div class="pg-campaign-status-tabs" role="group" aria-label="Période des campagnes">
+            {% for status in campaign_type.statuses %}
+              <button type="button" class="pg-campaign-status-tab"
+                      data-campaign-status-tab="{{ status.key }}"
+                      data-campaign-status-count="{{ status.count }}"
+                      aria-controls="pg-campaign-status-{{ campaign_type.key }}-{{ status.key }}"
+                      aria-pressed="false">
+                {{ status.label }} <span>{{ status.count }}</span>
+              </button>
+            {% endfor %}
+          </div>
+          {% for status in campaign_type.statuses %}
+            <div class="pg-modal-list pg-campaign-status-panel"
+                 id="pg-campaign-status-{{ campaign_type.key }}-{{ status.key }}"
+                 data-campaign-status-panel="{{ status.key }}" hidden>
+              {% if status.categories %}
+                {% for categorie in status.categories %}
+                  <details class="pg-campaign-category" open>
+                    <summary>
+                      <span>{{ categorie.label }}</span>
+                      <span class="pg-campaign-category-count">{{ categorie.campagnes|length }}</span>
+                    </summary>
+                    <div class="pg-campaign-category-list">
+                      {% for campagne in categorie.campagnes %}
+                        <div class="pg-modal-item">
+                          <div class="pg-modal-item-head">
+                            {% if not request.user.is_technicien %}
+                              <a href="{% url 'campagne_detail' campagne.pk %}"><strong>{{ campagne.nom }}</strong></a>
+                            {% else %}
+                              <strong>{{ campagne.nom }}</strong>
+                            {% endif %}
+                            <span class="badge bg-{{ campagne.get_statut_badge }}" style="color:#fff;">{{ campagne.get_statut_display }}</span>
+                          </div>
+                          <small>{{ campagne.client.nom|default:"Client" }}</small>
+                          <span class="pg-modal-item-meta">{{ campagne.date_debut|date:"d/m/Y" }} → {{ campagne.date_fin|date:"d/m/Y" }}</span>
+                        </div>
+                      {% endfor %}
+                    </div>
+                  </details>
+                {% endfor %}
+              {% else %}
+                <p class="pg-empty">Aucune campagne {{ status.label|lower }} pour ce type.</p>
+              {% endif %}
+            </div>
+          {% endfor %}
+        </div>
+      {% endfor %}
     </div>
   </div>
 </main>
@@ -1874,6 +2097,47 @@
       });
     });
 
+    function selectCampaignStatus(typePanel, selectedTab) {
+      var selectedStatus = selectedTab.dataset.campaignStatusTab;
+      typePanel.querySelectorAll('[data-campaign-status-tab]').forEach(function (tab) {
+        var active = tab === selectedTab;
+        tab.setAttribute('aria-pressed', active ? 'true' : 'false');
+        tab.classList.toggle('is-active', active);
+      });
+      typePanel.querySelectorAll('[data-campaign-status-panel]').forEach(function (panel) {
+        panel.hidden = panel.dataset.campaignStatusPanel !== selectedStatus;
+      });
+    }
+
+    document.querySelectorAll('[data-campaign-type-trigger]').forEach(function (trigger) {
+      trigger.addEventListener('click', function () {
+        var typeKey = trigger.dataset.campaignTypeTrigger;
+        var typePanel = document.querySelector(
+          '[data-campaign-type-panel="' + typeKey + '"]'
+        );
+        if (!typePanel) return;
+
+        document.querySelectorAll('[data-campaign-type-panel]').forEach(function (panel) {
+          panel.hidden = panel !== typePanel;
+        });
+        document.getElementById('pg-campaign-type-modal-title').textContent =
+          trigger.dataset.campaignTypeLabel;
+
+        var statusTabs = typePanel.querySelectorAll('[data-campaign-status-tab]');
+        var initialTab = Array.prototype.find.call(statusTabs, function (tab) {
+          return Number(tab.dataset.campaignStatusCount) > 0;
+        }) || statusTabs[0];
+        if (initialTab) selectCampaignStatus(typePanel, initialTab);
+      });
+    });
+
+    document.querySelectorAll('[data-campaign-status-tab]').forEach(function (tab) {
+      tab.addEventListener('click', function () {
+        var typePanel = tab.closest('[data-campaign-type-panel]');
+        if (typePanel) selectCampaignStatus(typePanel, tab);
+      });
+    });
+
     closeButtons.forEach(function (button) {
       button.addEventListener('click', function () {
         var targetId = button.dataset.modalTarget;
@@ -1887,6 +2151,30 @@
         if (event.target === modal) {
           modal.hidden = true;
         }
+      });
+    });
+
+    document.querySelectorAll('[data-pg-modal-category-filters]').forEach(function (filters) {
+      var modal = filters.closest('.pg-list-modal');
+      if (!modal) return;
+      var buttons = filters.querySelectorAll('[data-modal-category]');
+      buttons.forEach(function (button) {
+        button.addEventListener('click', function () {
+          var category = button.dataset.modalCategory;
+          buttons.forEach(function (candidate) {
+            candidate.setAttribute(
+              'aria-pressed',
+              candidate === button ? 'true' : 'false'
+            );
+          });
+          modal.querySelectorAll('.pg-modal-item').forEach(function (item) {
+            var itemCategories = Array.prototype.map.call(
+              item.querySelectorAll('.pg-modal-category'),
+              function (badge) { return badge.textContent.trim(); }
+            );
+            item.hidden = Boolean(category) && itemCategories.indexOf(category) === -1;
+          });
+        });
       });
     });
 
@@ -1935,6 +2223,9 @@
     var tabs = Array.prototype.slice.call(document.querySelectorAll('.pg-tab'));
     var panels = Array.prototype.slice.call(document.querySelectorAll('.pg-catpanel'));
     var title = document.getElementById('pg-cat-title');
+    var marketFilter = document.getElementById('pg-market-filter');
+    var selectedMarketId = '';
+    var marketPanelRefreshers = [];
 
     function select(id, updateHash) {
       var current = null;
@@ -1946,6 +2237,9 @@
       });
       panels.forEach(function (panel) { panel.hidden = panel.id !== id; });
       if (title && current) title.textContent = current.dataset.label;
+      if (marketFilter) {
+        marketFilter.hidden = !current || current.dataset.marketCategoryTab !== 'true';
+      }
       if (updateHash && window.history && history.replaceState) {
         history.replaceState(null, '', '#' + id);
       }
@@ -1957,11 +2251,24 @@
       var fromHash = window.location.hash.replace('#', '');
       var known = tabs.some(function (tab) { return tab.dataset.target === fromHash; });
       var defaultTab = tabs.find(function (tab) {
-        return tab.dataset.label === '12m²';
+        return tab.dataset.target === 'cat-toutes';
       }) || tabs[0];
       select(known ? fromHash : defaultTab.dataset.target, false);
     } else if (title) {
       title.textContent = 'Parc';
+    }
+
+    if (marketFilter) {
+      marketFilter.querySelectorAll('[data-market-filter]').forEach(function (button) {
+        button.addEventListener('click', function () {
+          selectedMarketId = button.dataset.marketId || '';
+          marketFilter.querySelectorAll('[data-market-filter]').forEach(function (candidate) {
+            candidate.setAttribute('aria-pressed', candidate === button ? 'true' : 'false');
+            candidate.classList.toggle('is-active', candidate === button);
+          });
+          marketPanelRefreshers.forEach(function (refresh) { refresh(); });
+        });
+      });
     }
 
     /* ── Fiche individuelle ── */
@@ -2064,6 +2371,111 @@
       var count = panel.querySelector('[data-role=count]');
       var pagination = panel.querySelector('[data-role=pagination]');
       var selectedFormat = 'all';
+      var marketCategory = panel.dataset.marketCategory === 'true';
+      var activeCategory = cat;
+
+      function buildMarketCategory() {
+        var faces = (cat.faces || []).filter(function (face) {
+          return String(face.marche_id) === String(selectedMarketId);
+        });
+        var monthDays = MONTHS.map(function (_, index) {
+          return new Date(Number(meta.year), index + 1, 0).getDate();
+        });
+        var formatsByCode = Object.create(null);
+        var supportIds = Object.create(null);
+        var occupiedSupportIds = Object.create(null);
+        var totals = {
+          nb_occupe: 0,
+          nb_reserve: 0,
+          nb_libre: 0,
+          nb_panne: 0,
+          nb_libres_60: 0,
+          jours: 0,
+          jours_secures: 0
+        };
+        var monthlyDays = MONTHS.map(function () { return 0; });
+
+        faces.forEach(function (face) {
+          var supportId = String(face.support_id);
+          supportIds[supportId] = true;
+          if (face.statut === 'occupee') {
+            totals.nb_occupe += 1;
+            occupiedSupportIds[supportId] = true;
+          } else if (face.statut === 'reservee') {
+            totals.nb_reserve += 1;
+          } else if (face.statut === 'libre') {
+            totals.nb_libre += 1;
+          } else if (face.statut === 'panne') {
+            totals.nb_panne += 1;
+          }
+          if (face.libre_60) totals.nb_libres_60 += 1;
+          totals.jours += Number(face.jours || 0);
+          totals.jours_secures += Number(face.jours_secures || 0);
+
+          var code = String(face.format_code || '');
+          if (!formatsByCode[code]) {
+            formatsByCode[code] = {
+              code: code,
+              label: face.format || code,
+              nb_faces: 0,
+              monthlyDays: MONTHS.map(function () { return 0; })
+            };
+          }
+          formatsByCode[code].nb_faces += 1;
+          MONTHS.forEach(function (_, index) {
+            var days = Number((face.mois_jours || [])[index] || 0);
+            monthlyDays[index] += days;
+            formatsByCode[code].monthlyDays[index] += days;
+          });
+        });
+
+        var nbFaces = faces.length;
+        var capacity = nbFaces * Number(meta.year_days || 0);
+        function monthlyPercent(days, faceCount) {
+          return MONTHS.map(function (_, index) {
+            return faceCount
+              ? Math.round(days[index] / (faceCount * monthDays[index]) * 1000) / 10
+              : 0;
+          });
+        }
+        var occupiedRate = nbFaces ? totals.nb_occupe / nbFaces * 100 : 0;
+        var monthly = monthlyPercent(monthlyDays, nbFaces);
+        var formats = Object.keys(formatsByCode).map(function (code) {
+          var format = formatsByCode[code];
+          return {
+            code: format.code,
+            label: format.label,
+            nb_faces: format.nb_faces,
+            mensuel: monthlyPercent(format.monthlyDays, format.nb_faces)
+          };
+        });
+
+        return Object.assign({}, cat, {
+          faces: faces,
+          formats: formats,
+          mensuel: monthly,
+          nb_faces: nbFaces,
+          nb_supports: Object.keys(supportIds).length,
+          nb_supports_occupe: Object.keys(occupiedSupportIds).length,
+          nb_occupe: totals.nb_occupe,
+          nb_disponibles: nbFaces - totals.nb_occupe,
+          nb_reserve: totals.nb_reserve,
+          nb_libre: totals.nb_libre,
+          nb_panne: totals.nb_panne,
+          libres_60: totals.nb_libres_60,
+          capacite: capacity,
+          taux_jour: Math.round(occupiedRate * 10) / 10,
+          taux_cumule: nbFaces && meta.elapsed_days
+            ? Math.round(totals.jours / (nbFaces * meta.elapsed_days) * 1000) / 10
+            : 0,
+          annuel_realise: capacity
+            ? Math.round(totals.jours / capacity * 1000) / 10
+            : 0,
+          annuel_securise: capacity
+            ? Math.round(totals.jours_secures / capacity * 1000) / 10
+            : 0
+        });
+      }
 
       /* Histogramme mensuel + choix du format */
       function addFormatOption(value, label) {
@@ -2076,27 +2488,48 @@
         formatControls.appendChild(option);
       }
 
-      formatControls.innerHTML = '';
-      addFormatOption('all', 'Tous les formats (' + cat.nb_faces + ' faces)');
-      cat.formats.forEach(function (f, i) {
-        addFormatOption(String(i), (f.label || f.code) + ' (' + f.nb_faces + ' face' + (f.nb_faces > 1 ? 's' : '') + ')');
-      });
-      formatControls.value = String(selectedFormat);
+      function renderFormatOptions() {
+        formatControls.innerHTML = '';
+        addFormatOption('all', 'Tous les formats (' + activeCategory.nb_faces + ' faces)');
+        activeCategory.formats.forEach(function (f, i) {
+          addFormatOption(String(i), (f.label || f.code) + ' (' + f.nb_faces + ' face' + (f.nb_faces > 1 ? 's' : '') + ')');
+        });
+        formatControls.value = String(selectedFormat);
+        formatControls.hidden = activeCategory.formats.length < 2;
+      }
+      renderFormatOptions();
       formatControls.addEventListener('change', function () {
         selectedFormat = formatControls.value;
         drawChart();
       });
-      if (cat.formats.length < 2) formatControls.hidden = true;
 
       function renderMonthDetail(index) {
-        var monthInfo = cat.month_details && cat.month_details[index];
+        var monthInfo = activeCategory.month_details && activeCategory.month_details[index];
+        if (monthInfo && marketCategory && selectedMarketId) {
+          var marketId = String(selectedMarketId);
+          var occupiedFaces = (monthInfo.occupied_faces || []).filter(function (face) {
+            return String(face.marche_id) === marketId;
+          });
+          monthInfo = Object.assign({}, monthInfo, {
+            campaigns: (monthInfo.campaigns || []).map(function (campaign) {
+              return Object.assign({}, campaign, {
+                faces: (campaign.faces || []).filter(function (face) {
+                  return String(face.marche_id) === marketId;
+                })
+              });
+            }).filter(function (campaign) { return campaign.faces.length; }),
+            occupied_count: occupiedFaces.length
+          });
+        }
         if (monthInfo) {
           openMonthModal(monthInfo, cat);
         }
       }
 
       function drawChart() {
-        var values = selectedFormat === 'all' ? cat.mensuel : cat.formats[Number(selectedFormat)].mensuel;
+        var values = selectedFormat === 'all'
+          ? activeCategory.mensuel
+          : activeCategory.formats[Number(selectedFormat)].mensuel;
         chart.innerHTML = values.map(function (v, i) {
           var forecast = i + 1 > meta.month;
           return '<div class="pg-grp"><div class="pg-bars"><div class="pg-bcol">' +
@@ -2205,7 +2638,7 @@
 
       function renderTable() {
         var q = search.value.trim().toLowerCase();
-        var rows = cat.faces.filter(function (f) {
+        var rows = activeCategory.faces.filter(function (f) {
           if (!matches(f, statusFilter)) return false;
           if (!q) return true;
           return (faceName(f) + ' ' + locationNames(f).join(' ') + ' ' + f.lieu + ' ' + f.format).toLowerCase().indexOf(q) !== -1;
@@ -2266,6 +2699,59 @@
         count.textContent = rows.length + ' face(s) trouvée(s) • page ' + currentPage + ' / ' + pageCount;
         renderPagination(pageCount);
       }
+
+      function refreshMarketCategory() {
+        if (!marketCategory) return;
+        activeCategory = selectedMarketId ? buildMarketCategory() : cat;
+        selectedFormat = 'all';
+        renderFormatOptions();
+
+        var display = {
+          nb_faces: String(activeCategory.nb_faces),
+          nb_supports: String(activeCategory.nb_supports),
+          capacite: new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 }).format(activeCategory.capacite),
+          nb_occupe: String(activeCategory.nb_occupe),
+          nb_disponibles: String(activeCategory.nb_disponibles),
+          taux_jour: fmt(activeCategory.taux_jour),
+          taux_cumule: fmt(activeCategory.taux_cumule),
+          annuel_realise: fmt(activeCategory.annuel_realise),
+          annuel_securise: fmt(activeCategory.annuel_securise),
+          libres_60: String(activeCategory.libres_60)
+        };
+        panel.querySelectorAll('[data-market-analytics]').forEach(function (node) {
+          var value = display[node.dataset.marketAnalytics];
+          if (value !== undefined) node.textContent = value;
+        });
+        var availableFoot = panel.querySelector('[data-market-available-foot]');
+        if (availableFoot) {
+          var available = activeCategory.nb_disponibles;
+          availableFoot.textContent = available + ' face' + (available === 1 ? '' : 's') +
+            ' disponible' + (available === 1 ? '' : 's');
+        }
+        var donut = panel.querySelector('[data-market-donut]');
+        if (donut) donut.style.setProperty('--occ', activeCategory.taux_jour + '%');
+        panel.querySelectorAll('[data-market-chip]').forEach(function (chip) {
+          var value;
+          if (chip.dataset.marketChip === 'faces') {
+            value = activeCategory.nb_faces + ' face' + (activeCategory.nb_faces === 1 ? '' : 's') + ' suivie' + (activeCategory.nb_faces === 1 ? '' : 's');
+          } else if (chip.dataset.marketChip === 'libres') {
+            value = activeCategory.nb_libre + ' disponible' + (activeCategory.nb_libre === 1 ? '' : 's') + ' à vendre';
+          } else if (chip.dataset.marketChip === 'alertes') {
+            value = activeCategory.libres_60 + ' alerte' + (activeCategory.libres_60 === 1 ? '' : 's') + ' commerciale' + (activeCategory.libres_60 === 1 ? '' : 's');
+          } else if (chip.dataset.marketChip === 'reservees') {
+            value = activeCategory.nb_reserve + ' réservée' + (activeCategory.nb_reserve === 1 ? '' : 's');
+            chip.hidden = activeCategory.nb_reserve === 0;
+          } else if (chip.dataset.marketChip === 'pannes') {
+            value = activeCategory.nb_panne + ' en panne';
+            chip.hidden = activeCategory.nb_panne === 0;
+          }
+          if (value !== undefined) chip.textContent = value;
+        });
+        currentPage = 1;
+        drawChart();
+        renderTable();
+      }
+      if (marketCategory) marketPanelRefreshers.push(refreshMarketCategory);
 
       search.addEventListener('input', function () { currentPage = 1; renderTable(); });
       statusFilterSelect.addEventListener('change', function () {
@@ -2350,6 +2836,7 @@
     var historyMonth = document.getElementById('led-history-month');
     var filterForm = document.getElementById('led-filter-form');
     var monthNames = monthly.map(function (item) { return item.mois; });
+    var LED_TABLE_PAGE_SIZE = 20;
 
     function escapeHtml(value) {
       return String(value == null ? '' : value).replace(/[&<>"']/g, function (char) {
@@ -2381,6 +2868,98 @@
     }
     function emptyRow(colspan, text) {
       return '<tr><td colspan="' + colspan + '" class="pg-led-empty">' + escapeHtml(text) + '</td></tr>';
+    }
+    function paginateTable(tbodyId, countId, paginationId, singular, plural, pairedRows) {
+      var tbody = document.getElementById(tbodyId);
+      var countNode = document.getElementById(countId);
+      var pagination = document.getElementById(paginationId);
+      var rows = Array.prototype.filter.call(
+        tbody.querySelectorAll('tr'),
+        function (row) { return !row.querySelector('.pg-led-empty'); }
+      );
+      var groups = [];
+      rows.forEach(function (row) {
+        if (pairedRows && row.hasAttribute('data-screen-hours') && groups.length) {
+          groups[groups.length - 1].push(row);
+        } else {
+          groups.push([row]);
+        }
+      });
+
+      var currentPage = 1;
+      var pageCount = Math.max(1, Math.ceil(groups.length / LED_TABLE_PAGE_SIZE));
+
+      function renderPage() {
+        var firstItem = (currentPage - 1) * LED_TABLE_PAGE_SIZE;
+        groups.forEach(function (group, index) {
+          group.forEach(function (row) {
+            row.hidden = index < firstItem || index >= firstItem + LED_TABLE_PAGE_SIZE;
+          });
+        });
+        countNode.textContent = number(groups.length) + ' ' +
+          (groups.length === 1 ? singular : plural) + ' · page ' +
+          currentPage + ' / ' + pageCount;
+        pagination.innerHTML = '';
+        pagination.hidden = pageCount <= 1;
+        if (pageCount <= 1) return;
+
+        function addButton(label, page, options) {
+          var button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'pg-btn';
+          button.textContent = label;
+          button.disabled = options.disabled || false;
+          if (options.current) {
+            button.setAttribute('aria-current', 'page');
+            button.setAttribute('aria-label', 'Page ' + page + ', page actuelle');
+          } else {
+            button.setAttribute('aria-label', options.label);
+          }
+          button.addEventListener('click', function () {
+            currentPage = page;
+            renderPage();
+          });
+          pagination.appendChild(button);
+        }
+
+        function addGap() {
+          var gap = document.createElement('span');
+          gap.className = 'pg-page-gap';
+          gap.textContent = '…';
+          pagination.appendChild(gap);
+        }
+
+        addButton('‹', Math.max(1, currentPage - 1), {
+          disabled: currentPage === 1,
+          label: 'Page précédente'
+        });
+        addButton('1', 1, {
+          current: currentPage === 1,
+          label: 'Aller à la page 1'
+        });
+        var firstVisible = Math.max(2, currentPage - 1);
+        var lastVisible = Math.min(pageCount - 1, currentPage + 1);
+        if (firstVisible > 2) addGap();
+        for (var page = firstVisible; page <= lastVisible; page += 1) {
+          addButton(String(page), page, {
+            current: currentPage === page,
+            label: 'Aller à la page ' + page
+          });
+        }
+        if (lastVisible < pageCount - 1) addGap();
+        if (pageCount > 1) {
+          addButton(String(pageCount), pageCount, {
+            current: currentPage === pageCount,
+            label: 'Aller à la page ' + pageCount
+          });
+        }
+        addButton('›', Math.min(pageCount, currentPage + 1), {
+          disabled: currentPage === pageCount,
+          label: 'Page suivante'
+        });
+      }
+
+      renderPage();
     }
     function percent(value) {
       return value == null
@@ -2528,6 +3107,14 @@
             percent(screen.taux_jour) + '</td></tr>' + renderNetworkHours(screen);
         }).join('')
         : emptyRow(7, 'Aucun écran ne correspond au filtre.');
+      paginateTable(
+        'led-overview-rows',
+        'led-overview-count',
+        'led-overview-pagination',
+        'écran',
+        'écrans',
+        true
+      );
       updateProfile(visibleScreens);
       updateHistory(visibleCampaigns);
       updateContracts(visibleContractRows);
@@ -2637,9 +3224,25 @@
         profile.className = 'pg-led-empty';
         profile.textContent = 'Choisissez un écran dans le filtre pour consulter sa fiche.';
         rows.innerHTML = emptyRow(6, 'Sélectionnez un écran pour afficher ses campagnes.');
+        paginateTable(
+          'led-screen-campaigns',
+          'led-screen-campaigns-count',
+          'led-screen-campaigns-pagination',
+          'campagne',
+          'campagnes',
+          false
+        );
         document.getElementById('led-hourly-schedule').innerHTML = emptyRow(
           5,
           'Sélectionnez un écran pour afficher sa programmation horaire.'
+        );
+        paginateTable(
+          'led-hourly-schedule',
+          'led-hourly-schedule-count',
+          'led-hourly-schedule-pagination',
+          'heure',
+          'heures',
+          false
         );
         return;
       }
@@ -2681,6 +3284,14 @@
           (campaign.contrat ? 'Sous contrat' : 'Sans contrat lié') + '</td><td>' +
           escapeHtml(campaign.contrat || '—') + '</td></tr>';
       }).join('') : emptyRow(6, 'Aucune programmation commerciale active à cette date.');
+      paginateTable(
+        'led-screen-campaigns',
+        'led-screen-campaigns-count',
+        'led-screen-campaigns-pagination',
+        'campagne',
+        'campagnes',
+        false
+      );
       updateHourlySchedule([selected]);
     }
     function updateHourlySchedule(visibleScreens) {
@@ -2719,6 +3330,14 @@
             '</td><td class="num">' + percent(rate) + '</td></tr>';
         }).join('')
         : emptyRow(5, 'Aucune plage horaire active pour cet écran à cette date.');
+      paginateTable(
+        'led-hourly-schedule',
+        'led-hourly-schedule-count',
+        'led-hourly-schedule-pagination',
+        'heure',
+        'heures',
+        false
+      );
     }
     function filteredHistory(visibleCampaigns) {
       var query = (campaignSearch.value || '').trim().toLowerCase();
@@ -2757,6 +3376,14 @@
         campaignSearch.value.trim()
           ? 'Aucune campagne ne correspond à la recherche.'
           : 'Aucune campagne écran sur cette période.'
+      );
+      paginateTable(
+        'led-history-rows',
+        'led-history-count',
+        'led-history-pagination',
+        'campagne',
+        'campagnes',
+        false
       );
     }
     function exportHistory() {
@@ -2832,6 +3459,14 @@
             ? 'Modifier le package' : 'Renseigner le package') +
           '</button></td><td>' + escapeHtml(contract.campagnes.join(', ')) + '</td></tr>';
       }).join('') : emptyRow(10, 'Aucun contrat n’est lié aux campagnes écran de cette période.');
+      paginateTable(
+        'led-contract-rows',
+        'led-contract-count',
+        'led-contract-pagination',
+        'contrat',
+        'contrats',
+        false
+      );
     }
     function updateFinance(visibleScreens, visibleCampaigns) {
       var monthlyValues = Array(12).fill(null);
@@ -2912,6 +3547,14 @@
             '</td></tr>';
         }).join('')
         : emptyRow(6, 'Aucun écran ne correspond au filtre.');
+      paginateTable(
+        'led-finance-rows',
+        'led-finance-count',
+        'led-finance-pagination',
+        'écran',
+        'écrans',
+        false
+      );
     }
     function updateEnergy(visibleScreens) {
       document.getElementById('led-energy-rows').innerHTML = visibleScreens.length
@@ -2929,6 +3572,14 @@
               ? '—' : amount(screen.seuil_extinction_heures)) + '</td></tr>';
         }).join('')
         : emptyRow(9, 'Aucun écran ne correspond au filtre.');
+      paginateTable(
+        'led-energy-rows',
+        'led-energy-count',
+        'led-energy-pagination',
+        'écran',
+        'écrans',
+        false
+      );
     }
 
     document.querySelectorAll('[data-led-tab]').forEach(function (tab) {

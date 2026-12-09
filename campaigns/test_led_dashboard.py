@@ -14,13 +14,22 @@ from campaigns.models import (
     Campagne,
     Client,
     Contrat,
+    DemandeReservation,
     EcranBilanMensuel,
     EcranParametresExploitation,
     LigneCampagne,
     PackageEcran,
+    Reservation,
 )
 from campaigns.views import DashboardView
-from inventory.models import EcranNumerique, FacePanneau, FormatSupport, Support
+from inventory.models import (
+    EcranNumerique,
+    Emplacement,
+    FacePanneau,
+    FormatSupport,
+    Marche,
+    Support,
+)
 from planning.models import LogDiffusion
 
 
@@ -230,6 +239,347 @@ class LedDashboardDataTests(TestCase):
         ]
         positions = [tabs.index(f'data-label="{label}"') for label in ordered_labels]
         self.assertEqual(positions, sorted(positions))
+        all_position = tabs.index('data-target="cat-toutes"')
+        self.assertLess(all_position, positions[0])
+        self.assertIn(
+            'data-target="cat-toutes" data-label="Toutes les catégories" aria-selected="true"',
+            tabs,
+        )
+        self.assertIn(
+            "return tab.dataset.target === 'cat-toutes';",
+            response.content.decode(),
+        )
+        html = response.content.decode()
+        for footer_id, pagination_id in (
+            ('led-overview-count', 'led-overview-pagination'),
+            ('led-screen-campaigns-count', 'led-screen-campaigns-pagination'),
+            ('led-hourly-schedule-count', 'led-hourly-schedule-pagination'),
+            ('led-history-count', 'led-history-pagination'),
+            ('led-contract-count', 'led-contract-pagination'),
+            ('led-finance-count', 'led-finance-pagination'),
+            ('led-energy-count', 'led-energy-pagination'),
+        ):
+            self.assertIn(f'id="{footer_id}"', html)
+            self.assertIn(f'id="{pagination_id}"', html)
+        self.assertIn('var LED_TABLE_PAGE_SIZE = 20;', html)
+
+    def test_campaign_type_modal_groups_campaigns_by_type_category_and_period(self):
+        today = timezone.localdate()
+        client = Client.objects.create(
+            nom='Client modal campagnes',
+            telephone='00000000',
+            email='campaign-type-modal@example.com',
+        )
+        format_support = FormatSupport.objects.create(
+            code='CAMPAIGN-MODAL-12',
+            categorie='12m²',
+            dimensions='4m × 3m',
+        )
+        panneau = Support.objects.create(
+            code='CAMPAIGN-MODAL-PANEL',
+            nom='Panneau modal',
+            type_support=Support.TYPE_PANNEAU,
+            format=format_support.code,
+            latitude=12.34,
+            longitude=-1.52,
+            ville='Ouagadougou',
+        )
+        face = FacePanneau.objects.create(support=panneau, label='A')
+        ecran = Support.objects.create(
+            code='CAMPAIGN-MODAL-SCREEN',
+            nom='Écran modal',
+            type_support=Support.TYPE_ECRAN,
+            latitude=12.35,
+            longitude=-1.53,
+            ville='Ouagadougou',
+        )
+
+        def create_campaign(name, status, start, end, *, support_face=None, support=None):
+            campaign = Campagne.objects.create(
+                client=client,
+                nom=name,
+                date_debut=start,
+                date_fin=end,
+                statut=status,
+            )
+            LigneCampagne.objects.create(
+                campagne=campaign,
+                face=support_face,
+                support=support,
+            )
+            return campaign
+
+        create_campaign(
+            'Panneau en cours',
+            Campagne.STATUT_EN_COURS,
+            today,
+            today + datetime.timedelta(days=2),
+            support_face=face,
+        )
+        create_campaign(
+            'Panneau en pause',
+            Campagne.STATUT_EN_PAUSE,
+            today,
+            today + datetime.timedelta(days=3),
+            support_face=face,
+        )
+        create_campaign(
+            'Panneau à venir',
+            Campagne.STATUT_A_VENIR,
+            today + datetime.timedelta(days=4),
+            today + datetime.timedelta(days=6),
+            support_face=face,
+        )
+        create_campaign(
+            'Panneau terminée',
+            Campagne.STATUT_TERMINEE,
+            today - datetime.timedelta(days=6),
+            today - datetime.timedelta(days=3),
+            support_face=face,
+        )
+        create_campaign(
+            'Écran à venir',
+            Campagne.STATUT_A_VENIR,
+            today + datetime.timedelta(days=7),
+            today + datetime.timedelta(days=8),
+            support=ecran,
+        )
+
+        user = get_user_model().objects.create_user(
+            username='campaign-type-modal-admin',
+            password='test-password',
+            role='admin',
+        )
+        self.client.force_login(user)
+        cache.clear()
+
+        response = self.client.get(reverse('dashboard'))
+
+        self.assertEqual(response.status_code, 200)
+        groups = {
+            group['key']: group
+            for group in response.context['campaign_type_modal_groups']
+        }
+        panneaux = {
+            status['key']: status for status in groups['statique']['statuses']
+        }
+        self.assertEqual(panneaux['en_cours']['count'], 2)
+        self.assertEqual(panneaux['a_venir']['count'], 1)
+        self.assertEqual(panneaux['terminee']['count'], 1)
+        current_campaigns = [
+            campaign
+            for category in panneaux['en_cours']['categories']
+            for campaign in category['campagnes']
+        ]
+        self.assertEqual(
+            {campaign.nom for campaign in current_campaigns},
+            {'Panneau en cours', 'Panneau en pause'},
+        )
+        screens = {
+            status['key']: status for status in groups['ecrans']['statuses']
+        }
+        self.assertEqual(screens['a_venir']['count'], 1)
+
+        html = response.content.decode()
+        self.assertIn('data-campaign-type-trigger="statique"', html)
+        self.assertIn('data-campaign-type-trigger="ecrans"', html)
+        self.assertIn('Campagnes par catégorie', html)
+        self.assertIn('<details class="pg-campaign-category" open>', html)
+        self.assertNotIn('id="pg-campaign-groups-title"', html)
+        self.assertNotIn('Campagnes récentes', html)
+
+    def test_market_tab_exposes_market_filter_and_selected_statistics(self):
+        today = timezone.localdate()
+        format_support = FormatSupport.objects.create(
+            code='MARKET-DASHBOARD-FORMAT',
+            categorie='Marché',
+            dimensions='Marché',
+        )
+        markets = (
+            Marche.objects.create(nom='Marché Dashboard A', ville='Ouagadougou'),
+            Marche.objects.create(nom='Marché Dashboard B', ville='Ouagadougou'),
+        )
+        supports = []
+        for index, market in enumerate(markets, start=1):
+            emplacement = Emplacement.objects.create(
+                marche=market,
+                code=f'MD-{index:02d}',
+            )
+            support = Support.objects.create(
+                code=f'MARKET-DASHBOARD-SUPPORT-{index}',
+                nom=f'Panneau {market.nom}',
+                type_support=Support.TYPE_PANNEAU,
+                format=format_support.code,
+                emplacement=emplacement,
+                latitude=12.34 + index / 100,
+                longitude=-1.52,
+                ville='Ouagadougou',
+            )
+            supports.append(support)
+
+        occupied_face = FacePanneau.objects.create(support=supports[0], label='A')
+        FacePanneau.objects.create(support=supports[0], label='B')
+        FacePanneau.objects.create(support=supports[1], label='A')
+        client = Client.objects.create(
+            nom='Client marché dashboard',
+            telephone='00000000',
+            email='market-dashboard@example.com',
+        )
+        campaign = Campagne.objects.create(
+            client=client,
+            nom='Campagne marché du jour',
+            date_debut=today,
+            date_fin=today,
+            statut=Campagne.STATUT_EN_COURS,
+        )
+        LigneCampagne.objects.create(campagne=campaign, face=occupied_face)
+        user = get_user_model().objects.create_user(
+            username='market-dashboard-admin',
+            password='test-password',
+            role='admin',
+        )
+        self.client.force_login(user)
+        cache.clear()
+
+        response = self.client.get(reverse('dashboard'), {'ville': 'Ouagadougou'})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.context['marches_stats_totals'],
+            {
+                'nb_panneaux': 2,
+                'nb_faces': 3,
+                'nb_faces_occupees': 1,
+                'nb_faces_reservees': 0,
+                'nb_faces_libres': 2,
+            },
+        )
+        market_category = next(
+            category
+            for category in response.context['parc_categories']
+            if category['categorie'] == 'Marché'
+        )
+        self.assertEqual(
+            {face['marche_id'] for face in market_category['faces']},
+            {market.pk for market in markets},
+        )
+        self.assertContains(response, 'data-market-category-tab="true"')
+        self.assertContains(response, 'class="pg-market-filter"')
+        self.assertContains(response, 'class="pg-market-filter-button is-active"')
+        self.assertNotContains(response, 'pg-tab pg-market-filter-button')
+        self.assertContains(response, 'id="pg-market-filter"')
+        self.assertContains(response, 'aria-label="Filtrer par marché"')
+        self.assertNotContains(response, 'Choisir un marché :')
+        self.assertContains(response, f'data-market-id="{markets[0].pk}"')
+        self.assertContains(response, 'data-market-category="true"')
+        self.assertContains(response, 'data-market-analytics="annuel_realise"')
+        self.assertContains(response, 'Tous')
+
+    def test_list_modals_show_all_categories_for_each_record(self):
+        client = Client.objects.create(
+            nom='Client des catégories',
+            telephone='00000000',
+            email='categories-dashboard@example.com',
+        )
+        faces = []
+        for code, category in (('MODAL-12', '12m²'), ('MODAL-SUC', 'Sucette')):
+            format_support = FormatSupport.objects.create(
+                code=code,
+                categorie=category,
+                dimensions=code,
+            )
+            support = Support.objects.create(
+                code=f'SUPPORT-{code}',
+                nom=f'Support {category}',
+                type_support=Support.TYPE_PANNEAU,
+                format=format_support.code,
+                latitude=12.34,
+                longitude=-1.52,
+                ville='Ouagadougou',
+            )
+            faces.append(FacePanneau.objects.create(support=support, label='A'))
+
+        screen = Support.objects.create(
+            code='SUPPORT-MODAL-SCREEN',
+            nom='Écran de la demande',
+            type_support=Support.TYPE_ECRAN,
+            latitude=12.35,
+            longitude=-1.53,
+            ville='Ouagadougou',
+        )
+        demande = DemandeReservation.objects.create(
+            nom_contact='Contact test',
+            societe='Société test',
+            email='demande-categories@example.com',
+            telephone='00000000',
+            date_debut_souhaitee=timezone.localdate(),
+            date_fin_souhaitee=timezone.localdate() + datetime.timedelta(days=1),
+            statut=DemandeReservation.STATUT_EN_COURS,
+            client=client,
+        )
+        demande.faces_souhaitees.add(*faces)
+        demande.supports_souhaites.add(screen)
+
+        campagne = Campagne.objects.create(
+            client=client,
+            nom='Campagne des catégories',
+            date_debut=timezone.localdate(),
+            date_fin=timezone.localdate() + datetime.timedelta(days=1),
+            statut=Campagne.STATUT_EN_COURS,
+            type_support='panneau',
+        )
+        for face in faces:
+            LigneCampagne.objects.create(campagne=campagne, face=face)
+
+        now = timezone.now()
+        Reservation.objects.create(
+            client=client,
+            nom='Réservation des catégories',
+            date_debut=now - datetime.timedelta(days=1),
+            date_fin=now + datetime.timedelta(days=1),
+            statut='confirmee',
+            panneaux_confreres_reserves=[
+                {'categorie': '12m²'},
+                {'categorie': 'Sucette'},
+            ],
+        )
+
+        user = get_user_model().objects.create_user(
+            username='park-modal-categories-admin',
+            password='test-password',
+            role='admin',
+        )
+        self.client.force_login(user)
+        cache.clear()
+
+        response = self.client.get(reverse('dashboard'))
+
+        self.assertEqual(response.status_code, 200)
+        html = response.content.decode()
+        modals = {
+            'demandes': html.split('id="pg-demandes-modal"', 1)[1].split(
+                'id="pg-campaigns-modal"', 1
+            )[0],
+            'campagnes': html.split('id="pg-campaigns-modal"', 1)[1].split(
+                'id="pg-reservations-modal"', 1
+            )[0],
+            'reservations': html.split('id="pg-reservations-modal"', 1)[1],
+        }
+        for modal_name, modal in modals.items():
+            with self.subTest(modal=modal_name):
+                self.assertIn('class="pg-modal-category">12m²</span>', modal)
+                self.assertIn('class="pg-modal-category">Sucette</span>', modal)
+                self.assertIn('data-pg-modal-category-filters', modal)
+                self.assertIn(
+                    'data-modal-category="" aria-pressed="true">Toutes</button>',
+                    modal,
+                )
+                self.assertIn(
+                    'data-modal-category="12m²" aria-pressed="false">12m²</button>',
+                    modal,
+                )
+                self.assertNotIn('<select', modal)
+        self.assertIn('class="pg-modal-category">Écrans</span>', modals['demandes'])
 
     def test_scheduled_spots_are_separate_from_diffusion_logs(self):
         today = timezone.localdate()

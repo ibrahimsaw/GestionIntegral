@@ -1443,6 +1443,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             if planning_only:
                 screen_data.append({
                     'id': screen.support_id, 'code': support.code, 'nom': support.nom,
+                    'ancien_nom': support.ancien_nom,
                     'ville': support.ville, 'semaine_horaire': list(semaines_par_ecran[screen.support_id].values()),
                 })
                 continue
@@ -1486,6 +1487,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
                 'id': screen.support_id,
                 'code': support.code,
                 'nom': support.nom,
+                'ancien_nom': support.ancien_nom,
                 'uuid': str(support.uuid),
                 'url': reverse('support_detail', args=[support.uuid]),
                 'ville': support.ville,

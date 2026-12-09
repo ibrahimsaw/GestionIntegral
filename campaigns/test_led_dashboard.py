@@ -213,6 +213,7 @@ class LedDashboardDataTests(TestCase):
         screen_support = Support.objects.create(
             code='TAB-SCREEN',
             nom='Écran du parc',
+            ancien_nom='Ancien écran du parc',
             type_support=Support.TYPE_ECRAN,
             latitude=12.35,
             longitude=-1.53,
@@ -272,6 +273,11 @@ class LedDashboardDataTests(TestCase):
         self.assertIn('<input type="hidden" id="led-screen" name="ecran_id"', html)
         self.assertIn('data-screen-option="all"', html)
         self.assertIn("screenSelect.dispatchEvent(new Event('change'", html)
+        screen_picker = html.split('<div class="pg-screen-picker"', 1)[1].split(
+            '</div>', 1
+        )[0]
+        self.assertIn('Ancien écran du parc', screen_picker)
+        self.assertNotIn('TAB-SCREEN', screen_picker)
         contract_panel = html.split('data-led-panel="contrats"', 1)[1].split(
             'data-led-panel="finance"', 1
         )[0]
@@ -620,6 +626,7 @@ class LedDashboardDataTests(TestCase):
         support = Support.objects.create(
             code='LED-REAL-TEST',
             nom='Écran LED réel',
+            ancien_nom='Ancien écran LED réel',
             type_support=Support.TYPE_ECRAN,
             latitude=12.34,
             longitude=-1.52,
@@ -681,6 +688,10 @@ class LedDashboardDataTests(TestCase):
             'Ouagadougou', today, screen_stats
         )
 
+        self.assertEqual(
+            data['ecran_dashboard_screens'][0]['ancien_nom'],
+            'Ancien écran LED réel',
+        )
         self.assertEqual(data['ecran_dashboard_screens'][0]['spots_diffuses'], 1)
         self.assertEqual(
             data['ecran_dashboard_screens'][0]['capacite_spots_jour'],

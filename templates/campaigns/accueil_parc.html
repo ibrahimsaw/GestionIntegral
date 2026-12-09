@@ -884,18 +884,18 @@
   .pg-contract-campaign-list li + li { margin-top: 4px; }
   .pg-screen-control { flex: 1 0 100%; display: grid; gap: 8px; min-width: 0; }
   .pg-screen-label { color: #52637c; font-size: 12px; font-weight: 700; }
-  .pg-screen-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
+  .pg-screen-picker { display: flex; flex-wrap: wrap; gap: 7px; }
   .pg-screen-choice {
-    display: flex; min-width: 0; flex-direction: column; align-items: flex-start; gap: 3px;
-    padding: 9px 11px; border: 1px solid #dbe2ee; border-radius: var(--r);
-    background: #fff; color: #52637c; font: inherit; text-align: left; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+    max-width: 100%; min-height: 36px; padding: 7px 12px;
+    border: 1px solid #dbe2ee; border-radius: 999px;
+    background: #fff; color: #52637c; font: inherit; font-size: 12px;
+    line-height: 1.3; text-align: center; overflow-wrap: anywhere; cursor: pointer;
     transition: border-color .15s, background .15s, color .15s, box-shadow .15s;
   }
   .pg-screen-choice:hover { border-color: #aebfe6; background: #f7f9ff; }
-  .pg-screen-choice[aria-pressed="true"] { border-color: var(--blue); background: var(--blue-soft); color: #2349b8; box-shadow: inset 0 0 0 1px var(--blue); }
-  .pg-screen-choice span:first-child { font-size: 12px; font-weight: 700; }
-  .pg-screen-choice span + span { color: var(--muted); font-size: 11px; line-height: 1.3; overflow-wrap: anywhere; }
-  @media (max-width: 480px) { .pg-screen-picker { grid-template-columns: 1fr; } }
+  .pg-screen-choice[aria-pressed="true"] { border-color: var(--blue); background: var(--blue); color: #fff; box-shadow: 0 2px 6px rgba(47, 91, 234, .2); }
+  .pg-screen-choice:focus-visible { outline: 2px solid #7899ed; outline-offset: 2px; }
 
   /* ── Panneau d'actions rapides (barre du haut) ── */
   .quick-actions-inline .btn { border-radius: 10px; font-weight: 600; box-shadow: var(--shadow-sm); }
@@ -1543,12 +1543,11 @@
           <span class="pg-screen-label" id="led-screen-label">Écran</span>
           <div class="pg-screen-picker" role="group" aria-labelledby="led-screen-label">
             <button type="button" class="pg-screen-choice{% if not ecran_id_selectionne %} is-active{% endif %}" data-screen-option="all" aria-pressed="{% if not ecran_id_selectionne %}true{% else %}false{% endif %}">
-              <span>Tous les écrans</span>
+              Tous les écrans
             </button>
           {% for ecran in ecran_dashboard_data.ecran_dashboard_screens %}
             <button type="button" class="pg-screen-choice{% if ecran.id|stringformat:'s' == ecran_id_selectionne %} is-active{% endif %}" data-screen-option="{{ ecran.id }}" aria-pressed="{% if ecran.id|stringformat:'s' == ecran_id_selectionne %}true{% else %}false{% endif %}">
-              <span>{{ ecran.code }}</span>
-              <span>{{ ecran.nom }}</span>
+              {{ ecran.ancien_nom|default:ecran.nom }}
             </button>
           {% endfor %}
           </div>
@@ -1765,7 +1764,6 @@
           <span id="led-energy-count"></span>
           <nav class="pg-pagination" id="led-energy-pagination" aria-label="Pagination énergétique"></nav>
         </div>
-        <p class="pg-led-note is-warning">Les horaires et paramètres sont des informations configurées, pas une télémétrie de fonctionnement. Aucune commande automatique n'est exécutée et aucune économie n'est estimée sans relevé de consommation et contraintes du site.</p>
         {% if ecran_can_edit and ecran_form_exploitation %}
           <div class="pg-panel mt-3">
             <h3>Paramètres d’exploitation de l’écran sélectionné</h3>

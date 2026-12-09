@@ -921,7 +921,8 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             '12m²': 0,
             'Sucette': 1,
             'Géant': 2,
-            'Marché': 3,
+            'Support Mural': 3,
+            'Marché': 4,
         }
         result.sort(
             key=lambda category: (
@@ -2562,6 +2563,10 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             'format_categories': format_category_stats,
             'formats_stats': formats_stats,
             'parc_categories': parc_categories,
+            'parc_has_marche': any(
+                category['categorie'] == 'Marché'
+                for category in parc_categories
+            ),
             'parc_global': parc_global,
             'parc_meta': parc_meta,
             'annee_taux_occupation': today.year,

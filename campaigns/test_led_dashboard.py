@@ -176,6 +176,61 @@ class LedDashboardDataTests(TestCase):
             self.assertContains(response, f'data-led-tab="{view_name}"')
         self.assertContains(response, 'Aucun écran numérique n’est enregistré')
 
+    def test_park_category_tabs_follow_requested_order(self):
+        categories = (
+            ('12m2', '12m²', '4m × 3m'),
+            ('sucette', 'Sucette', '1m × 2m'),
+            ('geant', 'Géant', '8m × 6m'),
+            ('mural', 'Support Mural', 'Mural'),
+            ('marche', 'Marché', 'Marché'),
+        )
+        for code, category, dimensions in categories:
+            format_support = FormatSupport.objects.create(
+                code=f'TAB-{code.upper()}',
+                categorie=category,
+                dimensions=dimensions,
+            )
+            support = Support.objects.create(
+                code=f'TAB-SUPPORT-{code.upper()}',
+                nom=f'Support {category}',
+                type_support=Support.TYPE_PANNEAU,
+                format=format_support.code,
+                latitude=12.34,
+                longitude=-1.52,
+                ville='Ouagadougou',
+            )
+            FacePanneau.objects.create(support=support, label='A')
+
+        screen_support = Support.objects.create(
+            code='TAB-SCREEN',
+            nom='Écran du parc',
+            type_support=Support.TYPE_ECRAN,
+            latitude=12.35,
+            longitude=-1.53,
+            ville='Ouagadougou',
+        )
+        EcranNumerique.objects.create(support=screen_support)
+        user = get_user_model().objects.create_user(
+            username='park-tab-order-admin',
+            password='test-password',
+            role='admin',
+        )
+        self.client.force_login(user)
+        cache.clear()
+
+        response = self.client.get(reverse('dashboard'), {'ville': 'Ouagadougou'})
+
+        self.assertEqual(response.status_code, 200)
+        tabs = response.content.decode().split(
+            '<nav class="pg-tabs"', 1
+        )[1].split('</nav>', 1)[0]
+        ordered_labels = [
+            '12m²', 'Sucette', 'Géant', 'Support Mural',
+            'Écrans', 'Marché', 'Branding',
+        ]
+        positions = [tabs.index(f'data-label="{label}"') for label in ordered_labels]
+        self.assertEqual(positions, sorted(positions))
+
     def test_scheduled_spots_are_separate_from_diffusion_logs(self):
         today = timezone.localdate()
         client = Client.objects.create(

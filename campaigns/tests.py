@@ -229,6 +229,9 @@ class DashboardParcGroupingTests(TestCase):
             'geant': FormatSupport.objects.create(
                 code='DASH-GEA', categorie='Géant', dimensions='8m × 6m',
             ),
+            'mural': FormatSupport.objects.create(
+                code='DASH-MURAL', categorie='Support Mural', dimensions='Mural',
+            ),
             'marche': FormatSupport.objects.create(
                 code='DASH-MAR', categorie='Marché', dimensions='Marché',
             ),
@@ -371,7 +374,7 @@ class DashboardParcGroupingTests(TestCase):
         self.assertNotIn('4m × 3m', rendered)
 
     def test_parc_category_tabs_are_ordered_and_default_to_12m2(self):
-        for key in ('12m2', 'sucette', 'geant', 'marche'):
+        for key in ('12m2', 'sucette', 'geant', 'mural', 'marche'):
             support = self.create_support(
                 f'DASH-TAB-{key.upper()}',
                 self.formats[key].code,
@@ -398,7 +401,10 @@ class DashboardParcGroupingTests(TestCase):
             request=request,
         )
         tabs = rendered.split('<nav class="pg-tabs"', 1)[1].split('</nav>', 1)[0]
-        ordered_labels = ['12m²', 'Sucette', 'Géant', 'Marché', 'Écrans']
+        ordered_labels = [
+            '12m²', 'Sucette', 'Géant', 'Support Mural',
+            'Écrans', 'Marché', 'Branding',
+        ]
 
         positions = [tabs.index(f'data-label="{label}"') for label in ordered_labels]
         self.assertEqual(positions, sorted(positions))

@@ -36,13 +36,63 @@
   {% with mensuel=periode_mensuelle %}
   <section class="finance-chapter" aria-labelledby="finance-commercial">
     <h2 class="finance-chapter-title" id="finance-commercial"><i class="bi bi-graph-up-arrow me-2" aria-hidden="true"></i>1 — Chiffre d’affaires</h2>
-    <section class="pg-metrics finance-pairs mb-0" aria-label="Indicateurs du chiffre d’affaires">
-      <div class="pg-metric is-green"><span class="pg-mdot"></span><div class="pg-label">CA réalisé {% if mensuel %}du mois{% else %}de la période{% endif %}</div><div class="pg-num">{{ activite.periode|fcfa_small }}</div></div>
-      <div class="pg-metric is-green"><span class="pg-mdot"></span><div class="pg-label">CA cumulé réalisé</div><div class="pg-num">{{ activite.cumule|fcfa_small }}</div></div>
-      <div class="pg-metric is-green"><span class="pg-mdot"></span><div class="pg-label">CA annuel sécurisé</div><div class="pg-num">{{ activite.securise|fcfa_small }}</div></div>
-      <div class="pg-metric is-orange"><span class="pg-mdot"></span><div class="pg-label">CA annuel prévisionnel</div><div class="pg-num">{{ ca_previsionnel|fcfa_small }}</div></div>
-      <div class="pg-metric is-orange"><span class="pg-mdot"></span><div class="pg-label">Demandes non confirmées</div><div class="pg-num">{{ demandes_montant|fcfa_small }}</div></div>
-    </section>
+    <p class="finance-ca-note">Comparaison basée sur la valorisation des campagnes enregistrées. L’année {{ annee_precedente }} sert de référence, sur le mois complet et le cumul jusqu’à la fin du mois correspondant; l’année {{ annee_finance }} est calculée à la date de référence.</p>
+    <div class="finance-ca-layout">
+      <section class="finance-ca-group" aria-labelledby="finance-ca-mensuel">
+        <h3 id="finance-ca-mensuel">A — Performance mensuelle <span>{{ date_reference_ca|date:'F Y' }}</span></h3>
+        <div class="finance-ca-grid">
+          <div class="pg-metric"><div class="pg-label"><span class="pg-mdot" aria-hidden="true"></span><span>CA du même mois · {{ annee_precedente }}</span></div><div class="pg-num">{{ comparaison_ca.ca_mois_precedent|fcfa_small }}</div></div>
+          <div class="pg-metric is-green"><div class="pg-label"><span class="pg-mdot" aria-hidden="true"></span><span>CA du mois à date · {{ annee_finance }}</span></div><div class="pg-num">{{ comparaison_ca.ca_mois_actuel|fcfa_small }}</div></div>
+          <div class="pg-metric">
+            <div class="pg-label"><span class="pg-mdot" aria-hidden="true"></span><span>Taux de réalisation par rapport à {{ annee_precedente }} (%)</span></div>
+            <div class="pg-num">{{ comparaison_ca.taux_mois|pourcentage }}</div>
+            <div class="finance-ca-progress" role="progressbar" aria-label="Taux de réalisation mensuelle par rapport à {{ annee_precedente }}, en pourcentage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ comparaison_ca.progression_mois|floatformat:'0' }}"><span style="width: {{ comparaison_ca.progression_mois|floatformat:'1' }}%"></span></div>
+          </div>
+          <div class="pg-metric {% if comparaison_ca.ecart_mois >= 0 %}is-green{% else %}is-red{% endif %}"><div class="pg-label"><span class="pg-mdot" aria-hidden="true"></span><span>Écart en valeur par rapport à {{ annee_precedente }}</span></div><div class="pg-num">{{ comparaison_ca.ecart_mois|fcfa_small }}</div></div>
+        </div>
+      </section>
+      <section class="finance-ca-group" aria-labelledby="finance-ca-cumule">
+        <h3 id="finance-ca-cumule">B — Performance cumulée <span>au {{ date_reference_ca|date:'d/m/Y' }}</span></h3>
+        <div class="finance-ca-grid">
+          <div class="pg-metric"><div class="pg-label"><span class="pg-mdot" aria-hidden="true"></span><span>CA cumulé {{ annee_precedente }} · fin {{ date_reference_ca|date:'F' }}</span></div><div class="pg-num">{{ comparaison_ca.ca_cumule_precedent|fcfa_small }}</div></div>
+          <div class="pg-metric is-green"><div class="pg-label"><span class="pg-mdot" aria-hidden="true"></span><span>CA cumulé {{ annee_finance }} · à date</span></div><div class="pg-num">{{ comparaison_ca.ca_cumule_actuel|fcfa_small }}</div></div>
+          <div class="pg-metric">
+            <div class="pg-label"><span class="pg-mdot" aria-hidden="true"></span><span>Taux de réalisation cumulé par rapport à {{ annee_precedente }} (%)</span></div>
+            <div class="pg-num">{{ comparaison_ca.taux_cumule|pourcentage }}</div>
+            <div class="finance-ca-progress" role="progressbar" aria-label="Taux de réalisation cumulé par rapport à {{ annee_precedente }}, en pourcentage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ comparaison_ca.progression_cumule|floatformat:'0' }}"><span style="width: {{ comparaison_ca.progression_cumule|floatformat:'1' }}%"></span></div>
+          </div>
+          <div class="pg-metric {% if comparaison_ca.ecart_cumule >= 0 %}is-green{% else %}is-red{% endif %}"><div class="pg-label"><span class="pg-mdot" aria-hidden="true"></span><span>Écart cumulé en valeur par rapport à {{ annee_precedente }}</span></div><div class="pg-num">{{ comparaison_ca.ecart_cumule|fcfa_small }}</div></div>
+        </div>
+      </section>
+      <section class="finance-ca-group" aria-labelledby="finance-ca-annuel">
+        <h3 id="finance-ca-annuel">C — Perspectives annuelles</h3>
+        <div class="finance-ca-grid">
+          <div class="pg-metric is-orange"><div class="pg-label"><span class="pg-mdot" aria-hidden="true"></span><span>CA annuel prévisionnel · {{ annee_finance }}</span></div><div class="pg-num">{{ ca_previsionnel|fcfa_small }}</div></div>
+          <div class="pg-metric"><div class="pg-label"><span class="pg-mdot" aria-hidden="true"></span><span>CA annuel réalisé · {{ annee_precedente }}</span></div><div class="pg-num">{{ comparaison_ca.ca_annuel_precedent|fcfa_small }}</div></div>
+          <div class="pg-metric is-green"><div class="pg-label"><span class="pg-mdot" aria-hidden="true"></span><span>CA annuel réalisé à date · {{ annee_finance }}</span></div><div class="pg-num">{{ comparaison_ca.ca_annuel_actuel|fcfa_small }}</div></div>
+          <div class="pg-metric"><div class="pg-label"><span class="pg-mdot" aria-hidden="true"></span><span>CA annuel sécurisé · {{ annee_finance }}</span></div><div class="pg-num">{{ activite.securise|fcfa_small }}</div></div>
+        </div>
+      </section>
+      <section class="dl-card pg-panel finance-ca-chart" aria-labelledby="finance-ca-chart-title">
+        <div class="dl-card-head pg-panelhead">
+          <div><h3 class="h6 mb-0" id="finance-ca-chart-title">Comparaison mensuelle du CA</h3><p class="small text-body-secondary mb-0">Valeurs de l’année précédente et de l’année en cours à date.</p></div>
+          <div class="finance-ca-legend"><span class="is-previous">{{ annee_precedente }}</span><span class="is-current">{{ annee_finance }}</span></div>
+        </div>
+        <div class="finance-ca-chart-scroll">
+          <div class="finance-ca-chart-plot" role="img" aria-label="Comparaison mensuelle du chiffre d’affaires pour {{ annee_precedente }} et {{ annee_finance }}">
+            {% for ligne in comparaison_ca.graphique_mensuel %}
+              <div class="finance-ca-chart-month" title="{{ ligne.mois|date:'F' }} — {{ annee_precedente }} : {{ ligne.ca_precedent|fcfa }} · {{ annee_finance }} : {{ ligne.ca_actuel|fcfa }}">
+                <div class="finance-ca-chart-bars">
+                  <span class="is-previous" style="height: {{ ligne.hauteur_precedent|floatformat:'1' }}%"></span>
+                  <span class="is-current" style="height: {{ ligne.hauteur_actuel|floatformat:'1' }}%"></span>
+                </div>
+                <span class="finance-ca-chart-label">{{ ligne.mois|date:'M'|capfirst }}</span>
+              </div>
+            {% endfor %}
+          </div>
+        </div>
+      </section>
+    </div>
   </section>
 
   <section class="finance-chapter" aria-labelledby="finance-facturation">

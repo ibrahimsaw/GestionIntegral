@@ -159,6 +159,65 @@ def activite_finance(campagnes, debut, fin, aujourdhui):
     return totaux, classement, courbe, par_campagne, cumuls_campagnes
 
 
+def comparaison_ca_annuelle(evolution_actuelle, evolution_precedente, mois_reference):
+    """Construit les comparaisons mensuelles et cumulées entre deux années."""
+    courant = {date_mois.month: montant for date_mois, montant, _ in evolution_actuelle}
+    precedent = {
+        date_mois.month: montant for date_mois, montant, _ in evolution_precedente
+    }
+    zero = Decimal('0')
+    ca_mois_actuel = courant.get(mois_reference, zero)
+    ca_mois_precedent = precedent.get(mois_reference, zero)
+    ca_cumule_actuel = sum(
+        (montant for mois, montant in courant.items() if mois <= mois_reference),
+        zero,
+    )
+    ca_cumule_precedent = sum(
+        (montant for mois, montant in precedent.items() if mois <= mois_reference),
+        zero,
+    )
+
+    def taux_realisation(actuel, reference):
+        return actuel * 100 / reference if reference else None
+
+    def progression(taux):
+        return min(max(taux, 0), 100) if taux is not None else 0
+
+    taux_mois = taux_realisation(ca_mois_actuel, ca_mois_precedent)
+    taux_cumule = taux_realisation(ca_cumule_actuel, ca_cumule_precedent)
+    maximum = max(
+        [*courant.values(), *precedent.values()],
+        default=zero,
+    )
+    graphique = []
+    for mois in range(1, 13):
+        actuel = courant.get(mois, zero)
+        reference = precedent.get(mois, zero)
+        graphique.append({
+            'mois': date(2000, mois, 1),
+            'ca_actuel': actuel,
+            'ca_precedent': reference,
+            'hauteur_actuel': actuel * 100 / maximum if maximum else 0,
+            'hauteur_precedent': reference * 100 / maximum if maximum else 0,
+        })
+
+    return {
+        'ca_mois_actuel': ca_mois_actuel,
+        'ca_mois_precedent': ca_mois_precedent,
+        'taux_mois': taux_mois,
+        'progression_mois': progression(taux_mois),
+        'ecart_mois': ca_mois_actuel - ca_mois_precedent,
+        'ca_cumule_actuel': ca_cumule_actuel,
+        'ca_cumule_precedent': ca_cumule_precedent,
+        'taux_cumule': taux_cumule,
+        'progression_cumule': progression(taux_cumule),
+        'ecart_cumule': ca_cumule_actuel - ca_cumule_precedent,
+        'ca_annuel_actuel': sum(courant.values(), zero),
+        'ca_annuel_precedent': sum(precedent.values(), zero),
+        'graphique_mensuel': graphique,
+    }
+
+
 def ligne_rentabilite(libelle, ca, charges):
     resultat = ca - charges if charges is not None else None
     return {'libelle': libelle, 'ca': ca, 'charges': charges, 'resultat': resultat,

@@ -452,6 +452,60 @@ class DemandeCreationViewTests(TestCase):
     def complete_step_two(self):
         return self.client.post(reverse('demande_creation_etape2'), {})
 
+    def test_staff_can_add_missing_tariff_from_exploitation_detail(self):
+        format_support = FormatSupport.objects.create(
+            code='DEMANDE-EXPLOITATION-TARIF',
+            categorie='Standard',
+            dimensions='4m x 3m',
+        )
+        self.panel.format = format_support.code
+        self.panel.save(update_fields=['format'])
+
+        self.assertRedirects(
+            self.complete_step_one(),
+            reverse('demande_creation_etape2'),
+        )
+        self.assertEqual(self.complete_step_two().status_code, 302)
+        demande = DemandeReservation.objects.get()
+        detail_url = reverse('exploitation_detail', kwargs={'pk': demande.exploitation.pk})
+
+        response = self.client.get(detail_url)
+        self.assertTrue(response.context['tarifs_editables'])
+        self.assertTrue(response.context['tarification_form'].table_rows)
+        self.assertEqual(response.context['tarification']['tarifs_lignes'], [])
+        self.assertContains(response, 'Modifier les tarifs')
+        self.assertEqual(response.context['tarification_form'].table_rows[0]['tarif_form'].value(), None)
+
+        form_data = {'action': 'modifier_tarification'}
+        for field_name in response.context['tarification_form'].fields:
+            if field_name.startswith('remise_unite_'):
+                form_data[field_name] = 'pourcentage'
+            elif field_name.startswith('tarif_'):
+                form_data[field_name] = '-1'
+            else:
+                form_data[field_name] = ''
+
+        invalid_response = self.client.post(detail_url, form_data)
+        self.assertEqual(invalid_response.status_code, 200)
+        self.assertTrue(invalid_response.context['tarification_form'].errors)
+        self.assertContains(
+            invalid_response,
+            'id="tarification-demande" class="dr-tarif-disclosure" open',
+        )
+        demande.refresh_from_db()
+        self.assertEqual(demande.prix_faces_par_format, {})
+
+        form_data['tarif_0'] = '12500'
+        response = self.client.post(detail_url, form_data)
+        self.assertRedirects(response, detail_url, fetch_redirect_response=False)
+        demande.refresh_from_db()
+        self.assertEqual(list(demande.prix_faces_par_format.values()), ['12500'])
+        self.assertTrue(
+            demande.exploitation.historique.filter(
+                description='Tarification de la demande modifiée',
+            ).exists(),
+        )
+
     def test_visuel_de_demande_est_conserve_et_telechargeable(self):
         from django.core.files.uploadedfile import SimpleUploadedFile
 

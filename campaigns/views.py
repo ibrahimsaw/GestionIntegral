@@ -7661,6 +7661,7 @@ class DemandeCreationView(StaffDemandeWizardBase):
 def recap_tarification_faces(
     supports, panneaux_confreres, tarifs, remises, frais_par_format,
     prix_affichage, prix_impression, *, formats=None, multiplicateur=1,
+    inclure_tarifs_vides=False,
 ):
     if formats is None:
         formats = FormatSupport.objects.filter(
@@ -7689,7 +7690,8 @@ def recap_tarification_faces(
 
     for (ville, code, _), (quantite, libelle, categories) in sorted(groupes.items(), key=ordre_groupe):
         prix = tarif_par_ville(tarifs, ville, code)
-        if prix in (None, ''):
+        tarif_renseigne = prix not in (None, '')
+        if not tarif_renseigne and not inclure_tarifs_vides:
             continue
         categorie = ' / '.join(categories)
         if ville:
@@ -7697,8 +7699,8 @@ def recap_tarification_faces(
         cle = cle_tarif_ville(ville, code)
         remise = remises.get(cle if cle in tarifs else code)
         try:
-            prix_brut = tarif_mensuel_net(prix, None)
-            prix_net = tarif_mensuel_net(prix_brut, remise)
+            prix_brut = tarif_mensuel_net(prix, None) if tarif_renseigne else Decimal('0.00')
+            prix_net = tarif_mensuel_net(prix_brut, remise) if tarif_renseigne else Decimal('0.00')
         except (InvalidOperation, ValueError):
             prix_brut = prix_net = Decimal('0.00')
         montant = prix_net * quantite * multiplicateur
@@ -7709,7 +7711,7 @@ def recap_tarification_faces(
             'ville': ville,
             'label': libelle,
             'categorie': categorie,
-            'prix': prix_brut,
+            'prix': prix_brut if tarif_renseigne else None,
             'prix_net': prix_net,
             'quantite': quantite,
             'remise': remise,
@@ -8028,12 +8030,13 @@ class DemandeCreationEtape3View(StaffDemandeWizardBase):
         return redirect('demande_creation_etape2')
 
 
-def recap_tarification_demande(demande, *, formats=None):
+def recap_tarification_demande(demande, *, formats=None, inclure_tarifs_vides=False):
     return recap_tarification_faces(
         [face.support for face in demande.faces_souhaitees.all()],
         demande.panneaux_confreres, demande.prix_faces_par_format, demande.remises_faces_par_format,
         demande.frais_faces_par_format, demande.prix_affichage, demande.prix_impression,
         formats=formats, multiplicateur=demande.coefficient_tarification,
+        inclure_tarifs_vides=inclure_tarifs_vides,
     )
 
 

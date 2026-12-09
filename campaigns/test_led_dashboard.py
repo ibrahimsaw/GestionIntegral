@@ -262,6 +262,35 @@ class LedDashboardDataTests(TestCase):
             self.assertIn(f'id="{footer_id}"', html)
             self.assertIn(f'id="{pagination_id}"', html)
         self.assertIn('var LED_TABLE_PAGE_SIZE = 20;', html)
+        self.assertIn('<th>Écran(s)</th><th>Campagne</th>', html)
+        self.assertNotIn('<th class="num">Logs</th>', html)
+        self.assertIn('function groupHistoryCampaigns(rows)', html)
+        self.assertIn('data-led-tab="fiche"', html)
+        self.assertIn("var isAllScreens = screenSelect.value === 'all';", html)
+        self.assertIn('ficheTab.hidden = isAllScreens;', html)
+        self.assertNotIn('<select class="pg-select" id="led-screen"', html)
+        self.assertIn('<input type="hidden" id="led-screen" name="ecran_id"', html)
+        self.assertIn('data-screen-option="all"', html)
+        self.assertIn("screenSelect.dispatchEvent(new Event('change'", html)
+        contract_panel = html.split('data-led-panel="contrats"', 1)[1].split(
+            'data-led-panel="finance"', 1
+        )[0]
+        self.assertIn('class="pg-table pg-contract-table"', contract_panel)
+        self.assertIn(
+            '<th>Contrat</th><th>Client</th><th>Période / statut</th>'
+            '<th class="num">Spots contrat</th><th class="num">Spots programmés</th>'
+            '<th>Package</th><th>Campagnes liées</th>',
+            contract_panel,
+        )
+        self.assertNotIn('Informations du package', contract_panel)
+        self.assertNotIn('data-package-edit', contract_panel)
+        self.assertIn('contract.prix_unitaire_package', html)
+        self.assertNotIn('Solde package', contract_panel)
+        energy_panel = html.split('data-led-panel="energie"', 1)[1].split('</section>', 1)[0]
+        self.assertIn('<th>Écran</th>', energy_panel)
+        self.assertNotIn('<th>État inventaire</th>', energy_panel)
+        self.assertNotIn('<th>Allumage configuré</th>', energy_panel)
+        self.assertNotIn('<th>Extinction configurée</th>', energy_panel)
 
     def test_campaign_type_modal_groups_campaigns_by_type_category_and_period(self):
         today = timezone.localdate()
@@ -914,4 +943,3 @@ class LedDashboardDataTests(TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context['ecran_form_package'].instance, package)
-        self.assertContains(response, 'Agence test')

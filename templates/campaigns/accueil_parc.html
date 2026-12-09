@@ -874,8 +874,28 @@
   .pg-led-form input:focus, .pg-led-form select:focus, .pg-led-form textarea:focus {
     outline: 0; border-color: #86a3f0; box-shadow: 0 0 0 3px rgba(47, 91, 234, .12);
   }
-  .pg-link { border: 0; background: none; padding: 0; margin-top: 4px; color: var(--blue); font-weight: 650; font-size: 11.5px; cursor: pointer; display: block; }
-  .pg-link:hover { text-decoration: underline; }
+  .pg-contract-table { min-width: 900px; }
+  .pg-contract-table td { vertical-align: top; }
+  .pg-contract-meta, .pg-contract-sub { display: block; color: var(--muted); font-size: 11px; }
+  .pg-contract-status { display: inline-flex; align-items: center; padding: 4px 9px; border-radius: 999px; background: #e8f7ef; color: #167447; font-size: 11px; font-weight: 700; white-space: nowrap; }
+  .pg-contract-status.is-archived { background: #f0f2f6; color: #68778e; }
+  .pg-contract-campaign-list summary { color: var(--blue); cursor: pointer; font-weight: 650; }
+  .pg-contract-campaign-list ul { margin: 8px 0 0; padding-left: 18px; }
+  .pg-contract-campaign-list li + li { margin-top: 4px; }
+  .pg-screen-control { flex: 1 0 100%; display: grid; gap: 8px; min-width: 0; }
+  .pg-screen-label { color: #52637c; font-size: 12px; font-weight: 700; }
+  .pg-screen-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
+  .pg-screen-choice {
+    display: flex; min-width: 0; flex-direction: column; align-items: flex-start; gap: 3px;
+    padding: 9px 11px; border: 1px solid #dbe2ee; border-radius: var(--r);
+    background: #fff; color: #52637c; font: inherit; text-align: left; cursor: pointer;
+    transition: border-color .15s, background .15s, color .15s, box-shadow .15s;
+  }
+  .pg-screen-choice:hover { border-color: #aebfe6; background: #f7f9ff; }
+  .pg-screen-choice[aria-pressed="true"] { border-color: var(--blue); background: var(--blue-soft); color: #2349b8; box-shadow: inset 0 0 0 1px var(--blue); }
+  .pg-screen-choice span:first-child { font-size: 12px; font-weight: 700; }
+  .pg-screen-choice span + span { color: var(--muted); font-size: 11px; line-height: 1.3; overflow-wrap: anywhere; }
+  @media (max-width: 480px) { .pg-screen-picker { grid-template-columns: 1fr; } }
 
   /* ── Panneau d'actions rapides (barre du haut) ── */
   .quick-actions-inline .btn { border-radius: 10px; font-weight: 600; box-shadow: var(--shadow-sm); }
@@ -1518,13 +1538,21 @@
         </select>
         <label for="led-date">Date de référence</label>
         <input class="pg-input" id="led-date" type="date" name="ecran_date" value="{{ ecran_date_selectionnee|date:'Y-m-d' }}">
-        <label for="led-screen">Écran</label>
-        <select class="pg-select" id="led-screen" name="ecran_id">
-          <option value="all">Tous les écrans</option>
+        <input type="hidden" id="led-screen" name="ecran_id" value="{{ ecran_id_selectionne|default:'all' }}">
+        <div class="pg-screen-control">
+          <span class="pg-screen-label" id="led-screen-label">Écran</span>
+          <div class="pg-screen-picker" role="group" aria-labelledby="led-screen-label">
+            <button type="button" class="pg-screen-choice{% if not ecran_id_selectionne %} is-active{% endif %}" data-screen-option="all" aria-pressed="{% if not ecran_id_selectionne %}true{% else %}false{% endif %}">
+              <span>Tous les écrans</span>
+            </button>
           {% for ecran in ecran_dashboard_data.ecran_dashboard_screens %}
-            <option value="{{ ecran.id }}" {% if ecran.id|stringformat:"s" == ecran_id_selectionne %}selected{% endif %}>{{ ecran.code }} — {{ ecran.nom }}</option>
+            <button type="button" class="pg-screen-choice{% if ecran.id|stringformat:'s' == ecran_id_selectionne %} is-active{% endif %}" data-screen-option="{{ ecran.id }}" aria-pressed="{% if ecran.id|stringformat:'s' == ecran_id_selectionne %}true{% else %}false{% endif %}">
+              <span>{{ ecran.code }}</span>
+              <span>{{ ecran.nom }}</span>
+            </button>
           {% endfor %}
-        </select>
+          </div>
+        </div>
         <button class="pg-btn is-active" type="submit">Appliquer</button>
       </form>
     </div>
@@ -1641,7 +1669,7 @@
           <button type="button" class="pg-btn" id="led-history-export">Exporter CSV</button>
         </div>
         <div class="pg-table-wrap"><table class="pg-table">
-          <thead><tr><th>Écran</th><th>Campagne</th><th>Client</th><th>Période</th><th>Statut</th><th class="num">Spots programmés · année</th><th class="num">Logs</th><th>Contrat</th></tr></thead>
+          <thead><tr><th>Écran(s)</th><th>Campagne</th><th>Client</th><th>Période</th><th>Statut</th><th class="num">Spots programmés · année</th><th>Contrat</th></tr></thead>
           <tbody id="led-history-rows"></tbody>
         </table></div>
         <div class="pg-tablefoot">
@@ -1652,40 +1680,26 @@
     </section>
 
     <section class="pg-led-panel" data-led-panel="contrats" hidden>
-      <div class="pg-panel">
-        <h2>Contrats associés aux campagnes écran</h2>
-        <p class="pg-desc">Les volumes de spots viennent des contrats et campagnes enregistrés. Les informations de package sont saisies séparément et restent vides tant qu’elles ne sont pas renseignées.</p>
-        <div class="pg-metrics">
-          <div class="pg-metric"><div class="pg-label">Contrats associés</div><div class="pg-num" data-led-kpi="contracts">0</div></div>
-          <div class="pg-metric"><div class="pg-label">Volume contractuel</div><div class="pg-num" data-led-kpi="contract-volume">0</div><div class="pg-foot">Spots définis sur les contrats affichés</div></div>
-          <div class="pg-metric is-green"><div class="pg-label">Diffusions journalisées</div><div class="pg-num" data-led-kpi="contract-logs">0</div><div class="pg-foot">Sur les campagnes associées, année sélectionnée</div></div>
-          <div class="pg-metric is-orange"><div class="pg-label">Solde package</div><div class="pg-num">Non calculé</div><div class="pg-foot">Package et relevé exhaustif non suivis</div></div>
+      <div class="pg-panel pg-led-contracts">
+        <div class="pg-panelhead">
+          <div>
+            <h2>Contrats associés aux campagnes écran</h2>
+            <p class="pg-desc">Synthèse des contrats liés aux campagnes d’écran sur l’année sélectionnée. Les diffusions affichées correspondent aux journaux enregistrés.</p>
+          </div>
         </div>
-        <div class="pg-table-wrap"><table class="pg-table">
-          <thead><tr><th>Référence / contrat</th><th>Client</th><th>Document / type</th><th>Période</th><th>Statut</th><th class="num">Volume contractuel</th><th class="num">Spots programmés</th><th class="num">Logs dans l'année</th><th>Package</th><th>Campagnes liées</th></tr></thead>
+        <div class="pg-metrics is-three">
+          <div class="pg-metric"><div class="pg-label">Contrats associés</div><div class="pg-num" data-led-kpi="contracts">0</div></div>
+          <div class="pg-metric"><div class="pg-label">Volume contractuel</div><div class="pg-num" data-led-kpi="contract-volume">0</div><div class="pg-foot">Spots prévus dans les contrats associés</div></div>
+          <div class="pg-metric is-green"><div class="pg-label">Diffusions journalisées</div><div class="pg-num" data-led-kpi="contract-logs">0</div><div class="pg-foot">Logs enregistrés sur les campagnes associées</div></div>
+        </div>
+        <div class="pg-table-wrap"><table class="pg-table pg-contract-table">
+          <thead><tr><th>Contrat</th><th>Client</th><th>Période / statut</th><th class="num">Spots contrat</th><th class="num">Spots programmés</th><th>Package</th><th>Campagnes liées</th></tr></thead>
           <tbody id="led-contract-rows"></tbody>
         </table></div>
         <div class="pg-tablefoot">
           <span id="led-contract-count"></span>
           <nav class="pg-pagination" id="led-contract-pagination" aria-label="Pagination des contrats"></nav>
         </div>
-        {% if ecran_can_edit %}
-          <div class="pg-panel mt-3">
-            <h3>Enregistrer les informations d’un package</h3>
-            <p class="pg-desc">Agence, annonceur et prix unitaire contractuel. Aucun paiement ne sera présumé à partir de ces données.</p>
-            <form method="post" class="pg-led-form">
-              {% csrf_token %}
-              <input type="hidden" name="led_action" value="package">
-              <input type="hidden" name="led_tab" value="contrats">
-              <input type="hidden" name="ville" value="{{ ville_active }}">
-              <input type="hidden" name="ecran_annee" value="{{ ecran_annee_selectionnee }}">
-              <input type="hidden" name="ecran_date" value="{{ ecran_date_selectionnee|date:'Y-m-d' }}">
-              <input type="hidden" name="ecran_id" value="{{ ecran_id_selectionne }}">
-              {{ ecran_form_package.as_p }}
-              <button class="pg-btn is-active" type="submit">Enregistrer le package</button>
-            </form>
-          </div>
-        {% endif %}
       </div>
     </section>
 
@@ -1744,7 +1758,7 @@
         <h2>Horaires et disponibilité configurés</h2>
         <p class="pg-desc">Plages configurées dans la fiche de chaque écran, à la date de référence.</p>
         <div class="pg-table-wrap"><table class="pg-table">
-          <thead><tr><th>Écran</th><th>État inventaire</th><th>Plages actives</th><th>Allumage configuré</th><th>Extinction configurée</th><th>Puissance (kW)</th><th>Mode de commande</th><th>Intervention (FCFA)</th><th>Seuil (h)</th></tr></thead>
+          <thead><tr><th>Écran</th><th>Plages actives</th><th>Puissance (kW)</th><th>Mode de commande</th><th>Intervention (FCFA)</th><th>Seuil (h)</th></tr></thead>
           <tbody id="led-energy-rows"></tbody>
         </table></div>
         <div class="pg-tablefoot">
@@ -2976,6 +2990,12 @@
       });
     }
     function updateOverview() {
+      var ficheTab = document.querySelector('[data-led-tab="fiche"]');
+      var isAllScreens = screenSelect.value === 'all';
+      ficheTab.hidden = isAllScreens;
+      if (isAllScreens && ficheTab.classList.contains('is-active')) {
+        document.querySelector('[data-led-tab="vue"]').click();
+      }
       var visibleScreens = selectedScreens();
       var visibleCampaigns = selectedCampaigns();
       var visibleContractRows = visibleContracts();
@@ -3352,8 +3372,37 @@
         return !query || (campaign.nom + ' ' + campaign.client + ' ' + campaign.screen_code).toLowerCase().indexOf(query) !== -1;
       });
     }
+    function groupHistoryCampaigns(rows) {
+      var groupedById = Object.create(null);
+      var groupedRows = [];
+      rows.forEach(function (campaign) {
+        var key = String(campaign.campagne_id == null
+          ? 'ligne-' + campaign.ligne_id
+          : campaign.campagne_id);
+        var grouped = groupedById[key];
+        if (!grouped) {
+          grouped = Object.assign({}, campaign, {
+            screen_ids: [],
+            screen_codes: [],
+            spots_programmes: 0,
+            spots_programmes_mois_selectionne: 0
+          });
+          groupedById[key] = grouped;
+          groupedRows.push(grouped);
+        }
+        if (grouped.screen_ids.indexOf(campaign.screen_id) === -1) {
+          grouped.screen_ids.push(campaign.screen_id);
+          grouped.screen_codes.push(campaign.screen_code);
+        }
+        grouped.spots_programmes += Number(campaign.spots_programmes || 0);
+        grouped.spots_programmes_mois_selectionne += Number(
+          campaign.spots_programmes_mois_selectionne || 0
+        );
+      });
+      return groupedRows;
+    }
     function updateHistory(visibleCampaigns) {
-      var rows = filteredHistory(visibleCampaigns);
+      var rows = groupHistoryCampaigns(filteredHistory(visibleCampaigns));
       document.getElementById('led-history-rows').innerHTML = rows.length ? rows.map(function (campaign) {
         var monthIndex = historyMonth.value === 'all'
           ? null
@@ -3363,16 +3412,17 @@
           : campaign.mois_selectionne === monthIndex + 1
             ? number(campaign.spots_programmes_mois_selectionne)
             : '—';
-        var logged = monthIndex === null
-          ? number(campaign.spots_diffuses)
-          : number((campaign.mensuel_diffuse || [])[monthIndex] || 0);
-        return '<tr><td>' + escapeHtml(campaign.screen_code) + '</td><td>' + escapeHtml(campaign.nom) +
+        var screenCell = campaign.screen_codes.length === 1
+          ? escapeHtml(campaign.screen_codes[0])
+          : '<strong>' + campaign.screen_codes.length + ' écrans</strong><span class="pg-sub">' +
+            campaign.screen_codes.map(escapeHtml).join(', ') + '</span>';
+        return '<tr><td>' + screenCell + '</td><td>' + escapeHtml(campaign.nom) +
           '</td><td>' + escapeHtml(campaign.client) + '</td><td>' + dateFr(campaign.date_debut) +
           ' – ' + dateFr(campaign.date_fin) + '</td><td>' + escapeHtml(campaign.statut) +
-          '</td><td class="num">' + scheduled + '</td><td class="num">' +
-          logged + '</td><td>' + escapeHtml(campaign.contrat || '—') + '</td></tr>';
+          '</td><td class="num">' + scheduled + '</td><td>' +
+          escapeHtml(campaign.contrat || '—') + '</td></tr>';
       }).join('') : emptyRow(
-        8,
+        7,
         campaignSearch.value.trim()
           ? 'Aucune campagne ne correspond à la recherche.'
           : 'Aucune campagne écran sur cette période.'
@@ -3440,25 +3490,40 @@
         }, 0)
       );
       document.getElementById('led-contract-rows').innerHTML = rows.length ? rows.map(function (contract) {
+        var campaignsForContract = contract.campagnes || [];
+        var packageNames = [contract.agence, contract.annonceur].filter(Boolean);
+        var campaignList = campaignsForContract.length
+          ? '<details class="pg-contract-campaign-list"><summary>' +
+            number(campaignsForContract.length) + ' campagne' +
+            (campaignsForContract.length > 1 ? 's' : '') + '</summary><ul>' +
+            campaignsForContract.map(function (name) {
+              return '<li>' + escapeHtml(name) + '</li>';
+            }).join('') + '</ul></details>'
+          : 'Aucune campagne';
         return '<tr><td><strong>' + escapeHtml(contract.reference) + '</strong>' +
-          (contract.nom !== contract.reference ? '<span class="pg-sub">' + escapeHtml(contract.nom) + '</span>' : '') +
-          '</td><td>' + escapeHtml(contract.client) + '</td><td>' +
-          escapeHtml(contract.type + ' · ' + contract.type_contrat) +
-          '</td><td>' + dateFr(contract.date_debut) + ' – ' + dateFr(contract.date_fin) +
-          '</td><td>' + (contract.actif ? 'Actif' : 'Inactif / archivé') +
-          '</td><td class="num">' + number(contract.nb_spots) +
-          '</td><td class="num">' + number(contract.spots_programmes) +
-          '</td><td class="num">' + number(contract.spots_diffuses_journalises) +
-          '</td><td>' + escapeHtml(contract.agence || '—') + ' · ' +
-          escapeHtml(contract.annonceur || '—') + '<span class="pg-sub">' +
-          (contract.prix_unitaire_package == null
+          (contract.nom !== contract.reference
+            ? '<span class="pg-contract-meta">' + escapeHtml(contract.nom) + '</span>'
+            : '') +
+          '<span class="pg-contract-sub">' + escapeHtml(contract.type) + ' · ' +
+          escapeHtml(contract.type_contrat) + '</span></td>' +
+          '<td>' + escapeHtml(contract.client) + '</td>' +
+          '<td>' + dateFr(contract.date_debut) + ' – ' + dateFr(contract.date_fin) +
+          '<span class="pg-contract-sub"><span class="pg-contract-status' +
+          (contract.actif ? '' : ' is-archived') + '">' +
+          (contract.actif ? 'Actif' : 'Inactif / archivé') +
+          '</span></span></td>' +
+          '<td class="num"><strong>' + number(contract.nb_spots) + '</strong></td>' +
+          '<td class="num"><strong>' + number(contract.spots_programmes) +
+          '</strong><span class="pg-contract-sub">' +
+          number(contract.spots_diffuses_journalises) + ' logs enregistrés</span></td>' +
+          '<td>' + (packageNames.length
+            ? escapeHtml(packageNames.join(' · '))
+            : '<span class="pg-contract-sub">Non renseigné</span>') +
+          '<span class="pg-contract-sub">' + (contract.prix_unitaire_package == null
             ? 'Prix par spot non renseigné'
             : amount(contract.prix_unitaire_package) + ' FCFA / spot') +
-          '</span><button type="button" class="pg-link" data-package-edit="' +
-          contract.id + '">' + (contract.agence || contract.annonceur
-            ? 'Modifier le package' : 'Renseigner le package') +
-          '</button></td><td>' + escapeHtml(contract.campagnes.join(', ')) + '</td></tr>';
-      }).join('') : emptyRow(10, 'Aucun contrat n’est lié aux campagnes écran de cette période.');
+          '</span></td><td>' + campaignList + '</td></tr>';
+      }).join('') : emptyRow(7, 'Aucun contrat n’est lié aux campagnes écran pour cette période.');
       paginateTable(
         'led-contract-rows',
         'led-contract-count',
@@ -3560,10 +3625,7 @@
       document.getElementById('led-energy-rows').innerHTML = visibleScreens.length
         ? visibleScreens.map(function (screen) {
           return '<tr><td><strong>' + escapeHtml(screen.code) + '</strong><span class="pg-sub">' +
-            escapeHtml(screen.nom) + '</span></td><td>' + escapeHtml(screen.etat) +
-            '</td><td>' + escapeHtml(screen.horaires) + '</td><td>' +
-            escapeHtml(screen.heure_allumage) + '</td><td>' +
-            escapeHtml(screen.heure_extinction) + '</td><td>' +
+            escapeHtml(screen.nom) + '</span></td><td>' + escapeHtml(screen.horaires) + '</td><td>' +
             (screen.puissance_kw == null ? '—' : amount(screen.puissance_kw)) +
             '</td><td>' + escapeHtml(screen.mode_commande || '—') + '</td><td>' +
             (screen.cout_intervention_fcfa == null
@@ -3571,7 +3633,7 @@
             '</td><td>' + (screen.seuil_extinction_heures == null
               ? '—' : amount(screen.seuil_extinction_heures)) + '</td></tr>';
         }).join('')
-        : emptyRow(9, 'Aucun écran ne correspond au filtre.');
+        : emptyRow(6, 'Aucun écran ne correspond au filtre.');
       paginateTable(
         'led-energy-rows',
         'led-energy-count',
@@ -3594,6 +3656,18 @@
         });
       });
     });
+    var screenButtons = document.querySelectorAll('[data-screen-option]');
+    screenButtons.forEach(function (button) {
+      button.addEventListener('click', function () {
+        screenSelect.value = button.dataset.screenOption;
+        screenButtons.forEach(function (item) {
+          var active = item === button;
+          item.classList.toggle('is-active', active);
+          item.setAttribute('aria-pressed', String(active));
+        });
+        screenSelect.dispatchEvent(new Event('change', {bubbles: true}));
+      });
+    });
     screenSelect.addEventListener('change', updateOverview);
     campaignSearch.addEventListener('input', function () {
       updateHistory(selectedCampaigns());
@@ -3602,13 +3676,6 @@
       updateHistory(selectedCampaigns());
     });
     document.getElementById('led-history-export').addEventListener('click', exportHistory);
-    document.getElementById('led-contract-rows').addEventListener('click', function (event) {
-      var button = event.target.closest('[data-package-edit]');
-      if (!button) return;
-      var query = new URLSearchParams(window.location.search);
-      query.set('package_contrat_id', button.dataset.packageEdit);
-      window.location.search = query.toString();
-    });
     yearSelect.addEventListener('change', function () {
       dateInput.value = yearSelect.value + '-01-01';
       historyMonth.value = 'all';

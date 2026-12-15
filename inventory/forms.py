@@ -616,14 +616,14 @@ class MaintenanceForm(forms.ModelForm):
         if support and not equipment:
             if not cleaned_data.get('etat_apres') and nature != Maintenance.Nature.ENTRETIEN:
                 self.add_error('etat_apres', 'Sélectionnez un état pour le support.')
-            if not self.instance.pk and nature != Maintenance.Nature.ENTRETIEN:
+            if not self.instance.pk:
                 state = support.etat
                 if support.type_support == Support.TYPE_PANNEAU:
                     state = support.maintenances.filter(
                         face__isnull=True, equipment__isnull=True,
                     ).exclude(etat_apres='').order_by('-date_intervention', '-pk').values_list('etat_apres', flat=True).first()
                 if Maintenance.bloque_nouveau_rapport(state, nature):
-                    self.add_error('support', 'Terminez le suivi en cours avant de modifier l’état du support.')
+                    self.add_error('support', 'Un suivi est déjà ouvert pour ce support. Continuez ce dossier jusqu’à sa remise en bon état.')
 
         return cleaned_data
 

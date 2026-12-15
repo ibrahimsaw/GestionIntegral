@@ -1779,14 +1779,22 @@ class Maintenance(models.Model):
         AUTRE = 'autre', 'Autre intervention'
 
     nature = models.CharField('Nature du rapport', max_length=12, choices=Nature.choices, blank=True)
+    suivi_etat_initial = models.CharField(
+        max_length=20, choices=Support.ETAT_CHOICES, blank=True,
+        verbose_name="État initial du suivi",
+    )
+    resolue_le = models.DateTimeField(
+        null=True, blank=True, verbose_name="Dossier résolu le",
+    )
+    resolue_par = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+        null=True, blank=True, related_name='maintenances_resolues',
+        verbose_name="Dossier résolu par",
+    )
 
     @classmethod
     def bloque_nouveau_rapport(cls, etat, nature):
-        if etat not in cls.ETATS_SUIVIS or nature == cls.Nature.ENTRETIEN:
-            return False
-        if etat != cls.ETAT_DEPLACEMENT and nature == cls.Nature.DEPLACEMENT:
-            return False
-        return not (etat == cls.ETAT_A_MAINTENIR and nature == cls.Nature.PANNE)
+        return etat in cls.ETATS_SUIVIS
 
     support           = models.ForeignKey(
         Support, on_delete=models.CASCADE,
@@ -1830,6 +1838,17 @@ class Maintenance(models.Model):
         related_name='reparations_commencees',
         verbose_name="Réparation démarrée par",
     )
+    reparee_le = models.DateTimeField(
+        null=True, blank=True, verbose_name="Réparation effectuée le",
+    )
+    reparee_par = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='reparations_effectuees',
+        verbose_name="Réparation effectuée par",
+    )
     description       = models.TextField(
         blank=True,
         verbose_name="Description"
@@ -1857,6 +1876,40 @@ class Maintenance(models.Model):
         if self.face:
             return f"Maintenance {self.support.code} {self.face.label} — {self.date_intervention:%d/%m/%Y}"
         return f"Maintenance {self.support.code} — {self.date_intervention:%d/%m/%Y}"
+
+    @property
+    def active_purchase_orders(self):
+        return [
+            order for order in self.purchase_orders.all()
+            if not order.cancelled_at
+        ]
+
+    @property
+    def depense_totale(self):
+        total = 0
+        has_expense = False
+
+        for amount in (self.cout_deplacement_fcfa, self.cout_reparation_fcfa):
+            if amount is not None:
+                total += amount
+                has_expense = True
+
+        operation = getattr(self, 'equipment_operation', None)
+        if operation:
+            operation_amount = (
+                operation.cost
+                if operation.cost is not None
+                else operation.ordered_amount
+            )
+            if operation_amount is not None:
+                total += operation_amount
+                has_expense = True
+
+        for order in self.active_purchase_orders:
+            total += order.total
+            has_expense = True
+
+        return total if has_expense else None
 
     def clean(self):
         from django.core.exceptions import ValidationError
@@ -2091,7 +2144,15 @@ class Maintenance(models.Model):
         super().delete(*args, **kwargs)  # suppression réelle
 
         if face:
-            face.recalculate_etat()
+            etat_precedent = (
+                Maintenance.objects.filter(face_id=face.pk)
+                .exclude(etat_apres='')
+                .order_by('-date_intervention', '-pk')
+                .values_list('etat_apres', flat=True)
+                .first()
+            )
+            face.etat = etat_precedent or ETAT_BON
+            FacePanneau.objects.filter(pk=face.pk).update(etat=face.etat)
 
             # Recalcule aussi l'état du support parent
             toutes_les_faces = support.faces.all()

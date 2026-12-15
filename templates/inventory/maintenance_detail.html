@@ -13,10 +13,12 @@
       <i class="bi bi-arrow-left" aria-hidden="true"></i>
       <span class="support-topbar-label">Maintenances</span>
     </a>
-    <a href="{% url 'maintenance_create' maintenance.support.pk %}" class="support-topbar-action" title="Nouvelle maintenance">
-      <i class="bi bi-plus-lg" aria-hidden="true"></i>
-      <span class="support-topbar-label">Nouvelle maintenance</span>
-    </a>
+    {% if not maintenance_is_open_incident %}
+      <a href="{% url 'maintenance_create' maintenance.support.pk %}" class="support-topbar-action" title="Nouvelle maintenance">
+        <i class="bi bi-plus-lg" aria-hidden="true"></i>
+        <span class="support-topbar-label">Nouvelle maintenance</span>
+      </a>
+    {% endif %}
     {% if maintenance_can_manage %}
     {% if equipment_operation and equipment_operation.kind != 'constat' and not equipment_operation.order_filename %}
     <a class="support-topbar-action" title="Générer le bon de commande" href="{% url 'screen_order_create' maintenance.support.uuid equipment_operation.pk %}">
@@ -73,10 +75,12 @@
         <span class="dr-kpi-icon"><i class="bi bi-receipt" aria-hidden="true"></i></span>
         <div><span class="dr-kpi-label">Bons de maintenance actifs</span><span class="dr-kpi-value">{{ maintenance_purchase_count }}</span></div>
       </div>
-      <div class="dr-kpi">
-        <span class="dr-kpi-icon"><i class="bi bi-cash-stack" aria-hidden="true"></i></span>
-        <div><span class="dr-kpi-label">Montant des bons actifs</span><span class="dr-kpi-value">{{ maintenance_purchase_total|floatformat:'-2g' }} <small>FCFA</small></span></div>
-      </div>
+      {% if request.user.is_staff_regie_role %}
+        <div class="dr-kpi">
+          <span class="dr-kpi-icon"><i class="bi bi-cash-stack" aria-hidden="true"></i></span>
+          <div><span class="dr-kpi-label">Dépenses totales</span><span class="dr-kpi-value">{% if maintenance_expense_total is not None %}{{ maintenance_expense_total|floatformat:'-2g' }} <small>FCFA</small>{% else %}—{% endif %}</span></div>
+        </div>
+      {% endif %}
       <div class="dr-kpi">
         <span class="dr-kpi-icon bg-secondary-subtle text-secondary-emphasis"><i class="bi bi-slash-circle" aria-hidden="true"></i></span>
         <div><span class="dr-kpi-label">Bons annulés</span><span class="dr-kpi-value">{{ maintenance_purchase_cancelled_count }}</span></div>
@@ -108,7 +112,7 @@
           <span class="dr-step-number" aria-hidden="true">{% if parcours_maintenance.fin %}<i class="bi bi-check-lg"></i>{% else %}3{% endif %}</span>
           <div class="dr-step-content">
             <strong>Remise en service</strong>
-            <small>{% if parcours_maintenance.fin %}{% if parcours_maintenance.fin.pk != maintenance.pk %}<a href="{% url 'maintenance_detail' parcours_maintenance.fin.pk %}">Voir le rapport</a> · {% endif %}{{ parcours_maintenance.fin.date_intervention|date:"d/m/Y à H:i" }}{% else %}À venir{% endif %}</small>
+            <small>{% if parcours_maintenance.fin %}{% if parcours_maintenance.fin.pk != maintenance.pk %}<a href="{% url 'maintenance_detail' parcours_maintenance.fin.pk %}">Voir le rapport</a> · {{ parcours_maintenance.fin.date_intervention|date:"d/m/Y à H:i" }}{% else %}{{ maintenance.resolue_le|date:"d/m/Y à H:i" }}{% endif %}{% else %}À venir{% endif %}</small>
           </div>
         </li>
       </ol>
@@ -293,20 +297,18 @@
             {% endif %}
           </div>
 
-          <!-- Technicien -->
-          <div class="col-12 col-sm-6">
-            <div class="small fw-semibold text-body-secondary mb-1"><i class="bi bi-person-badge me-1" aria-hidden="true"></i>Technicien intervenant</div>
-            {% if maintenance.effectue_par %}
-              <div class="d-flex align-items-center gap-2">
-                <div class="badge rounded-pill text-bg-primary fs-6 p-2">{{ maintenance.effectue_par.get_full_name|default:maintenance.effectue_par.username|slice:":1"|upper }}</div>
-                <div>
-                  <div class="fw-semibold">{{ maintenance.effectue_par.get_full_name|default:maintenance.effectue_par.username }}</div>
-                  <div class="small text-body-secondary">{{ maintenance.effectue_par.get_role_display }}</div>
-                </div>
-              </div>
-            {% else %}
-              <span>Non renseigné</span>
-            {% endif %}
+          <div class="col-12">
+            <div class="small fw-semibold text-body-secondary mb-2"><i class="bi bi-people me-1" aria-hidden="true"></i>Intervenants et actions</div>
+            <dl class="row small mb-0">
+              <dt class="col-sm-4">Signalé par</dt>
+              <dd class="col-sm-8">{% if maintenance.effectue_par %}{{ maintenance.effectue_par.get_full_name|default:maintenance.effectue_par.username }}{% else %}Non renseigné{% endif %} · {{ maintenance.date_intervention|date:"d/m/Y H:i" }}</dd>
+              <dt class="col-sm-4">Réparation démarrée par</dt>
+              <dd class="col-sm-8">{% if maintenance.reparation_commencee_par %}{{ maintenance.reparation_commencee_par.get_full_name|default:maintenance.reparation_commencee_par.username }}{% else %}Non renseigné{% endif %}{% if maintenance.reparation_commencee_le %} · {{ maintenance.reparation_commencee_le|date:"d/m/Y H:i" }}{% endif %}</dd>
+              <dt class="col-sm-4">Réparation effectuée par</dt>
+              <dd class="col-sm-8">{% if maintenance.reparee_par %}{{ maintenance.reparee_par.get_full_name|default:maintenance.reparee_par.username }}{% else %}Non renseigné{% endif %}{% if maintenance.reparee_le %} · {{ maintenance.reparee_le|date:"d/m/Y H:i" }}{% endif %}</dd>
+              <dt class="col-sm-4">Remis en service par</dt>
+              <dd class="col-sm-8">{% if maintenance.resolue_par %}{{ maintenance.resolue_par.get_full_name|default:maintenance.resolue_par.username }}{% else %}Non renseigné{% endif %}{% if maintenance.resolue_le %} · {{ maintenance.resolue_le|date:"d/m/Y H:i" }}{% endif %}</dd>
+            </dl>
           </div>
 
           <!-- Date -->
@@ -352,24 +354,22 @@
 
 
 
+    {% if request.user.is_staff_regie_role %}
     {% if maintenance_purchase_orders or maintenance_has_legacy_costs %}
       <section class="dl-card mb-3" aria-labelledby="maintenance-finances">
         <div class="dl-card-head">
           <h2 id="maintenance-finances" class="h6 fw-bold mb-0"><i class="bi bi-receipt me-2" aria-hidden="true"></i>Dépenses et commandes</h2>
         </div>
-        {% if maintenance_has_legacy_costs %}
         <div class="dr-commercial-group">
           <dl class="dr-commercial-data mt-0">
-            {% if equipment_operation %}
-              <dt>Prestataire</dt><dd>{{ equipment_operation.supplier|default:"Non renseigné" }}</dd>
-              <dt>Bon de commande</dt><dd>{{ equipment_operation.order_reference|default:"Non généré" }}</dd>
-              <dt>Montant commandé</dt><dd>{% if equipment_operation.ordered_amount is not None %}{{ equipment_operation.ordered_amount|floatformat:'-2g' }} FCFA{% else %}—{% endif %}</dd>
-              <dt>Coût final</dt><dd>{% if equipment_operation.cost is not None %}{{ equipment_operation.cost|floatformat:'-2g' }} FCFA{% else %}—{% endif %}</dd>
-            {% else %}
-              <dt>Déplacement</dt><dd>{% if maintenance.cout_deplacement_fcfa is not None %}{{ maintenance.cout_deplacement_fcfa|floatformat:'-2g' }} FCFA{% else %}—{% endif %}</dd>
-              <dt>Réparation</dt><dd>{% if maintenance.cout_reparation_fcfa is not None %}{{ maintenance.cout_reparation_fcfa|floatformat:'-2g' }} FCFA{% else %}—{% endif %}</dd>
-              <dt class="fw-bold">Total renseigné</dt><dd class="fw-bold">{% if total_couts_face is not None %}{{ total_couts_face|floatformat:'-2g' }} FCFA{% else %}—{% endif %}</dd>
-            {% endif %}
+            <dt class="fw-bold">Dépenses totales</dt><dd class="fw-bold">{% if maintenance_expense_total is not None %}{{ maintenance_expense_total|floatformat:'-2g' }} FCFA{% else %}—{% endif %}</dd>
+          </dl>
+        </div>
+        {% if equipment_operation and maintenance_has_legacy_costs %}
+        <div class="dr-commercial-group">
+          <dl class="dr-commercial-data mt-0">
+            <dt>Prestataire</dt><dd>{{ equipment_operation.supplier|default:"Non renseigné" }}</dd>
+            <dt>Bon de commande</dt><dd>{{ equipment_operation.order_reference|default:"Non généré" }}</dd>
           </dl>
         </div>
         {% if equipment_operation.order_filename %}
@@ -380,14 +380,8 @@
           </div>
         {% endif %}
         {% endif %}
-        {% if maintenance_purchase_orders %}
-          <div class="dr-commercial-group">
-            <dl class="dr-commercial-data mt-0">
-              <dt>Total des bons actifs</dt><dd>{{ maintenance_purchase_total|floatformat:'-2g' }} FCFA</dd>
-            </dl>
-          </div>
-        {% endif %}
       </section>
+    {% endif %}
     {% endif %}
 
     <!-- État actuel du support -->

@@ -2795,9 +2795,11 @@ class MaintenanceListView(LoginRequiredMixin, ClientSidePaginationMixin, Sortabl
             'face',
             'effectue_par',
             'reparation_commencee_par',
+            'reparee_par',
+            'resolue_par',
             'equipment',
             'equipment_operation',
-        ).defer('equipment_operation__order_pdf')
+        ).defer('equipment_operation__order_pdf').prefetch_related('purchase_orders')
         if not (self.request.user.is_staff_regie_role or self.request.user.is_technicien_role):
             qs = qs.filter(equipment__isnull=True)
 
@@ -2821,7 +2823,7 @@ class MaintenanceListView(LoginRequiredMixin, ClientSidePaginationMixin, Sortabl
 
         context['kpi_total'] = base_qs.count()
         context['kpi_operationnels'] = base_qs.filter(
-            etat_apres__in=Support.ETATS_OPERATIONNELS,
+            etat_apres=Support.ETAT_BON,
         ).count()
         context['kpi_en_maintenance'] = base_qs.filter(
             etat_apres=Support.ETAT_A_MAINTENIR,
@@ -2840,7 +2842,63 @@ class MaintenanceListView(LoginRequiredMixin, ClientSidePaginationMixin, Sortabl
             if self.request.user.is_technicien
             else set()
         )
+        context['maintenance_open_incident_ids'] = _open_incident_root_ids()
         return context
+
+
+class MaintenanceBulkDeleteView(LoginRequiredMixin, View):
+    """Supprime un ou plusieurs rapports de maintenance, réservé aux admins."""
+
+    def post(self, request, *args, **kwargs):
+        if not request.user.is_admin:
+            raise PermissionDenied
+
+        try:
+            selected_ids = {int(value) for value in request.POST.getlist('selected_ids')}
+        except (TypeError, ValueError):
+            messages.error(request, "La sélection de maintenances est invalide.")
+            return redirect('maintenance_list')
+
+        if not selected_ids:
+            messages.warning(request, "Sélectionnez au moins une intervention à supprimer.")
+            return redirect('maintenance_list')
+
+        maintenances = list(
+            Maintenance.objects.filter(pk__in=selected_ids)
+            .select_related('support')
+            .order_by('pk')
+        )
+        if len(maintenances) != len(selected_ids):
+            messages.error(request, "La sélection contient une intervention inexistante.")
+            return redirect('maintenance_list')
+
+        try:
+            with transaction.atomic():
+                for maintenance in maintenances:
+                    detail = (
+                        f"Suppression du rapport de maintenance #{maintenance.pk} "
+                        f"du support {maintenance.support.code}."
+                    )
+                    maintenance.delete()
+                    log_action(
+                        request,
+                        AuditLog.ACTION_DELETE,
+                        AuditLog.MODULE_INVENTORY,
+                        obj=maintenance,
+                        detail=detail,
+                    )
+        except ProtectedError:
+            messages.error(
+                request,
+                "Suppression annulée : au moins un rapport est lié à des données protégées.",
+            )
+            return redirect('maintenance_list')
+
+        messages.success(
+            request,
+            f"{len(maintenances)} rapport(s) de maintenance supprimé(s).",
+        )
+        return redirect('maintenance_list')
 
 
 def _maintenance_management_queryset(user):
@@ -2888,6 +2946,8 @@ class MaintenanceDetailView(LoginRequiredMixin, DetailView):
             'face',
             'effectue_par',
             'reparation_commencee_par',
+            'reparee_par',
+            'resolue_par',
         )
         if not (self.request.user.is_staff_regie_role or self.request.user.is_technicien_role):
             qs = qs.filter(equipment__isnull=True)
@@ -2907,6 +2967,8 @@ class MaintenanceDetailView(LoginRequiredMixin, DetailView):
             context['maintenance_purchase_count'] = len(active_orders)
             context['maintenance_purchase_cancelled_count'] = len(orders) - len(active_orders)
             context['maintenance_purchase_total'] = sum(order.total for order in active_orders)
+        if self.request.user.is_staff_regie_role:
+            context['maintenance_expense_total'] = maintenance.depense_totale
         if self.request.user.is_staff_regie_role and maintenance.face_id:
             couts = (maintenance.cout_deplacement_fcfa, maintenance.cout_reparation_fcfa)
             context['total_couts_face'] = (
@@ -2914,23 +2976,31 @@ class MaintenanceDetailView(LoginRequiredMixin, DetailView):
                 if any(cout is not None for cout in couts)
                 else None
             )
-        context['maintenance_has_legacy_costs'] = context.get('total_couts_face') is not None
+        context['maintenance_has_legacy_costs'] = (
+            self.request.user.is_staff_regie_role
+            and any(
+                amount is not None
+                for amount in (
+                    maintenance.cout_deplacement_fcfa,
+                    maintenance.cout_reparation_fcfa,
+                )
+            )
+        )
         if maintenance.equipment_id:
             context['equipment_operation'] = maintenance.equipment_operation
             operation = context['equipment_operation']
             context['maintenance_has_legacy_costs'] = bool(
-                operation and (operation.order_filename or operation.cost is not None)
+                self.request.user.is_staff_regie_role
+                and operation
+                and (
+                    operation.order_filename
+                    or operation.cost is not None
+                    or operation.ordered_amount is not None
+                )
             )
             context['etat_actuel'] = maintenance.etat_apres
             context['etat_actuel_label'] = maintenance.get_etat_apres_display()
             return context
-        context['maintenance_can_quick_repair'] = (
-            context['maintenance_can_manage']
-            and maintenance.etat_apres in (
-                Maintenance.ETAT_PANNE,
-                Maintenance.ETAT_A_MAINTENIR,
-            )
-        )
         element = maintenance.face or maintenance.support
         context['etat_actuel'] = element.etat
         context['etat_actuel_label'] = element.get_etat_display()
@@ -2938,6 +3008,14 @@ class MaintenanceDetailView(LoginRequiredMixin, DetailView):
         incident_root = _get_open_incident_root(maintenance)
         context['maintenance_is_open_incident'] = (
             incident_root is not None and incident_root.pk == maintenance.pk
+        )
+        context['maintenance_can_quick_repair'] = (
+            context['maintenance_can_manage']
+            and context['maintenance_is_open_incident']
+            and maintenance.etat_apres in (
+                Maintenance.ETAT_PANNE,
+                Maintenance.ETAT_A_MAINTENIR,
+            )
         )
         context['maintenance_can_finish_move'] = (
             maintenance.etat_apres == Maintenance.ETAT_DEPLACEMENT
@@ -2958,6 +3036,9 @@ class MaintenanceDetailView(LoginRequiredMixin, DetailView):
 
 
 def _maintenance_incident_period(maintenance):
+    if maintenance.suivi_etat_initial in Maintenance.ETATS_SUIVIS and maintenance.resolue_le:
+        return {'debut': maintenance, 'fin': maintenance}
+
     events = Maintenance.objects.filter(
         support_id=maintenance.support_id,
         face_id=maintenance.face_id,
@@ -3075,6 +3156,9 @@ class MaintenanceCreateView(LoginRequiredMixin, CreateView):
         if self.request.user.is_technicien:
             form.instance.effectue_par = self.request.user
 
+        if form.instance.etat_apres in Maintenance.ETATS_SUIVIS:
+            form.instance.suivi_etat_initial = form.instance.etat_apres
+
         with transaction.atomic():
             response = super().form_valid(form)
             form.save_equipment_operation(self.object)
@@ -3152,6 +3236,21 @@ class MaintenanceUpdateView(LoginRequiredMixin, UpdateView):
 
     def form_valid(self, form):
         old_maintenance = Maintenance.objects.get(pk=self.object.pk)
+        if not form.instance.suivi_etat_initial and old_maintenance.etat_apres in Maintenance.ETATS_SUIVIS:
+            form.instance.suivi_etat_initial = old_maintenance.etat_apres
+        if form.instance.etat_apres in Maintenance.ETATS_SUIVIS:
+            form.instance.resolue_le = None
+            form.instance.resolue_par = None
+        elif (
+            form.instance.etat_apres == Maintenance.ETAT_BON
+            and old_maintenance.etat_apres in Maintenance.ETATS_SUIVIS
+        ):
+            now = timezone.now()
+            if not old_maintenance.reparee_par_id:
+                form.instance.reparee_le = now
+                form.instance.reparee_par = self.request.user
+            form.instance.resolue_le = now
+            form.instance.resolue_par = self.request.user
         with transaction.atomic():
             response = super().form_valid(form)
             form.save_equipment_operation(self.object)
@@ -3169,8 +3268,13 @@ class MaintenanceUpdateView(LoginRequiredMixin, UpdateView):
                 'photo',
                 'reparation_commencee_le',
                 'reparation_commencee_par',
+                'reparee_le',
+                'reparee_par',
                 'cout_deplacement_fcfa',
                 'cout_reparation_fcfa',
+                'suivi_etat_initial',
+                'resolue_le',
+                'resolue_par',
             ],
         )
         action = (
@@ -3205,7 +3309,7 @@ class MaintenanceUpdateView(LoginRequiredMixin, UpdateView):
 
 
 class MaintenanceQuickRepairView(LoginRequiredMixin, View):
-    """Enregistre automatiquement une réparation pour un support ou une face en panne."""
+    """Enregistre l'avancement sur le dossier existant d'un support ou d'une face."""
 
     def post(self, request, pk):
         queryset = _maintenance_management_queryset(request.user).select_related(
@@ -3235,7 +3339,8 @@ class MaintenanceQuickRepairView(LoginRequiredMixin, View):
             Maintenance.ETAT_A_MAINTENIR,
             Maintenance.ETAT_PANNE,
         }:
-            etat_apres = Maintenance.ETAT_BON
+            messages.error(request, "L'état sélectionné n'est pas valide.")
+            return redirect('maintenance_detail', pk=maintenance.pk)
         if etat_apres == etat_actuel:
             messages.error(request, "L'état choisi est déjà l'état actuel de cet élément.")
             return redirect('maintenance_detail', pk=maintenance.pk)
@@ -3248,71 +3353,65 @@ class MaintenanceQuickRepairView(LoginRequiredMixin, View):
             description = f"Réparation effectuée — Remise en service opérationnel suite à l'intervention #{maintenance.pk}{face_info}"
 
         photo = request.FILES.get('photo')
-
-        date_str = request.POST.get('date_intervention')
-        if date_str:
-            try:
-                date_intervention = datetime.fromisoformat(date_str)
-                if timezone.is_naive(date_intervention):
-                    date_intervention = timezone.make_aware(date_intervention)
-            except Exception:
-                date_intervention = timezone.now()
+        old_maintenance = Maintenance.objects.get(pk=maintenance.pk)
+        now = timezone.now()
+        maintenance.suivi_etat_initial = (
+            maintenance.suivi_etat_initial or maintenance.etat_apres or etat_actuel
+        )
+        maintenance.etat_apres = etat_apres
+        maintenance.description = '\n\n'.join(
+            part for part in (
+                maintenance.description,
+                f"[Suivi du {timezone.localtime(now).strftime('%d/%m/%Y à %H:%M')} — "
+                f"{request.user.get_full_name() or request.user.username}] {description}",
+            )
+            if part
+        )
+        if photo:
+            maintenance.photo = photo
+        if not maintenance.reparee_par_id:
+            maintenance.reparee_le = now
+            maintenance.reparee_par = request.user
+        if etat_apres == Maintenance.ETAT_BON:
+            maintenance.resolue_le = now
+            maintenance.resolue_par = request.user
         else:
-            date_intervention = timezone.now()
-
-        nouvelle = Maintenance.objects.create(
-            support=support,
-            face=face,
-            effectue_par=request.user,
-            date_intervention=date_intervention,
-            etat_apres=etat_apres,
-            nature=Maintenance.Nature.PANNE if etat_apres == Maintenance.ETAT_PANNE else '',
-            description=description,
-            photo=photo,
+            maintenance.resolue_le = None
+            maintenance.resolue_par = None
+        maintenance.save(update_fields=[
+            'suivi_etat_initial',
+            'etat_apres',
+            'description',
+            'photo',
+            'reparee_le',
+            'reparee_par',
+            'resolue_le',
+            'resolue_par',
+        ])
+        changes = log_changes(
+            old_maintenance,
+            maintenance,
+            [
+                'suivi_etat_initial',
+                'etat_apres',
+                'description',
+                'photo',
+                'reparee_le',
+                'reparee_par',
+                'resolue_le',
+                'resolue_par',
+            ],
         )
         log_action(
             request,
             AuditLog.ACTION_ETAT_CHANGE,
             AuditLog.MODULE_INVENTORY,
-            obj=nouvelle,
+            obj=maintenance,
             detail=(
-                f"Avancement enregistré pour l'intervention #{maintenance.pk} "
+                f"Avancement enregistré sur le dossier #{maintenance.pk} "
                 f"sur {support.code}."
             ),
-            changes={
-                'intervention_source': {
-                    'avant': '',
-                    'apres': str(maintenance.pk),
-                },
-                'support': {
-                    'avant': '',
-                    'apres': support.code,
-                },
-                'face': {
-                    'avant': '',
-                    'apres': face.label if face else '',
-                },
-                'effectue_par': {
-                    'avant': '',
-                    'apres': str(request.user),
-                },
-                'date_intervention': {
-                    'avant': '',
-                    'apres': date_intervention.isoformat(),
-                },
-                'etat_element': {
-                    'avant': etat_actuel,
-                    'apres': etat_apres,
-                },
-                'description': {
-                    'avant': '',
-                    'apres': description,
-                },
-                'photo': {
-                    'avant': '',
-                    'apres': nouvelle.photo.name if nouvelle.photo else '',
-                },
-            },
+            changes=changes,
         )
 
         label_etat = {
@@ -3322,9 +3421,9 @@ class MaintenanceQuickRepairView(LoginRequiredMixin, View):
         }.get(etat_apres, 'opérationnel')
         messages.success(
             request,
-            f"Avancement enregistré avec succès pour {support.code}{f' (Face {face.label})' if face else ''} ! Le statut est maintenant {label_etat}."
+            f"Avancement enregistré sur le même dossier pour {support.code}{f' (Face {face.label})' if face else ''} ! Le statut est maintenant {label_etat}."
         )
-        return redirect('maintenance_detail', pk=nouvelle.pk)
+        return redirect('maintenance_detail', pk=maintenance.pk)
 
 
 class MaintenanceStartRepairView(LoginRequiredMixin, View):

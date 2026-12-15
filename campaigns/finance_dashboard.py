@@ -4,10 +4,10 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from django import forms
-from django.db.models import Case, Exists, F, OuterRef, Q, Sum, When
+from django.db.models import Case, Exists, F, OuterRef, Prefetch, Q, Sum, When
 from django.utils import timezone
 
-from inventory.models import FacePanneau, FormatSupport, Maintenance, Support
+from inventory.models import FacePanneau, FormatSupport, Maintenance, MaintenancePurchaseOrder, Support
 
 from .charges_faces import montant_taxe_face, regles_taxe_par_format, taxe_sur_periode, taxes_ecrans_sur_periodes
 from .exploitation_models import Amortissement, ChargeExploitation, Exploitation, FactureClient
@@ -87,8 +87,10 @@ def periode_finance(filtres, aujourdhui):
     return date(annee, debut, 1), date(annee, fin, monthrange(annee, fin)[1])
 
 
-def campagnes_finance(filtres):
-    campagnes = Campagne.objects.filter(est_mere=False).exclude(statut=Campagne.STATUT_ANNULEE).select_related('client', 'agence')
+def campagnes_finance(filtres, inclure_annulees=False):
+    campagnes = Campagne.objects.filter(est_mere=False).select_related('client', 'agence')
+    if not inclure_annulees:
+        campagnes = campagnes.exclude(statut=Campagne.STATUT_ANNULEE)
     client = filtres.get('client')
     if client:
         campagnes = campagnes.filter(agence=client) if client.type_entite == Client.TYPE_AGENCE else campagnes.filter(client=client)
@@ -561,10 +563,26 @@ def charges_inventaire(supports, debut, fin):
         taxes.append(montant)
         par_support[pk] += montant or 0
 
-    depenses = Maintenance.objects.filter(support__in=supports, date_intervention__date__range=(debut, fin))
-    totaux_interventions = depenses.aggregate(deplacement=Sum('cout_deplacement_fcfa'), reparation=Sum('cout_reparation_fcfa'))
-    for support_id, deplacement, reparation in depenses.values_list('support_id', 'cout_deplacement_fcfa', 'cout_reparation_fcfa'):
-        par_support[support_id] += (deplacement or 0) + (reparation or 0)
+    depenses = Maintenance.objects.filter(
+        support__in=supports,
+        date_intervention__date__range=(debut, fin),
+    ).select_related('equipment_operation').defer(
+        'equipment_operation__order_pdf',
+    ).prefetch_related(
+        Prefetch(
+            'purchase_orders',
+            queryset=MaintenancePurchaseOrder.objects.filter(cancelled_at__isnull=True),
+        )
+    )
+    total_interventions = Decimal('0')
+    has_interventions = False
+    for intervention in depenses:
+        montant = intervention.depense_totale
+        if montant is None:
+            continue
+        total_interventions += montant
+        par_support[intervention.support_id] += montant
+        has_interventions = True
     electricite = maintenance_led = autres_led = None
     for bilan in EcranBilanMensuel.objects.filter(ecran__support_id__in=ecrans, annee__range=(debut.year, fin.year)).select_related('ecran'):
         debut_mois = date(bilan.annee, bilan.mois, 1)
@@ -582,7 +600,7 @@ def charges_inventaire(supports, debut, fin):
         maintenance_led = ajouter(maintenance_led, valeurs['maintenance'])
         autres_led = ajouter(autres_led, valeurs['autres'])
         par_support[bilan.ecran.support_id] += sum((v or 0 for v in valeurs.values()), Decimal('0'))
-    interventions = sum(montant or 0 for montant in totaux_interventions.values()) if any(montant is not None for montant in totaux_interventions.values()) else None
+    interventions = total_interventions if has_interventions else None
     led = [montant for montant in (electricite, maintenance_led, autres_led) if montant is not None]
     return {
         'taxes': sum(montant or 0 for montant in taxes) if any(montant is not None for montant in taxes) else None,
@@ -595,10 +613,12 @@ def charges_inventaire(supports, debut, fin):
 
 
 def prestations_par_mois(bons, annee, reference):
-    """Montants d'impression et de pose réalisés, mois par mois (index 1 à 12)."""
+    """Montants des commandes d'impression et de pose, par mois d'émission."""
     mois = {numero: {'impression': Decimal('0'), 'pose': Decimal('0')} for numero in range(1, 13)}
-    for bon in bons.filter(termine_le__range=(date(annee, 1, 1), min(reference, date(annee, 12, 31)))).defer('pdf').prefetch_related('lignes'):
-        mois[bon.termine_le.month][bon.nature] += bon.montant_realise
+    for bon in bons.filter(
+        emis_le__date__range=(date(annee, 1, 1), min(reference, date(annee, 12, 31))),
+    ).defer('pdf').prefetch_related('lignes'):
+        mois[bon.emis_le.month][bon.nature] += bon.total
     return mois
 
 
@@ -609,7 +629,7 @@ def composer_charges(inventaire, prestations, manuelles):
         ('Taxes municipales', inventaire.get('taxes')),
         ('Amortissements', manuelles['amortissements']),
         ('Impression', prestations['impression']),
-        ('Pose et dépose', prestations['pose']),
+        ('Pose', prestations['pose']),
         ('Location confrères', manuelles['location_confreres']),
         ('Électricité LED', inventaire.get('electricite')),
         ('Maintenance et entretien', (inventaire.get('interventions') or 0) + (inventaire.get('maintenance_led') or 0)

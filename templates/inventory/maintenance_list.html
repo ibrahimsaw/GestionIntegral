@@ -57,7 +57,6 @@
     
     {# Filtres rapides par statut #}
     <div class="dl-tabs">
-      <span class="small text-muted fw-bold me-2" style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.5px;">Statut :</span>
       <a href="?{% if request.GET.support %}support={{ request.GET.support }}&{% endif %}{% if request.GET.face %}face={{ request.GET.face }}&{% endif %}{% if request.GET.technicien %}technicien={{ request.GET.technicien }}&{% endif %}"
          class="dl-tab {% if not request.GET.etat %}is-active{% endif %}">
         <i class="bi bi-grid-fill"></i>Tous
@@ -163,61 +162,63 @@
 {# ── LISTE DES INTERVENTIONS (TABLEAU) ── #}
 {# ═══════════════════════════════════════════ #}
 {% if maintenances %}
+<form method="post" action="{% url 'maintenance_bulk_delete' %}" id="maintenance-bulk-delete-form">
+{% csrf_token %}
 <div data-client-pagination data-page-size="20">
 <div class="dl-card">
   <div class="dl-card-head flex-wrap gap-2">
     <div class="d-flex align-items-center gap-2">
+      {% if request.user.is_admin %}
+        <input type="checkbox" id="maintenance-select-all" class="form-check-input mt-0" title="Tout sélectionner">
+      {% endif %}
       <h2 class="h6 mb-0 fw-bold text-dark">Interventions et incidents</h2>
       <span class="dl-count">
         {{ page_obj.paginator.count }} résultat{{ page_obj.paginator.count|pluralize }}
       </span>
     </div>
-    <span class="text-muted small">
-      <i class="bi bi-info-circle me-1"></i>Cliquez sur un code pour consulter la fiche du support
-    </span>
+    <div class="d-flex align-items-center gap-2">
+      {% if request.user.is_admin %}
+        <button type="submit" id="maintenance-delete-selected" class="btn btn-sm btn-outline-danger" disabled
+                onclick="return confirm('Supprimer définitivement les interventions sélectionnées ?')">
+          <i class="bi bi-trash me-1" aria-hidden="true"></i>Supprimer la sélection
+        </button>
+      {% endif %}
+    </div>
   </div>
 
   <div class="table-responsive">
     <table class="table dl-table mb-0 align-middle">
       <thead>
         <tr>
+          {% if request.user.is_admin %}<th class="ps-3" style="width:2.5rem"></th>{% endif %}
           <th class="ps-4">Support & Emplacement</th>
-          <th>Face / Écran</th>
           <th>Date & Heure</th>
-          <th>Technicien</th>
-          <th>État résultant</th>
-          <th>Constat & Rapport</th>
+          <th>État signalé</th>
+          <th>Progression</th>
+          {% if request.user.is_staff_regie_role %}<th>Dépenses</th>{% endif %}
           <th class="text-end pe-4">Actions</th>
         </tr>
       </thead>
       <tbody data-client-pagination-group>
         {% for m in maintenances %}
         <tr data-client-page-item class="dl-row {% if m.etat_apres == 'bon' %}dl-st-validee{% elif m.etat_apres == 'panne' %}dl-st-refusee{% else %}dl-st-nouvelle{% endif %}">
+          {% if request.user.is_admin %}
+            <td class="ps-3">
+              <input type="checkbox" name="selected_ids" value="{{ m.pk }}" class="form-check-input mt-0 maintenance-select-item" aria-label="Sélectionner l’intervention {{ m.pk }}">
+            </td>
+          {% endif %}
           <!-- Support -->
           <td>
             <a href="{% url 'support_detail' m.support.uuid %}" class="dl-ref">
               {{ m.support.code }}
             </a>
             <div class="fw-semibold text-dark small mt-1">{{ m.support.nom }}</div>
+            {% if m.nature %}<div class="small text-muted">{{ m.get_nature_display }}</div>{% endif %}
             {% if m.equipment_id %}<div class="small">{{ m.equipment }} · {{ m.equipment_operation.get_kind_display }}</div>{% endif %}
             {% if m.support.ville %}
               <div class="text-muted" style="font-size: 0.72rem;">
                 <i class="bi bi-geo-alt me-1"></i>{{ m.support.quartier|default:"" }}{% if m.support.quartier and m.support.ville %}, {% endif %}{{ m.support.ville }}
               </div>
-            {% endif %}
-          </td>
-
-          <!-- Face -->
-          <td>
-            {% if m.face %}
-              <span class="mx-face-badge">Face {{ m.face.label }}</span>
-              {% if m.face.orientation %}
-                <div class="text-muted small mt-1" style="font-size:0.68rem;">{{ m.face.orientation }}</div>
-              {% endif %}
-            {% else %}
-              <span class="badge bg-light text-secondary border font-monospace" style="font-size: 0.72rem;">
-                Support complet
-              </span>
             {% endif %}
           </td>
 
@@ -231,30 +232,18 @@
             </div>
           </td>
 
-          <!-- Technicien -->
+          <!-- État signalé -->
           <td>
-            {% if m.effectue_par %}
-              <div class="d-flex align-items-center gap-2">
-                <div class="mx-avatar">
-                  {% with name=m.effectue_par.get_full_name|default:m.effectue_par.username %}
-                  {{ name|slice:":1"|upper }}
-                  {% endwith %}
-                </div>
-                <div>
-                  <div class="fw-bold text-dark" style="font-size:0.83rem;">
-                    {{ m.effectue_par.get_full_name|default:m.effectue_par.username }}
-                  </div>
-                  <div class="text-muted" style="font-size:0.7rem;">
-                    {{ m.effectue_par.get_role_display|default:"Technicien" }}
-                  </div>
-                </div>
-              </div>
+            {% if m.suivi_etat_initial %}
+              <span class="badge bg-light text-dark border">{{ m.get_suivi_etat_initial_display }}</span>
+            {% elif m.etat_apres %}
+              <span class="badge bg-light text-dark border">{{ m.get_etat_apres_display }}</span>
             {% else %}
               <span class="text-muted">—</span>
             {% endif %}
           </td>
 
-          <!-- État résultant -->
+          <!-- Progression -->
           <td>
             {% if m.etat_apres == 'bon' %}
               <span class="badge bs-disponible">
@@ -275,27 +264,24 @@
             {% endif %}
           </td>
 
-          <!-- Description -->
-          <td>
-            {% if m.nature %}<div class="small fw-semibold mb-1">{{ m.get_nature_display }}</div>{% endif %}
-            <div class="text-dark text-truncate" style="max-width:260px; font-size:0.82rem;" title="{{ m.description }}">
-              {{ m.description|default:"Intervention technique de routine" }}
-            </div>
-            {% if m.photo %}
-              <div class="mt-1">
-                <span class="badge bg-primary-subtle text-primary border border-primary-subtle" style="font-size:0.68rem;">
-                  <i class="bi bi-image me-1"></i>Photo jointe
-                </span>
-              </div>
+          {% if request.user.is_staff_regie_role %}
+          <td class="small text-nowrap">
+            {% if m.depense_totale is not None %}
+              <span class="fw-semibold">{{ m.depense_totale|floatformat:'-2g' }} FCFA</span>
+            {% else %}
+              <span class="text-muted">—</span>
             {% endif %}
           </td>
+          {% endif %}
 
           <!-- Actions -->
           <td class="text-end pe-4">
             <div class="d-inline-flex gap-1 justify-content-end">
-              <a href="{% url 'maintenance_create' m.support.pk %}" class="btn btn-sm btn-outline-warning btn-action-icon" title="Enregistrer une nouvelle maintenance pour ce support">
-                <i class="bi bi-plus-lg"></i>
-              </a>
+              {% if m.pk not in maintenance_open_incident_ids %}
+                <a href="{% url 'maintenance_create' m.support.pk %}" class="btn btn-sm btn-outline-warning btn-action-icon" title="Enregistrer une nouvelle maintenance pour ce support">
+                  <i class="bi bi-plus-lg"></i>
+                </a>
+              {% endif %}
               <a href="{% url 'maintenance_detail' m.pk %}" class="btn btn-sm btn-outline-primary btn-action-icon" title="Voir le détail de l'intervention">
                 <i class="bi bi-eye"></i>
               </a>
@@ -318,6 +304,7 @@
   <div data-client-pagination-controls></div>
 </div>
 </div>
+</form>
 
 {% else %}
 <div class="dl-card">
@@ -326,18 +313,51 @@
       <i class="bi bi-tools text-muted d-block mb-3" style="font-size: 2.5rem; opacity: 0.4;"></i>
       <h6 class="fw-bold text-dark mb-1">Aucune intervention enregistrée</h6>
       <p class="text-muted small mb-3">Aucune maintenance ne correspond à vos critères de recherche actuels.</p>
-      {% if request.GET.support or request.GET.face or request.GET.etat or request.GET.technicien %}
-      <a href="{% url 'maintenance_list' %}" class="btn btn-outline-primary btn-sm px-3">
-        <i class="bi bi-arrow-counterclockwise me-1"></i>Réinitialiser les filtres
-      </a>
-      {% else %}
       <a href="{% url 'maintenance_create' %}" class="btn btn-primary btn-sm px-3">
-        <i class="bi bi-plus-lg me-1"></i>Créer la première maintenance
+        <i class="bi bi-plus-lg me-1"></i>Ajouter une intervention
       </a>
-      {% endif %}
     </div>
   </div>
 </div>
 {% endif %}
 </div>
+{% endblock %}
+
+{% block extra_js %}
+{{ block.super }}
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    const selectAll = document.getElementById('maintenance-select-all');
+    const deleteButton = document.getElementById('maintenance-delete-selected');
+    const checkboxes = Array.from(document.querySelectorAll('.maintenance-select-item'));
+    if (!deleteButton || !checkboxes.length) return;
+
+    function updateSelection() {
+      const selectedCount = checkboxes.filter((checkbox) => checkbox.checked).length;
+      deleteButton.disabled = selectedCount === 0;
+      if (selectAll) {
+        const visibleCheckboxes = checkboxes.filter((checkbox) => {
+          const row = checkbox.closest('[data-client-page-item]');
+          return !row || row.style.display !== 'none';
+        });
+        const visibleSelected = visibleCheckboxes.filter((checkbox) => checkbox.checked).length;
+        selectAll.checked = visibleCheckboxes.length > 0 && visibleSelected === visibleCheckboxes.length;
+        selectAll.indeterminate = visibleSelected > 0 && visibleSelected < visibleCheckboxes.length;
+      }
+    }
+
+    checkboxes.forEach((checkbox) => checkbox.addEventListener('change', updateSelection));
+    if (selectAll) {
+      selectAll.addEventListener('change', function () {
+        checkboxes.forEach((checkbox) => {
+          const row = checkbox.closest('[data-client-page-item]');
+          if (!row || row.style.display !== 'none') checkbox.checked = selectAll.checked;
+        });
+        updateSelection();
+      });
+    }
+    document.addEventListener('client-pagination-page-changed', updateSelection);
+    updateSelection();
+  });
+</script>
 {% endblock %}

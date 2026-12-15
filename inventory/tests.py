@@ -33,6 +33,7 @@ from inventory.models import (
     FormatSupport,
     Marche,
     Maintenance,
+    MaintenancePurchaseOrder,
     ObjectifSpotsEcranAnnuel,
     ScreenEquipment,
     ScreenOperation,
@@ -814,16 +815,22 @@ class RepairStartTrackingTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 302)
-        progress = Maintenance.objects.exclude(pk=maintenance.pk).get(support=support)
+        maintenance.refresh_from_db()
+        self.assertEqual(Maintenance.objects.filter(support=support).count(), 1)
         progress_audit = AuditLog.objects.get(
             user=technician,
             action=AuditLog.ACTION_ETAT_CHANGE,
-            object_id=progress.pk,
+            object_id=maintenance.pk,
         )
         self.assertEqual(
-            progress_audit.changes['etat_element'],
+            progress_audit.changes['etat_apres'],
             {'avant': Support.ETAT_PANNE, 'apres': Support.ETAT_BON},
         )
+        self.assertEqual(maintenance.etat_apres, Support.ETAT_BON)
+        self.assertEqual(maintenance.reparee_par, technician)
+        self.assertIsNotNone(maintenance.reparee_le)
+        self.assertEqual(maintenance.resolue_par, technician)
+        self.assertIsNotNone(maintenance.resolue_le)
 
         second_support = Support.objects.create(
             code='MAINTENANCE-AUDIT-START',
@@ -1002,12 +1009,14 @@ class RepairStartTrackingTests(TestCase):
             },
         )
         self.assertEqual(response.status_code, 302)
-        progress = Maintenance.objects.exclude(pk=maintenance.pk).get(support=support)
-        self.assertEqual(progress.effectue_par, technician)
-        self.assertEqual(progress.etat_apres, Support.ETAT_BON)
+        maintenance.refresh_from_db()
+        self.assertEqual(Maintenance.objects.filter(support=support).count(), 1)
+        self.assertEqual(maintenance.etat_apres, Support.ETAT_BON)
+        self.assertEqual(maintenance.resolue_par, technician)
         self.assertEqual(
-            progress.description,
-            'Réparation terminée par le technicien repreneur',
+            maintenance.description.splitlines()[-1],
+            '[Suivi du ' + timezone.localtime(maintenance.resolue_le).strftime('%d/%m/%Y à %H:%M') +
+            ' — ' + technician.username + '] Réparation terminée par le technicien repreneur',
         )
 
     def test_technician_can_start_an_unassigned_open_repair(self):
@@ -1138,18 +1147,39 @@ class PreventiveMaintenanceStateTests(TestCase):
         self.assertContains(form, 'id="bloc-etat-global" hidden')
         payload = {'support': panel.pk, 'effectue_par': user.pk, 'date_intervention': '2026-10-24T10:00'}
 
-        for nature, expected in (
-            (Maintenance.Nature.CONSTAT, Support.ETAT_A_MAINTENIR),
-            (Maintenance.Nature.ENTRETIEN, Support.ETAT_A_MAINTENIR),
-            (Maintenance.Nature.DEPLACEMENT, Support.ETAT_DEPLACEMENT),
-        ):
+        response = self.client.post(
+            url,
+            {**payload, 'nature': Maintenance.Nature.CONSTAT},
+        )
+        self.assertEqual(response.status_code, 302)
+        signal = panel.maintenances.get(nature=Maintenance.Nature.CONSTAT)
+        for nature in (Maintenance.Nature.ENTRETIEN, Maintenance.Nature.PANNE):
             with self.subTest(nature=nature):
                 response = self.client.post(url, {**payload, 'nature': nature})
-                self.assertEqual(response.status_code, 302, str(response.context and response.context['form'].errors))
-                panel.refresh_from_db()
-                self.assertEqual(panel.etat, expected)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(panel.maintenances.count(), 1)
 
+        self.client.post(
+            reverse('maintenance_quick_repair', args=[signal.pk]),
+            {'etat_apres': Support.ETAT_BON, 'description': 'Signalement résolu'},
+        )
+        panel.refresh_from_db()
+        self.assertEqual(panel.etat, Support.ETAT_BON)
+        self.assertEqual(panel.maintenances.count(), 1)
+
+        response = self.client.post(
+            url,
+            {**payload, 'nature': Maintenance.Nature.ENTRETIEN},
+        )
+        self.assertEqual(response.status_code, 302)
         self.assertEqual(panel.maintenances.get(nature=Maintenance.Nature.ENTRETIEN).etat_apres, '')
+
+        response = self.client.post(
+            url,
+            {**payload, 'nature': Maintenance.Nature.DEPLACEMENT},
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(panel.maintenances.count(), 3)
         for face in faces:
             face.refresh_from_db()
             self.assertEqual(face.etat, Support.ETAT_BON)
@@ -1254,10 +1284,15 @@ class PreventiveMaintenanceStateTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 302)
-        repair = Maintenance.objects.exclude(pk=maintenance.pk).get(
-            support=screen,
-        )
-        self.assertEqual(repair.etat_apres, Support.ETAT_BON)
+        maintenance.refresh_from_db()
+        self.assertEqual(Maintenance.objects.filter(support=screen).count(), 1)
+        self.assertEqual(maintenance.etat_apres, Support.ETAT_BON)
+        self.assertIsNotNone(maintenance.resolue_le)
+        self.assertEqual(maintenance.suivi_etat_initial, Support.ETAT_A_MAINTENIR)
+        detail = self.client.get(reverse('maintenance_detail', args=[maintenance.pk]))
+        self.assertContains(detail, 'Parcours du dossier')
+        self.assertContains(detail, 'Terminé')
+        self.assertNotContains(detail, 'Enregistrer une réparation')
         screen.refresh_from_db()
         self.assertEqual(screen.etat, Support.ETAT_BON)
 
@@ -1535,6 +1570,7 @@ class PreventiveMaintenanceStateTests(TestCase):
         response = self.client.get(reverse('maintenance_list'))
 
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['kpi_operationnels'], 0)
         self.assertEqual(response.context['page_obj'].paginator.count, 24)
         self.assertCountEqual(
             [item.support for item in response.context['maintenances'] if item.etat_apres == Support.ETAT_PANNE],
@@ -3000,3 +3036,204 @@ class EmplacementBulkActionTests(TestCase):
             )
             self.assertEqual(archive.read(archive.namelist()[0]), b'%PDF-test')
         self.assertEqual(context_mock.call_count, 2)
+
+
+class MaintenanceBulkDeleteTests(TestCase):
+    def setUp(self):
+        self.supports = []
+        self.maintenances = []
+        for index in range(3):
+            support = Support.objects.create(
+                code=f'MAINT-DELETE-{index}',
+                nom='Support à supprimer',
+                type_support=Support.TYPE_ECRAN,
+                latitude=12.34 + index / 100,
+                longitude=-1.52,
+            )
+            self.supports.append(support)
+            self.maintenances.append(Maintenance.objects.create(
+                support=support,
+                etat_apres=Support.ETAT_PANNE,
+            ))
+        self.url = reverse('maintenance_bulk_delete')
+
+    def test_admin_can_delete_one_or_multiple_maintenance_reports(self):
+        admin = get_user_model().objects.create_user(
+            username='maintenance-delete-admin',
+            password='test-password',
+            role='admin',
+        )
+        self.client.force_login(admin)
+
+        list_response = self.client.get(reverse('maintenance_list'))
+        self.assertEqual(list_response.status_code, 200)
+        self.assertContains(list_response, 'maintenance-select-all')
+        self.assertContains(list_response, 'name="selected_ids"', count=3)
+
+        response = self.client.post(self.url, {
+            'selected_ids': [self.maintenances[0].pk, self.maintenances[1].pk],
+        })
+
+        self.assertRedirects(response, reverse('maintenance_list'))
+        self.assertFalse(Maintenance.objects.filter(
+            pk__in=[self.maintenances[0].pk, self.maintenances[1].pk],
+        ).exists())
+        self.assertTrue(Maintenance.objects.filter(pk=self.maintenances[2].pk).exists())
+        self.assertEqual(
+            AuditLog.objects.filter(
+                action=AuditLog.ACTION_DELETE,
+                object_id__in=[str(self.maintenances[0].pk), str(self.maintenances[1].pk)],
+            ).count(),
+            2,
+        )
+
+        response = self.client.post(self.url, {
+            'selected_ids': [self.maintenances[2].pk],
+        })
+
+        self.assertRedirects(response, reverse('maintenance_list'))
+        self.assertFalse(Maintenance.objects.filter(pk=self.maintenances[2].pk).exists())
+
+    def test_non_admin_cannot_delete_maintenance_reports(self):
+        staff_user = get_user_model().objects.create_user(
+            username='maintenance-delete-staff',
+            password='test-password',
+            role='staff',
+        )
+        self.client.force_login(staff_user)
+        self.client.raise_request_exception = False
+
+        response = self.client.post(self.url, {
+            'selected_ids': [self.maintenances[0].pk],
+        })
+
+        self.assertEqual(response.status_code, 403)
+        self.assertTrue(Maintenance.objects.filter(pk=self.maintenances[0].pk).exists())
+
+    def test_deleting_face_report_recalculates_face_and_support_states(self):
+        admin = get_user_model().objects.create_user(
+            username='maintenance-delete-face-admin',
+            password='test-password',
+            role='admin',
+        )
+        self.client.force_login(admin)
+        panel = Support.objects.create(
+            code='MAINT-DELETE-FACE',
+            nom='Panneau à rétablir',
+            type_support=Support.TYPE_PANNEAU,
+            latitude=12.40,
+            longitude=-1.60,
+        )
+        face_a = FacePanneau.objects.create(support=panel, label='A')
+        FacePanneau.objects.create(support=panel, label='B')
+        report = Maintenance.objects.create(
+            support=panel,
+            face=face_a,
+            etat_apres=Support.ETAT_PANNE,
+        )
+
+        response = self.client.post(self.url, {'selected_ids': [report.pk]})
+
+        self.assertRedirects(response, reverse('maintenance_list'))
+        self.assertFalse(Maintenance.objects.filter(pk=report.pk).exists())
+        face_a.refresh_from_db()
+        panel.refresh_from_db()
+        self.assertEqual(face_a.etat, Support.ETAT_BON)
+        self.assertEqual(panel.etat, Support.ETAT_BON)
+
+
+class MaintenanceListPresentationTests(TestCase):
+    def test_staff_list_shows_states_and_expense_total_without_actor_details(self):
+        admin = get_user_model().objects.create_user(
+            username='maintenance-list-admin',
+            password='test-password',
+            role='admin',
+        )
+        reporter = get_user_model().objects.create_user(username='maintenance-reporter', role='staff')
+        starter = get_user_model().objects.create_user(username='maintenance-starter', role='technicien')
+        repairer = get_user_model().objects.create_user(username='maintenance-repairer', role='technicien')
+        resolver = get_user_model().objects.create_user(username='maintenance-resolver', role='staff')
+        support = Support.objects.create(
+            code='MAINT-LIST-PRESENTATION',
+            nom='Support avec suivi complet',
+            type_support=Support.TYPE_ECRAN,
+            latitude=12.45,
+            longitude=-1.65,
+        )
+        maintenance = Maintenance.objects.create(
+            support=support,
+            effectue_par=reporter,
+            etat_apres=Support.ETAT_BON,
+            suivi_etat_initial=Support.ETAT_PANNE,
+            reparation_commencee_par=starter,
+            reparation_commencee_le=timezone.now(),
+            reparee_par=repairer,
+            reparee_le=timezone.now(),
+            resolue_par=resolver,
+            resolue_le=timezone.now(),
+            cout_deplacement_fcfa=300,
+            cout_reparation_fcfa=950,
+            description='Détail réservé à la fiche',
+        )
+        MaintenancePurchaseOrder.objects.create(
+            maintenance=maintenance,
+            supplier='Fournisseur test',
+            lines=[],
+            total=500,
+        )
+        MaintenancePurchaseOrder.objects.create(
+            maintenance=maintenance,
+            supplier='Bon annulé',
+            lines=[],
+            total=900,
+            cancelled_at=timezone.now(),
+        )
+        self.client.force_login(admin)
+
+        response = self.client.get(reverse('maintenance_list'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, 'Intervenants et actions')
+        self.assertContains(response, 'État signalé')
+        self.assertContains(response, 'Progression')
+        self.assertContains(response, 'Dépenses')
+        self.assertNotContains(response, 'Face / Écran')
+        self.assertNotContains(response, 'Signalé par :')
+        self.assertNotContains(response, 'Réparation démarrée par :')
+        self.assertNotContains(response, 'Réparation effectuée par :')
+        self.assertNotContains(response, 'Remis en service par :')
+        self.assertContains(response, 'En panne')
+        self.assertContains(response, 'Bon état')
+        self.assertContains(response, '1\xa0750 FCFA')
+        self.assertNotContains(response, 'Déplacement :')
+        self.assertNotContains(response, 'Réparation :')
+        self.assertNotContains(response, 'Détail réservé à la fiche')
+
+        detail_response = self.client.get(
+            reverse('maintenance_detail', kwargs={'pk': maintenance.pk})
+        )
+
+        self.assertEqual(detail_response.status_code, 200)
+        self.assertContains(detail_response, 'Signalé par')
+        self.assertContains(detail_response, 'maintenance-reporter')
+        self.assertContains(detail_response, 'Réparation démarrée par')
+        self.assertContains(detail_response, 'maintenance-starter')
+        self.assertContains(detail_response, 'Réparation effectuée par')
+        self.assertContains(detail_response, 'maintenance-repairer')
+        self.assertContains(detail_response, 'Remis en service par')
+        self.assertContains(detail_response, 'maintenance-resolver')
+        self.assertContains(detail_response, 'Dépenses totales')
+        self.assertContains(detail_response, '1\xa0750 FCFA')
+
+    def test_clients_do_not_see_maintenance_expenses(self):
+        client_user = get_user_model().objects.create_user(
+            username='maintenance-list-client',
+            password='test-password',
+            role='client',
+        )
+        self.client.force_login(client_user)
+
+        response = self.client.get(reverse('maintenance_list'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, 'Dépenses')

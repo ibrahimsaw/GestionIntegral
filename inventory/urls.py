@@ -45,6 +45,7 @@ urlpatterns = [
     path('<uuid:uuid>/modifier/', SupportUpdateView.as_view(), name='support_edit'),
     path('<uuid:uuid>/supprimer/', SupportDeleteView.as_view(), name='support_delete'),
     path('maintenances/',                    MaintenanceListView.as_view(),   name='maintenance_list'),
+    path('maintenances/supprimer-selection/', MaintenanceBulkDeleteView.as_view(), name='maintenance_bulk_delete'),
     path('maintenances/<int:pk>/',           MaintenanceDetailView.as_view(), name='maintenance_detail'),
     path('maintenances/<int:pk>/commandes/creer/', purchases.MaintenancePurchaseCreateView.as_view(), name='maintenance_purchase_create'),
     path('maintenances/<int:pk>/commandes/<int:order_pk>/', purchases.MaintenancePurchaseDetailView.as_view(), name='maintenance_purchase_detail'),

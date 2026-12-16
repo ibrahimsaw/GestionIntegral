@@ -494,10 +494,12 @@ def frais_unitaires_format(frais, cle, prix_affichage=0, prix_impression=0, *, v
 
 
 class Reservation(models.Model):
+    """Groupe de réservation globale pour un client."""
+
     exploitation = models.ForeignKey(
         'Exploitation', on_delete=models.SET_NULL, related_name='reservations', null=True, blank=True,
     )
-    """Groupe de réservation globale pour un client."""
+    auto_generee = models.BooleanField(default=False, editable=False)
     uuid = models.UUIDField(
         default=uuid.uuid4,
         editable=False,
@@ -716,6 +718,10 @@ class ReservationLigne(models.Model):
             campagne__date_fin__gte=date_debut.date(),
             campagne__statut__in=['en_cours', 'a_venir'],
         ).select_related('campagne__client')
+        if self.reservation_id:
+            conflit_camp = conflit_camp.exclude(
+                campagne__reservation_origine_id=self.reservation_id,
+            )
 
         if conflit_camp.exists():
             conflit = conflit_camp.first()
@@ -1125,7 +1131,11 @@ class DemandeReservation(models.Model):
             if cree:
                 EvenementExploitation.objects.using(using).create(
                     exploitation=exploitation, auteur_id=self.traite_par_id,
-                    description='Exploitation ouverte automatiquement à la création de la demande',
+                    description=(
+                        'Demande saisie par la régie'
+                        if self.traite_par_id else
+                        f'Demande reçue du client · {self.nom_contact}'
+                    ),
                 )
             if self.reservation_id and (champs is None or {'reservation', 'reservation_id'}.intersection(champs)):
                 Reservation.objects.using(using).filter(pk=self.reservation_id, exploitation__isnull=True).update(exploitation=exploitation)
@@ -1274,17 +1284,33 @@ class DemandeReservation(models.Model):
             self.STATUT_REFUSEE:   'bi-x-circle-fill',
         }.get(self.statut, 'bi-question-circle')
 
+    def _enregistrer_evenement(self, user, description):
+        if not self.pk:
+            return
+        using = self._state.db or router.db_for_write(type(self), instance=self)
+        exploitation = Exploitation.objects.using(using).filter(demande_id=self.pk).first()
+        if exploitation:
+            EvenementExploitation.objects.using(using).create(
+                exploitation=exploitation,
+                auteur=user if getattr(user, 'is_authenticated', False) else None,
+                description=description[:400],
+            )
+
     def marquer_en_cours(self, user=None):
         """Passe la demande en statut 'en_cours'."""
+        changement = self.statut != self.STATUT_EN_COURS
         self.statut = self.STATUT_EN_COURS
         if user:
             self.traite_par = user
         self.save(update_fields=['statut', 'traite_par', 'updated_at'])
+        if changement:
+            self._enregistrer_evenement(user, 'Demande prise en charge')
 
     def marquer_validee(self, client, user, reservation=None, campagne=None):
         """
         Marque la demande comme validée et l'associe à la réservation ou campagne créée.
         """
+        changement = self.statut != self.STATUT_VALIDEE
         self.statut      = self.STATUT_VALIDEE
         self.client      = client
         self.reservation = reservation
@@ -1297,9 +1323,12 @@ class DemandeReservation(models.Model):
             self.campagne = campagne
             update_fields.append('campagne')
         self.save(update_fields=update_fields)
+        if changement:
+            self._enregistrer_evenement(user, 'Demande validée')
 
     def marquer_refusee(self, user, notes: str = ''):
         """Marque la demande comme refusée."""
+        changement = self.statut != self.STATUT_REFUSEE
         self.statut     = self.STATUT_REFUSEE
         self.traite_par = user
         self.traite_le  = timezone.now()
@@ -1309,6 +1338,8 @@ class DemandeReservation(models.Model):
             'statut', 'traite_par', 'traite_le',
             'notes_staff', 'updated_at',
         ])
+        if changement:
+            self._enregistrer_evenement(user, 'Demande refusée')
 
     @classmethod
     def blocages_sur_periode(cls, debut, fin):

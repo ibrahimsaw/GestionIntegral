@@ -4512,11 +4512,13 @@ def _transition_campagne(campagne, action):
 
 
 class CampagneStateChangeView(StaffRequiredMixin, View):
+    @transaction.atomic
     def post(self, request, pk):
         campagne = get_object_or_404(Campagne, pk=pk)
         action = request.POST.get('action', '')
         succes, message = _transition_campagne(campagne, action)
         if succes:
+            _synchroniser_reservation_automatique(campagne, request.user)
             messages.success(request, "État de la campagne mis à jour.")
         else:
             messages.error(request, message)
@@ -5093,6 +5095,95 @@ def _importer_faces_demande(campagne, demande):
     return len(lignes_a_importer)
 
 
+def _synchroniser_reservation_automatique(campagne, utilisateur):
+    if campagne.type_support in {'ecran', 'marche'}:
+        return None, False
+
+    faces = list(
+        FacePanneau.objects.filter(
+            lignes_campagne__campagne=campagne,
+        ).select_related('support').distinct()
+    )
+    panneaux_confreres = campagne.panneaux_confreres or []
+    reservation = None
+    creee = False
+
+    if campagne.reservation_origine_id:
+        reservation = Reservation.objects.select_for_update().get(
+            pk=campagne.reservation_origine_id,
+        )
+        if not reservation.auto_generee:
+            return reservation, False
+    elif not faces and not panneaux_confreres:
+        return None, False
+    elif campagne.statut == Campagne.STATUT_ANNULEE:
+        return None, False
+
+    debut = timezone.make_aware(datetime.combine(campagne.date_debut, time.min))
+    fin = timezone.make_aware(datetime.combine(campagne.date_fin, time.max))
+    if reservation is None:
+        reservation = Reservation(
+            nom=campagne.nom,
+            client=campagne.client,
+            contrat=campagne.contrat,
+            exploitation_id=campagne.exploitation_id,
+            prix_faces_par_format=campagne.prix_faces_par_format,
+            prix_affichage=campagne.prix_affichage,
+            prix_impression=campagne.prix_impression,
+            frais_faces_par_format=campagne.frais_faces_par_format,
+            panneaux_confreres_reserves=panneaux_confreres,
+            tarif_faces_par_periode=campagne.tarif_faces_par_periode,
+            created_by=utilisateur,
+            date_debut=debut,
+            date_fin=fin,
+            statut=STATUT_CONFIRMEE,
+            auto_generee=True,
+            notes=f"Créée automatiquement depuis la campagne {campagne.reference}.",
+        )
+        reservation.full_clean()
+        reservation.save()
+        campagne.reservation_origine = reservation
+        campagne.save(update_fields=['reservation_origine', 'updated_at'])
+        creee = True
+        if reservation.exploitation_id:
+            from .exploitation_views import enregistrer_evenement
+
+            enregistrer_evenement(
+                reservation.exploitation,
+                utilisateur,
+                f'Réservation {reservation.reference} créée automatiquement depuis la campagne {campagne.reference}',
+            )
+    else:
+        reservation.nom = campagne.nom
+        reservation.client = campagne.client
+        reservation.contrat = campagne.contrat
+        reservation.exploitation_id = campagne.exploitation_id
+        reservation.prix_faces_par_format = campagne.prix_faces_par_format
+        reservation.prix_affichage = campagne.prix_affichage
+        reservation.prix_impression = campagne.prix_impression
+        reservation.frais_faces_par_format = campagne.frais_faces_par_format
+        reservation.panneaux_confreres_reserves = panneaux_confreres
+        reservation.tarif_faces_par_periode = campagne.tarif_faces_par_periode
+        reservation.date_debut = debut
+        reservation.date_fin = fin
+        reservation.statut = (
+            STATUT_ANNULEE
+            if campagne.statut == Campagne.STATUT_ANNULEE or not faces and not panneaux_confreres
+            else STATUT_CONFIRMEE
+        )
+        reservation.full_clean()
+        reservation.save()
+
+    reservation.lignes.exclude(face_id__in=[face.pk for face in faces]).delete()
+    for face in faces:
+        ReservationLigne.objects.get_or_create(
+            reservation=reservation,
+            face=face,
+            defaults={'support': face.support},
+        )
+    return reservation, creee
+
+
 class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
     model = Campagne
     form_class = CampagneForm
@@ -5232,7 +5323,10 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
         demande = self.get_source_demande()
         if not self.kwargs.get('pk') and not demande and self.request.GET.get('reservation'):
             reservation = get_object_or_404(
-                Reservation, reference=self.request.GET['reservation'], statut=STATUT_CONFIRMEE,
+                Reservation,
+                reference=self.request.GET['reservation'],
+                statut=STATUT_CONFIRMEE,
+                auto_generee=False,
             )
             self.reservation_initiale = reservation
             initial.update({
@@ -5469,14 +5563,6 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
                 for face in faces_auto_selectionnees
             ])
 
-        if demande and not demande.campagne_id:
-            demande.marquer_validee(
-                client=self.object.client,
-                reservation=demande.reservation,
-                campagne=self.object,
-                user=self.request.user,
-            )
-
         if not is_create:
             changed_line_fields = {
                 field: getattr(self.object, field)
@@ -5570,6 +5656,25 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
                 messages.warning(self.request, "La campagne a été créée. Réessayez de reprendre les visuels depuis le dossier.")
 
         self.object.auto_update_statut()
+        reservation_auto, reservation_auto_creee = _synchroniser_reservation_automatique(
+            self.object,
+            self.request.user,
+        )
+        if is_create or form.has_changed():
+            from .exploitation_views import enregistrer_evenement_campagne
+
+            enregistrer_evenement_campagne(
+                self.object,
+                self.request.user,
+                f'Campagne {"créée" if is_create else "modifiée"} · {self.object.reference}',
+            )
+        if demande and not demande.campagne_id:
+            demande.marquer_validee(
+                client=self.object.client,
+                reservation=reservation_auto or demande.reservation,
+                campagne=self.object,
+                user=self.request.user,
+            )
         
         action = AuditLog.ACTION_CREATE if is_create else AuditLog.ACTION_UPDATE
         msg_text = f"Campagne {'créée' if is_create else 'mise à jour'} avec succès."
@@ -5590,9 +5695,10 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
             )
         if demande:
             msg_text += (
-                f" La demande {demande.reference} est validée comme campagne; "
-                "les réservations existantes sont conservées."
+                f" La demande {demande.reference} est validée comme campagne."
             )
+        if reservation_auto_creee:
+            msg_text += f" Réservation {reservation_auto.reference} créée automatiquement."
         
         log_action(
             self.request,
@@ -5685,12 +5791,14 @@ class CampagneReconductionView(StaffRequiredMixin, View):
 
 
 class CampagneLancerView(StaffRequiredMixin, View):
+    @transaction.atomic
     def post(self, request, pk):
         campagne = get_object_or_404(Campagne, pk=pk)
         campagne.auto_update_statut()
         if campagne.statut == Campagne.STATUT_BROUILLON:
             campagne.statut = Campagne.STATUT_A_VENIR
             campagne.save()
+        _synchroniser_reservation_automatique(campagne, request.user)
         log_action(request, AuditLog.ACTION_UPDATE, 'campaigns', obj=campagne, detail=f"Lancement campagne: {campagne.nom}")
         messages.success(request, f'Campagne "{campagne.nom}" lancée.')
         return redirect('campagne_detail', pk=pk)
@@ -5713,6 +5821,12 @@ class CampagneDeleteView(AdminRequiredMixin, DeleteView):
         nom = str(campagne)
         try:
             with transaction.atomic():
+                reservation = campagne.reservation_origine
+                if reservation and reservation.auto_generee and not reservation.campagnes_issues.exclude(
+                    pk=campagne.pk,
+                ).exists():
+                    reservation.statut = STATUT_ANNULEE
+                    reservation.save(update_fields=['statut', 'updated_at'])
                 deleted_count, _ = campagne.delete()
                 reouvrir_demande_sans_suite(campagne.exploitation_id)
                 transaction.on_commit(lambda: cache.delete('dashboard_alertes'))
@@ -6135,27 +6249,37 @@ class SupportBulkActionView(StaffRequiredMixin, View):
             return redirect('campagne_detail', pk=campagne_pk)
 
         if type_support != 'ecran':
-            face_ids = set(request.POST.getlist('pending_faces'))
-            face_ids.update(request.POST.getlist('faces'))
-            ville = request.GET.get('ville', '').strip()
-            lignes_faces = campagne.lignes.filter(face__isnull=False)
-            if ville:
-                face_ids.update(
-                    lignes_faces.exclude(face__support__ville=ville)
-                    .values_list('face_id', flat=True)
-                )
-            lignes_faces.exclude(face_id__in=face_ids).delete()
+            try:
+                with transaction.atomic():
+                    face_ids = set(request.POST.getlist('pending_faces'))
+                    face_ids.update(request.POST.getlist('faces'))
+                    ville = request.GET.get('ville', '').strip()
+                    lignes_faces = campagne.lignes.filter(face__isnull=False)
+                    if ville:
+                        face_ids.update(
+                            lignes_faces.exclude(face__support__ville=ville)
+                            .values_list('face_id', flat=True)
+                        )
+                    lignes_faces.exclude(face_id__in=face_ids).delete()
 
-            for face_id in face_ids:
-                face = get_object_or_404(FacePanneau, pk=face_id)
-                ligne, created = LigneCampagne.objects.get_or_create(
-                    campagne=campagne,
-                    support=face.support,
-                    face=face,
-                )
-                if created:
-                    log_action(request, AuditLog.ACTION_UPDATE, 'campaign', obj=campagne,
-                               detail=f"Ajout panneau {face.support.code} face {face.label}")
+                    for face_id in face_ids:
+                        face = get_object_or_404(FacePanneau, pk=face_id)
+                        ligne, created = LigneCampagne.objects.get_or_create(
+                            campagne=campagne,
+                            support=face.support,
+                            face=face,
+                        )
+                        if created:
+                            log_action(request, AuditLog.ACTION_UPDATE, 'campaign', obj=campagne,
+                                       detail=f"Ajout panneau {face.support.code} face {face.label}")
+
+                    reservation_auto, reservation_auto_creee = _synchroniser_reservation_automatique(
+                        campagne,
+                        request.user,
+                    )
+            except ValidationError as exc:
+                messages.error(request, "Impossible de réserver automatiquement les faces : " + "; ".join(exc.messages))
+                return redirect('campagne_detail', pk=campagne_pk)
 
         else:
             support_ids = request.POST.getlist('supports')
@@ -6211,7 +6335,10 @@ class SupportBulkActionView(StaffRequiredMixin, View):
                     log_action(request, AuditLog.ACTION_UPDATE, 'campaign', obj=campagne,
                                detail=f"Mise à jour écran {support.code}")
 
-        messages.success(request, "Mise à jour des supports effectuée.")
+        message = "Mise à jour des supports effectuée."
+        if type_support != 'ecran' and reservation_auto_creee:
+            message += f" Réservation {reservation_auto.reference} créée automatiquement."
+        messages.success(request, message)
         return redirect('campagne_detail', pk=campagne_pk)
 
 
@@ -6462,6 +6589,14 @@ class ReservationDetailView(ClientStaffRequiredMixin, DetailView):
 
                 reservation.statut = STATUT_CONFIRMEE
                 reservation.save(update_fields=['statut', 'updated_at'])
+                if reservation.exploitation_id:
+                    from .exploitation_views import enregistrer_evenement
+
+                    enregistrer_evenement(
+                        reservation.exploitation,
+                        request.user,
+                        f'Réservation {reservation.reference} confirmée',
+                    )
 
         except Exception as e:
             messages.error(request, f"Erreur lors de la validation : {str(e)}")
@@ -6508,6 +6643,15 @@ class ReservationDetailView(ClientStaffRequiredMixin, DetailView):
                     update_fields.append('notes')
 
                 reservation.save(update_fields=update_fields)
+                if reservation.exploitation_id:
+                    from .exploitation_views import enregistrer_evenement
+
+                    enregistrer_evenement(
+                        reservation.exploitation,
+                        request.user,
+                        f'Réservation {reservation.reference} annulée'
+                        + (f' · Motif : {motif}' if motif else ''),
+                    )
                 reouvrir_demande_sans_suite(reservation.exploitation_id)
                 transaction.on_commit(lambda: cache.delete('dashboard_alertes'))
 
@@ -8358,6 +8502,15 @@ class DemandeCreationEtape2View(StaffDemandeWizardBase):
 
         self.clear_wizard_session(request)
         if edit_uuid:
+            from .exploitation_views import enregistrer_evenement
+
+            dossier = getattr(demande, 'exploitation', None)
+            if dossier:
+                enregistrer_evenement(
+                    dossier,
+                    request.user,
+                    f'Demande {demande.reference} modifiée par la régie',
+                )
             messages.success(request, f"La demande {demande.reference} a été modifiée.")
             return redirect('demande_detail', uuid=demande.uuid)
         messages.success(
@@ -8571,6 +8724,14 @@ class DemandeAutoriserModificationView(StaffRequiredMixin, View):
             demande.traite_par = request.user
             demande.traite_le = timezone.now()
             demande.save(update_fields=['statut', 'traite_par', 'traite_le', 'updated_at'])
+            from .exploitation_views import enregistrer_evenement
+
+            if hasattr(demande, 'exploitation'):
+                enregistrer_evenement(
+                    demande.exploitation,
+                    request.user,
+                    'Lien de modification client désactivé',
+                )
             messages.success(request, "Le lien de modification client est désactivé.")
             return redirect('demande_detail', uuid=uuid)
 
@@ -8583,6 +8744,14 @@ class DemandeAutoriserModificationView(StaffRequiredMixin, View):
 
         demande.statut = DemandeReservation.STATUT_BROUILLON
         demande.save(update_fields=['statut', 'updated_at'])
+        from .exploitation_views import enregistrer_evenement
+
+        if hasattr(demande, 'exploitation'):
+            enregistrer_evenement(
+                demande.exploitation,
+                request.user,
+                'Lien de modification client autorisé',
+            )
         messages.success(
             request,
             "La modification client est autorisée. Vous pouvez copier et partager le lien.",
@@ -8821,6 +8990,15 @@ class DemandeProlongerBlocageView(StaffRequiredMixin, View):
                 return redirect(lien_detail)
 
         demande.save(update_fields=['date_debut_blocage', 'date_fin_blocage', 'expiration_blocage', 'updated_at'])
+        from .exploitation_views import enregistrer_evenement
+
+        if dossier:
+            description = (
+                'Blocage temporaire levé'
+                if action == 'lever'
+                else f'Blocage temporaire prolongé de {jours} jours'
+            )
+            enregistrer_evenement(dossier, request.user, description)
         messages.success(request, "Blocage temporaire levé." if action == 'lever' else "Blocage temporaire enregistré.")
         return redirect(lien_detail)
 
@@ -8962,6 +9140,13 @@ class DemandeValiderView(LoginRequiredMixin, View):
                     )
 
                 demande.marquer_validee(client=client, reservation=reservation, user=request.user)
+                from .exploitation_views import enregistrer_evenement
+
+                enregistrer_evenement(
+                    dossier,
+                    request.user,
+                    f'Réservation {reservation.reference} créée et confirmée',
+                )
 
             total_faces = len(faces) + sum(ligne['nombre_faces'] for ligne in panneaux_confreres)
             messages.success(

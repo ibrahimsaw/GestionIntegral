@@ -1945,6 +1945,12 @@ class DemandePartageEtape2View(DemandePartageWizardBase):
                 demande.save()
                 demande.faces_souhaitees.set(faces)
                 demande.supports_souhaites.set(supports)
+                from campaigns.exploitation_models import EvenementExploitation
+
+                EvenementExploitation.objects.create(
+                    exploitation=demande.exploitation,
+                    description=f'Demande complétée par le client · {demande.nom_contact}',
+                )
         except DemandeReservation.DoesNotExist:
             return redirect('portail:confirmation', uuid=demande.uuid)
         except ValidationError as exc:

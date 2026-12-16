@@ -20,6 +20,7 @@ from .models import (
 from inventory.models import (
     Support,
     FacePanneau,
+    FormatSupport,
     normaliser_categorie_format,
 )
 
@@ -278,16 +279,24 @@ class CampagneForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         self.demande_source = kwargs.pop('demande', None)
+        self.face_selection_format = ''
+        self.face_selection_ville = ''
         submitted_data = kwargs.get('data')
         data_in_args = bool(args) and args[0] is not None
         if submitted_data is not None or data_in_args:
             data = (submitted_data if submitted_data is not None else args[0]).copy()
             value = data.get('type_support')
             if value:
+                self.face_selection_format = (
+                    normaliser_categorie_format(value)
+                    if value not in {'panneau', 'ecran', 'marche'}
+                    else ''
+                )
                 value = normaliser_categorie_format(value)
                 if value not in ('panneau', 'ecran') and value in dict(Campagne.get_type_support_choices()):
                     value = 'panneau'
                 data['type_support'] = value
+            self.face_selection_ville = data.get('lieu', '').strip()
             for field_name in ('prix', 'prix_affichage', 'prix_impression'):
                 price = data.get(field_name)
                 if isinstance(price, str):
@@ -332,7 +341,7 @@ class CampagneForm(forms.ModelForm):
             )
         reservations_qs = (
             Reservation.objects
-            .filter(statut__in=[STATUT_EN_ATTENTE, STATUT_CONFIRMEE])
+            .filter(statut__in=[STATUT_EN_ATTENTE, STATUT_CONFIRMEE], auto_generee=False)
             .filter(Q(lignes__face__isnull=False) | ~Q(panneaux_confreres_reserves=[]))
             .select_related('client')
             .distinct()
@@ -447,7 +456,7 @@ class CampagneForm(forms.ModelForm):
         demandes_en_conflit = DemandeReservation.blocages_sur_periode(date_debut, date_fin).filter(
             faces_souhaitees=OuterRef('pk'),
         )
-        return (
+        faces_disponibles = (
             FacePanneau.objects
             .filter(
                 support__type_support=Support.TYPE_PANNEAU,
@@ -467,6 +476,20 @@ class CampagneForm(forms.ModelForm):
             )
             .select_related('support')
         )
+        if self.face_selection_format:
+            formats = FormatSupport.hors_ecran()
+            codes_formats = formats.filter(
+                Q(code__iexact=self.face_selection_format)
+                | Q(categorie__iexact=self.face_selection_format)
+            ).values_list('code', flat=True)
+            faces_disponibles = faces_disponibles.filter(
+                support__format__in=codes_formats,
+            )
+        if self.face_selection_ville:
+            faces_disponibles = faces_disponibles.filter(
+                support__ville__iexact=self.face_selection_ville,
+            )
+        return faces_disponibles
 
     def clean(self):
         cleaned = super().clean()
@@ -486,6 +509,20 @@ class CampagneForm(forms.ModelForm):
             and reservation_reference.casefold() == self.demande_source.reference.casefold()
         )
         self.demande_reference_selected = demande_reference_selected
+
+        if (
+            not self.instance.pk
+            and not self.demande_source
+            and not reservation_reference
+            and type_support not in {'ecran', 'marche'}
+            and d1
+            and d2
+            and (d2 - d1).days > 366
+        ):
+            self.add_error(
+                'date_fin',
+                "La réservation automatique des panneaux ne peut pas dépasser un an.",
+            )
 
         if self.demande_source:
             if self.demande_client and client != self.demande_client:
@@ -544,6 +581,7 @@ class CampagneForm(forms.ModelForm):
                         reference__iexact=reservation_reference,
                         client=client,
                         statut__in=[STATUT_EN_ATTENTE, STATUT_CONFIRMEE],
+                        auto_generee=False,
                     )
                     .prefetch_related('lignes__face')
                     .first()
@@ -597,7 +635,7 @@ class CampagneForm(forms.ModelForm):
                     'nombre_faces_temporaire',
                     "La sélection automatique est disponible uniquement à la création.",
                 )
-            elif type_support == 'ecran' or categorie == normaliser_categorie_format('Marché'):
+            elif type_support in {'ecran', 'marche'}:
                 self.add_error(
                     'nombre_faces_temporaire',
                     "La sélection automatique concerne les faces de panneaux, pas les écrans ni les emplacements de marché.",

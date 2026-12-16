@@ -2432,18 +2432,24 @@ class DemandeCreationViewTests(TestCase):
         reservation.refresh_from_db()
         self.assertEqual(demande.statut, DemandeReservation.STATUT_VALIDEE)
         self.assertEqual(demande.campagne, campagne)
-        self.assertIsNone(demande.reservation)
+        self.assertEqual(demande.reservation, campagne.reservation_origine)
+        self.assertTrue(demande.reservation.auto_generee)
+        self.assertEqual(demande.reservation.statut, STATUT_CONFIRMEE)
         self.assertEqual(campagne.client, agency)
         self.assertFalse(campagne.est_mere)
-        self.assertIsNone(campagne.reservation_origine_id)
+        self.assertEqual(campagne.reservation_origine, demande.reservation)
         self.assertEqual(
             campagne.prix_faces_par_format,
             {format_support.code: '12500'},
         )
         self.assertEqual(campagne.montant_total(), 12500)
         self.assertTrue(LigneCampagne.objects.filter(campagne=campagne, face=face_demande).exists())
+        self.assertEqual(
+            list(demande.reservation.lignes.values_list('face_id', flat=True)),
+            [face_demande.pk],
+        )
         self.assertEqual(reservation.lignes.count(), 1)
-        self.assertEqual(Reservation.objects.count(), 2)
+        self.assertEqual(Reservation.objects.count(), 3)
         self.assertContains(
             self.client.get(reverse('demande_detail', kwargs={'uuid': demande.uuid}), follow=True),
             campagne.reference,

@@ -12,6 +12,7 @@ from campaigns.models import (
     LigneCampagne,
     Reservation,
     ReservationLigne,
+    STATUT_ANNULEE,
     STATUT_CONFIRMEE,
 )
 from inventory.models import FacePanneau, FormatSupport, Support
@@ -153,11 +154,59 @@ class AutomaticCampaignFaceAssignmentTests(TestCase):
             expected_face.pk,
             another_expected_face.pk,
             third_expected_face.pk,
-        }))
+        }), f"Selected faces {selected_face_ids} include an occupied or mismatched face.")
+        reservation = campaign.reservation_origine
+        self.assertIsNotNone(reservation)
+        self.assertTrue(reservation.auto_generee)
+        self.assertEqual(reservation.statut, STATUT_CONFIRMEE)
+        self.assertEqual(
+            set(reservation.lignes.values_list('face_id', flat=True)),
+            selected_face_ids,
+        )
         self.assertNotIn(
             'nombre_faces_temporaire',
             {field.name for field in Campagne._meta.fields},
         )
+
+    def test_adding_panel_faces_creates_and_synchronizes_automatic_reservation(self):
+        face = self.create_face('AUTO-FACE-BULK-RESERVATION', self.format_12m.code)
+        campaign = Campagne.objects.create(
+            client=self.agency,
+            nom='Campagne sans réservation initiale',
+            type_support=self.format_12m.code,
+            date_debut=self.start,
+            date_fin=self.end,
+            statut=Campagne.STATUT_A_VENIR,
+        )
+        url = reverse('supports_add_bulk', args=[campaign.pk])
+
+        response = self.client.post(url, {'faces': [str(face.pk)]})
+
+        self.assertEqual(response.status_code, 302)
+        campaign.refresh_from_db()
+        reservation = campaign.reservation_origine
+        self.assertIsNotNone(reservation)
+        self.assertTrue(reservation.auto_generee)
+        self.assertEqual(list(reservation.lignes.values_list('face_id', flat=True)), [face.pk])
+        form_response = self.client.get(reverse('campagne_create'))
+        self.assertNotIn(
+            reservation.pk,
+            {item.pk for item in form_response.context['form'].reservations_existantes},
+        )
+
+        response = self.client.post(url, {'faces': []})
+
+        self.assertEqual(response.status_code, 302)
+        reservation.refresh_from_db()
+        self.assertEqual(reservation.statut, STATUT_ANNULEE)
+        self.assertFalse(reservation.lignes.exists())
+
+        response = self.client.post(url, {'faces': [str(face.pk)]})
+
+        self.assertEqual(response.status_code, 302)
+        reservation.refresh_from_db()
+        self.assertEqual(reservation.statut, STATUT_CONFIRMEE)
+        self.assertEqual(reservation.lignes.count(), 1)
 
     def test_rejects_a_count_larger_than_matching_available_faces(self):
         self.create_face('AUTO-FACE-ONLY-AVAILABLE', self.format_12m.code)

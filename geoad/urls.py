@@ -11,6 +11,7 @@ urlpatterns = [
     path('protected-media/<path:media_path>', protected_media, name='protected_media'),
     path('favicon.ico', RedirectView.as_view(url=settings.STATIC_URL + 'img/logo.png', permanent=True)),
     path('gestion/admin/', admin.site.urls),
+    path('gestion/integrations/dolibarr/', include('integrations.urls')),
     path('gestion/accounts/', include('accounts.urls')),
     path('gestion/inventory/', include('inventory.urls')),
     path('gestion/campaigns/', include('campaigns.urls')),

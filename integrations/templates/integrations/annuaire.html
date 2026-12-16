@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Annuaire Dolibarr{% endblock %}
+{% block content %}
+<a href="{% url 'dolibarr:dashboard' %}">← Intégration Dolibarr</a>
+<div class="d-flex flex-wrap justify-content-between my-3">
+<h2 class="h4">Clients et fournisseurs</h2>
+<form method="post">{% csrf_token %}<button name="action" value="sync" class="btn btn-primary">Synchroniser l’annuaire</button></form></div>
+<p>Les fiches absentes du dernier relevé sont conservées. Vérifiez la date avant tout rapprochement. Les comptes locaux restent inchangés.</p>
+<form class="d-flex gap-2 mb-3"><input class="form-control" name="q" value="{{ q }}" placeholder="Nom, code ou e-mail">
+<select class="form-select w-auto" name="role"><option value="">Tous</option><option value="client" {% if role == 'client' %}selected{% endif %}>Clients</option><option value="fournisseur" {% if role == 'fournisseur' %}selected{% endif %}>Fournisseurs</option></select><button class="btn btn-outline-primary">Filtrer</button></form>
+<div class="card p-3 table-responsive"><table class="table align-middle">
+<thead><tr><th>Société ({{ page.paginator.count }})</th><th>Coordonnées</th><th>Dernière lecture</th><th>Compte local</th></tr></thead>
+<tbody>{% for t in page %}<tr><td><strong>{{ t.nom }}</strong><br>
+{% if t.est_client %}Client {{ t.code_client }} {% endif %}{% if t.est_fournisseur %}Fournisseur {{ t.code_fournisseur }}{% endif %}
+{% if not t.actif %}<span class="badge bg-secondary">Inactif</span>{% endif %}</td>
+<td>{{ t.telephone }}<br>{{ t.email }}<br>{{ t.ville }}</td><td>{{ t.synchronise_le|date:"d/m/Y H:i" }}</td>
+<td>{% if t.est_client %}<a href="{% url 'dolibarr:detail' t.dolibarr_id %}">{% if t.dolibarr_id in liens %}Client lié{% else %}Rapprocher le client{% endif %}</a>{% endif %}
+{% if t.confrere %}<div>Confrère · {{ t.confrere.nom }}</div>{% elif t.est_fournisseur and t.actif %}
+<details><summary>Associer à un confrère</summary><form method="post">{% csrf_token %}<input type="hidden" name="tiers" value="{{ t.pk }}">
+<select class="form-select my-2" name="choix" required><option value="">Choisir…</option><option value="nouveau">Créer un confrère</option>{% for c in confreres %}<option value="{{ c.pk }}">{{ c.nom }}</option>{% endfor %}</select><button class="btn btn-outline-primary btn-sm">Confirmer l’association</button></form></details>{% endif %}</td></tr>
+{% empty %}<tr><td colspan="4">Aucun tiers trouvé.</td></tr>{% endfor %}</tbody></table>
+<nav class="d-flex gap-3">{% if page.has_previous %}<a href="?q={{ q|urlencode }}&role={{ role|urlencode }}&page={{ page.previous_page_number }}">Précédent</a>{% endif %} Page {{ page.number }} / {{ page.paginator.num_pages }} {% if page.has_next %}<a href="?q={{ q|urlencode }}&role={{ role|urlencode }}&page={{ page.next_page_number }}">Suivant</a>{% endif %}</nav></div>
+{% endblock %}

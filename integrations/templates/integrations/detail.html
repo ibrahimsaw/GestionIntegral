@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Rapprochement Dolibarr — Integral{% endblock %}
+{% block topbar_title %}Rapprochement Dolibarr{% endblock %}
+{% block content %}
+<a href="{% url 'dolibarr:clients' %}" class="btn btn-outline-secondary btn-sm mb-3"><i class="bi bi-arrow-left"></i> Clients Dolibarr</a>
+<div class="row g-3">
+  <div class="col-lg-5"><section class="card p-4 h-100"><div class="text-muted small">Tiers Dolibarr #{{ tiers.id }}</div><h2 class="h4 mt-2">{{ tiers.nom }}</h2>
+    <dl class="mb-0"><dt>Code client</dt><dd>{{ tiers.code|default:"—" }}</dd><dt>Statut</dt><dd>{% if tiers.actif %}Actif{% else %}Inactif ou inconnu{% endif %}</dd><dt>Téléphone</dt><dd>{{ tiers.telephone|default:"—" }}</dd><dt>E-mail</dt><dd class="text-break">{{ tiers.email|default:"—" }}</dd><dt>Adresse</dt><dd>{{ tiers.adresse|default:"—"|linebreaksbr }}</dd></dl>
+  </section></div>
+  <div class="col-lg-7"><section class="card p-4 h-100">
+    {% if link %}
+    <span class="badge bg-success align-self-start mb-2">Déjà lié</span><h3 class="h5">{{ link.client.nom }}</h3>
+    <a href="{% url 'client_detail' link.client_id %}">{{ link.client.reference }} · {{ link.client.get_type_entite_display }}</a>
+    <dl class="mt-3"><dt>Téléphone local</dt><dd>{{ link.client.telephone|default:"—" }}</dd><dt>E-mail local</dt><dd>{{ link.client.email|default:"—" }}</dd><dt>Adresse locale</dt><dd>{{ link.client.adresse|default:"—" }}</dd></dl>
+    <form method="post" action="{% url 'dolibarr:apply' tiers.id %}">{% csrf_token %}
+      <input type="hidden" name="action" value="refresh"><input type="hidden" name="token" value="{{ token }}"><input type="hidden" name="local_id" value="{{ link.client_id }}">
+      <p class="small text-muted">Seules les coordonnées locales vides sont complétées. Le nom, le statut, les références et les valeurs déjà renseignées restent inchangés.</p>
+      <label class="form-check mb-3"><input class="form-check-input" type="checkbox" name="confirm" value="1" required> Je confirme cette mise à jour locale.</label>
+      <button class="btn btn-primary">Compléter les coordonnées vides</button>
+    </form>
+    {% else %}
+    <h3 class="h5">Rapprocher un compte existant</h3>
+    <p class="text-muted small">Vérifiez le nom, le code et les coordonnées. La liaison ne modifie pas la fiche existante.</p>
+    {% for client, reason in matches %}
+    {% include "integrations/candidate.html" with client=client reason=reason %}
+    {% empty %}<p>Aucune correspondance détectée.</p>{% endfor %}
+    <form method="get" class="d-flex gap-2 my-3"><input class="form-control" type="search" name="q" value="{{ q }}" placeholder="Nom, référence, e-mail, téléphone" aria-label="Rechercher un compte local" required><button class="btn btn-outline-secondary">Rechercher</button></form>
+    {% if q %}<h4 class="h6">Résultats locaux (50 max.)</h4>{% for client in results %}{% include "integrations/candidate.html" with client=client reason="Recherche manuelle" %}{% empty %}<p>Aucun résultat.</p>{% endfor %}{% endif %}
+    <hr>
+    <h3 class="h5">Importer comme nouveau compte</h3>
+    {% if matches %}<div class="alert alert-warning mb-0">Import bloqué : des comptes similaires existent. Rapprochez un compte après vérification.</div>
+    {% elif import_error %}<div class="alert alert-warning mb-0">{{ import_error }}</div>
+    {% else %}
+    <form method="post" action="{% url 'dolibarr:apply' tiers.id %}">{% csrf_token %}
+      <input type="hidden" name="action" value="import"><input type="hidden" name="token" value="{{ token }}">
+      <label for="type-entite" class="form-label">Type de compte local</label>
+      <select class="form-select mb-3" name="type_entite" id="type-entite" required><option value="">Choisir…</option><option value="client">Client</option><option value="agence">Agence</option></select>
+      <label class="form-check mb-3"><input class="form-check-input" type="checkbox" name="confirm" value="1" required> J’ai vérifié qu’il n’existe aucun compte équivalent.</label>
+      <button class="btn btn-primary">Créer et lier le compte</button>
+      <p class="small text-muted mt-2 mb-0">Un code CLI ou AGE sera généré par GestionIntegral.</p>
+    </form>
+    {% endif %}
+    {% endif %}
+  </section></div>
+</div>
+{% endblock %}

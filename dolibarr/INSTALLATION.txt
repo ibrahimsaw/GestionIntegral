@@ -1,0 +1,70 @@
+GestionIntegral — Import par référence dans Dolibarr 20.0.2
+
+1. GestionIntegral, serveur integralcarte.regies.tech
+
+Déployer la branche contenant integrations et ses migrations avec le projet Django.
+Le ZIP Dolibarr ne contient pas le projet Django. Sauvegarder la base puis vérifier
+python manage.py migrate --plan
+python manage.py migrate integrations
+python manage.py check
+
+Conserver la configuration DOLIBARR_URL=https://integral.regies.tech,
+DOLIBARR_INSTANCE=integral, DOLIBARR_ENABLED=True et une clé Dolibarr de lecture
+des tiers. Renouveler toute clé qui a été partagée. Ne jamais la mettre dans le ZIP.
+Ajouter dans le .env serveur GI_TVA=18 et GI_DEMANDES_SECRET avec une nouvelle
+valeur aléatoire, distincte de la clé API. Une seule génération sur un terminal privé
+avec python -c "import secrets; print(secrets.token_hex(32))".
+Ne pas transmettre le résultat par messagerie ni l’enregistrer dans Git.
+Redémarrer Django. Toute modification future de GI_TVA nécessite un redémarrage.
+Le taux unique s’applique à toutes les lignes. Vérifier la devise de base Dolibarr
+et la concordance des unités monétaires avec les tarifs HT de GestionIntegral.
+Le proxy doit écraser X-Forwarded-Proto avec https et transmettre X-GI-Time
+et X-GI-Signature. Synchroniser les horloges, tolérance 90 secondes.
+La route /gestion/integrations/dolibarr/demandes/DEM-2026-A3F9K2/
+renvoie 403 sans signature. Elle n’utilise pas de session navigateur.
+
+Dans Administration > Intégration Dolibarr > Clients et fournisseurs,
+synchroniser l’annuaire de la base utilisée sur ce serveur. Cette opération lit
+les tiers, sans effacer les fiches absentes ni changer les comptes métier.
+Rechercher le client, vérifier son identité puis lier le compte local existant.
+Les fournisseurs restent dans l’annuaire. Seuls les partenaires sélectionnés
+sont à associer aux confrères. Un nouveau confrère n’a pas de confirmation automatique.
+Les données de la copie locale Windows ne sont pas automatiquement déployées.
+
+2. Dolibarr, serveur integral.regies.tech
+
+Configurer GI_DEMANDES_SECRET dans l’environnement du processus PHP qui exécute
+Dolibarr, avec exactement la même valeur secrète. Avec PHP-FPM, utiliser par exemple
+env[GI_DEMANDES_SECRET] = $GI_DEMANDES_SECRET dans le pool si la variable est
+définie dans le service parent, puis redémarrer PHP-FPM. Vérifier PHP cURL et
+l’accès HTTPS sortant à integralcarte.regies.tech. GI_ENTITY vaut 1 par défaut.
+Pour une autre entité, définir GI_ENTITY avec son identifiant et s’assurer que
+le compte API Django est affecté à cette même entité. Une seule entité par déploiement.
+
+En recette, installer module_gestionintegral-1.0.0.zip via Configuration >
+Modules/Applications > Déployer/installer un module externe ou extraire le dossier
+gestionintegral dans htdocs/custom/. Activer Gestionintegral. Vérifier au préalable
+que les identifiants locaux 506842 et 506843 sont libres. Le module installe
+la table gi_import avec le préfixe Dolibarr. Ne pas supprimer son historique.
+Donner aux commerciaux internes autorisés la permission Importer les demandes
+GestionIntegral, la consultation des tiers et l’accès à tous les tiers, ainsi que
+la création de propositions commerciales et/ou de factures selon leurs fonctions.
+Le compte API de lecture Django n’a pas besoin de droits de création.
+
+3. Recette
+
+Dans Django, ouvrir Intégration Dolibarr et vérifier une demande en cours ou
+validée avec client lié et tarifs complets. Dans Dolibarr > GestionIntegral,
+choisir Devis (par défaut) ou Facture, saisir la référence puis Charger la demande.
+Vérifier le client, la période, les lignes et le total HT. Confirmer la création
+du brouillon. Contrôler les taxes, les conditions et les arrondis dans Dolibarr.
+Les remises sont intégrées aux prix nets. L’agence ne remplace jamais le client.
+Les lignes sont des services libres. Aucun document n’est validé ou envoyé.
+Les demandes avec supports sans tarification par face ou tarifs manquants sont bloquées.
+Tester un second import identique, qui doit être refusé. Le registre bloque un
+second brouillon du même type par référence et entité, même après suppression.
+En cas de correction, modifier le brouillon existant dans Dolibarr.
+Pour facturer un devis accepté, utiliser sa conversion native dans Dolibarr.
+La facture directe est une autre voie. Les documents créés hors du module ne
+sont pas détectés par son registre. Vérifier les factures existantes avant import.
+Les brouillons ne se mettent pas à jour après modification de la demande.

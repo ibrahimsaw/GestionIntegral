@@ -1,7 +1,22 @@
 # accounts/signals.py
+from contextlib import contextmanager
+from contextvars import ContextVar
 from django.db.models.signals import post_save
 from django.dispatch import receiver
 from campaigns.models import Client
+
+_skip_client_user_sync = ContextVar("skip_client_user_sync", default=False)
+
+
+@contextmanager
+def suppress_client_user_sync():
+    """Import externe : ne pas créer/modifier de compte d’accès au portail."""
+    token = _skip_client_user_sync.set(True)
+    try:
+        yield
+    finally:
+        _skip_client_user_sync.reset(token)
+
 
 _syncing_users   = set()
 _syncing_clients = set()
@@ -9,6 +24,8 @@ _syncing_clients = set()
 
 @receiver(post_save, sender=Client)
 def client_to_user(sender, instance, created, **kwargs):
+    if _skip_client_user_sync.get():
+        return
     if instance.pk in _syncing_clients or 'new' in _syncing_clients:
         return
 

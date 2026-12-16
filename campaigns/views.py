@@ -3957,12 +3957,17 @@ class ClientDeleteView(StaffRequiredMixin, DeleteView):
         force_delete = request.POST.get('force_delete') == '1'
         client_name = str(self.object)
         if self.request.user.is_admin:
+            # Une liaison Dolibarr protège le client et ses campagnes.
+            if hasattr(self.object, 'liaison_dolibarr'):
+                messages.error(request, "Ce compte est lié à Dolibarr. Faites vérifier la liaison par l’administrateur avant toute suppression.")
+                return redirect('client_detail', pk=self.object.pk)
             try:
-                if force_delete:
-                    campagnes = self.object.campagnes.all()
-                    if campagnes.exists():
-                        campagnes.delete()
-                self.object.delete()
+                with transaction.atomic():
+                    if force_delete:
+                        campagnes = self.object.campagnes.all()
+                        if campagnes.exists():
+                            campagnes.delete()
+                    self.object.delete()
             except ProtectedError:
                 campagnes_associees = list(self.object.campagnes.all())
                 messages.warning(

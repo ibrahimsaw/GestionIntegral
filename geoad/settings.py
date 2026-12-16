@@ -84,6 +84,7 @@ INSTALLED_APPS = [
     'planning',
     'reports',
     'core',
+    'integrations',
 ]
 
 MIDDLEWARE = [
@@ -216,3 +217,11 @@ from django.contrib.messages import constants as messages_constants
 MESSAGE_TAGS = {
     messages_constants.ERROR: 'danger',
 }
+
+# Dolibarr : désactivé par défaut, clé lue uniquement côté serveur.
+DOLIBARR_ENABLED = os.environ.get("DOLIBARR_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
+DOLIBARR_URL = os.environ.get("DOLIBARR_URL", "")
+DOLIBARR_API_KEY = os.environ.get("DOLIBARR_API_KEY", "")
+DOLIBARR_INSTANCE = os.environ.get("DOLIBARR_INSTANCE", "integral")
+GI_DEMANDES_SECRET = os.environ.get("GI_DEMANDES_SECRET", "")
+GI_TVA = os.environ.get("GI_TVA", "18")

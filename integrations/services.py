@@ -1,0 +1,129 @@
+"""Rapprochement déterministe ; les suggestions ne constituent jamais une fusion."""
+import re
+import unicodedata
+from difflib import SequenceMatcher
+
+from django.core.exceptions import ValidationError
+from django.db import transaction
+from django.db.models import F
+
+from campaigns.models import Client
+from accounts.signals import suppress_client_user_sync
+from .api import DolibarrError
+from .models import ClientDolibarr, JournalDolibarr, VerrouDolibarr
+
+
+def normalized(value):
+    value = unicodedata.normalize("NFKD", value.casefold())
+    return "".join(c for c in value if c.isalnum())
+
+
+def phone(value):
+    value = re.sub(r"\D", "", value)
+    if value.startswith("00226") and len(value) == 13:
+        value = value[5:]
+    if value.startswith("226") and len(value) == 11:
+        value = value[3:]
+    return value if len(value) >= 8 else ""
+
+
+def local_clients():
+    return list(Client.objects.exclude(reference="CLI-INTEGRAL").select_related("liaison_dolibarr"))
+
+
+def candidates(tiers, clients):
+    name = normalized(tiers.nom)
+    email = tiers.email.casefold().strip()
+    tel = phone(tiers.telephone)
+    code = normalized(tiers.code)
+    matches = []
+    for client in clients:
+        reasons = []
+        local_name = normalized(client.nom)
+        if name and name == local_name:
+            reasons.append("Nom")
+        elif len(name) >= 5 and len(local_name) >= 5 and SequenceMatcher(None, name, local_name).ratio() >= .87:
+            reasons.append("Nom proche")
+        if email and email == client.email.casefold().strip():
+            reasons.append("E-mail")
+        if tel and tel == phone(client.telephone):
+            reasons.append("Téléphone")
+        link = getattr(client, "liaison_dolibarr", None)
+        if code and (code == normalized(client.reference) or (link and code == normalized(link.code_client))):
+            reasons.append("Code")
+        if reasons:
+            matches.append((client, ", ".join(reasons)))
+    return matches
+
+
+def import_values(tiers, type_entite):
+    if not tiers.actif:
+        raise DolibarrError("Import bloqué : le tiers doit être actif dans Dolibarr.")
+    if type_entite not in dict(Client.TYPE_ENTITE_CHOICES):
+        raise DolibarrError("Choisissez le type de compte (client ou agence).")
+    client = Client(nom=tiers.nom, email=tiers.email, telephone=tiers.telephone,
+                    adresse=tiers.adresse, type_entite=type_entite, actif=True)
+    try:
+        client.full_clean(exclude=["reference"])
+    except ValidationError:
+        raise DolibarrError("Nom, téléphone ou e-mail manquant/invalide. Complétez la fiche dans Dolibarr ou créez le compte manuellement puis liez-le.") from None
+    return client
+
+
+def log(user, action, success, detail="", remote_id=None, client_id=None):
+    JournalDolibarr.objects.create(utilisateur=user, action=action, succes=success,
+                                  detail=detail[:250], dolibarr_id=remote_id, client_id_local=client_id)
+
+
+@transaction.atomic
+def apply(config, tiers, user, action, local_id=None, type_entite=None):
+    # UPDATE (pas SELECT FOR UPDATE seul) : fonctionne aussi avec SQLite.
+    if not VerrouDolibarr.objects.filter(pk=1).update(compteur=F("compteur") + 1):
+        raise DolibarrError("Migration du verrou manquante. Exécutez migrate.")
+    link = ClientDolibarr.objects.select_related("client").filter(
+        source=config.source, dolibarr_id=tiers.id
+    ).first()
+    if action == "refresh":
+        if not link or link.client_id != local_id:
+            raise DolibarrError("La liaison a changé. Rechargez la fiche.")
+        client = link.client
+        fields = {}
+        for field, value in (("telephone", tiers.telephone), ("email", tiers.email), ("adresse", tiers.adresse)):
+            if value and not getattr(client, field):
+                try:
+                    fields[field] = Client._meta.get_field(field).clean(value, client)
+                except ValidationError:
+                    raise DolibarrError("Coordonnée Dolibarr invalide. Aucune modification.") from None
+        for field, value in fields.items():
+            setattr(client, field, value)
+        if fields:
+            with suppress_client_user_sync():
+                client.save(update_fields=list(fields))
+        link.code_client = tiers.code[:128]
+        link.save(update_fields=["code_client", "updated_at"])
+        log(user, action, True, "Champs vides complétés : " + (", ".join(fields) or "aucun"),
+            tiers.id, client.pk)
+        return client
+    if link:
+        if action == "link" and link.client_id == local_id:
+            return link.client
+        raise DolibarrError("Ce tiers est déjà lié à un compte GestionIntegral.")
+    if action == "import":
+        if candidates(tiers, local_clients()):
+            raise DolibarrError("Import bloqué : un compte similaire existe. Examinez les suggestions et rapprochez le compte.")
+        client = import_values(tiers, type_entite)
+        with suppress_client_user_sync():
+            client.save()
+    elif action == "link":
+        client = Client.objects.filter(pk=local_id).exclude(reference="CLI-INTEGRAL").first()
+        if not client:
+            raise DolibarrError("Compte local introuvable ou réservé aux campagnes internes.")
+        if ClientDolibarr.objects.filter(client=client).exists():
+            raise DolibarrError("Ce compte est déjà lié à un tiers ou à une autre instance.")
+    else:
+        raise DolibarrError("Action inconnue.")
+    ClientDolibarr.objects.create(client=client, source=config.source,
+                                  dolibarr_id=tiers.id, code_client=tiers.code[:128])
+    log(user, action, True, "Compte créé et lié" if action == "import" else "Compte existant lié sans modification",
+        tiers.id, client.pk)
+    return client

@@ -1,0 +1,456 @@
+diff --git a/accounts/signals.py b/accounts/signals.py
+index dfa4f59..0d16ef7 100644
+--- a/accounts/signals.py
++++ b/accounts/signals.py
+@@ -102,7 +102,8 @@ def user_to_client(sender, instance, created, **kwargs):
+     try:
+         if instance.client_profile_id:
+             client = instance.client_profile
+-            if client.pk in _syncing_clients:
++            # Les coordonnées métier d’un client lié proviennent de Dolibarr.
++            if client.pk in _syncing_clients or hasattr(client, "liaison_dolibarr"):
+                 return
+ 
+             update    = {}
+@@ -143,4 +144,4 @@ def user_to_client(sender, instance, created, **kwargs):
+                 _syncing_users.discard(instance.pk)
+ 
+     finally:
+-        _syncing_users.discard(instance.pk)
+\ No newline at end of file
++        _syncing_users.discard(instance.pk)
+diff --git a/integrations/annuaire.py b/integrations/annuaire.py
+index e8a3502..7f8e60b 100644
+--- a/integrations/annuaire.py
++++ b/integrations/annuaire.py
+@@ -8,13 +8,14 @@ from django.views.decorators.cache import never_cache
+ from django.views.decorators.http import require_http_methods
+ 
+ from accounts.decorators import admin_required
++from campaigns.exploitation_models import Prestataire
+ from inventory.models import Confrere
+ from .api import DolibarrAPI, DolibarrError, Tiers, _text, positive_id
+ from .models import TiersSynchronise, ClientDolibarr
+-from .services import log, normalized
++from .services import corriger, log, normalized
+ 
+ 
+-def synchroniser(api):
++def synchroniser(api, user=None):
+     # Une seule lecture par tiers, y compris pour les sociétés à double rôle.
+     vus, lignes = set(), {}
+     for page in range(10000):
+@@ -38,6 +39,7 @@ def synchroniser(api):
+             t = Tiers.from_json(obj, fournisseur=fournisseur)
+             lignes[ident] = dict(nom=t.nom, actif=t.actif, email=t.email, telephone=t.telephone,
+                                  adresse=t.adresse, ville=_text(obj, "town"),
++                                 rccm=_text(obj, "idprof1"), ifu=_text(obj, "idprof2"),
+                                  est_client=client, est_fournisseur=fournisseur,
+                                  code_client=_text(obj, "code_client"),
+                                  code_fournisseur=_text(obj, "code_fournisseur"))
+@@ -46,30 +48,55 @@ def synchroniser(api):
+     else:
+         raise DolibarrError("Limite de pagination atteinte.")
+     with transaction.atomic():
++        liens = {l.dolibarr_id: l for l in ClientDolibarr.objects.filter(
++            source=api.config.source).exclude(client__reference="CLI-INTEGRAL").select_related("client")}
+         for ident, valeurs in lignes.items():
+-            TiersSynchronise.objects.update_or_create(
++            tiers, _ = TiersSynchronise.objects.update_or_create(
+                 source=api.config.source, dolibarr_id=ident, defaults=valeurs)
++            if not tiers.actif:
++                continue
++            fiches = []
++            if tiers.est_client and ident in liens:
++                lien = liens[ident]
++                fiches.append(lien.client)
++                if tiers.code_client and lien.code_client != tiers.code_client:
++                    lien.code_client = tiers.code_client[:128]
++                    lien.save(update_fields=["code_client", "updated_at"])
++            if tiers.est_fournisseur:
++                if tiers.confrere_id and not tiers.confrere.archive:
++                    fiches.append(tiers.confrere)
++                if tiers.prestataire_id:
++                    fiches.append(tiers.prestataire)
++            for fiche in fiches:
++                champs = corriger(fiche, tiers)
++                if champs:
++                    log(user, "synchronisation", True,
++                        f"{fiche._meta.model_name} #{fiche.pk} · {champs}", ident)
+     return (sum(v["est_client"] for v in lignes.values()),
+             sum(v["est_fournisseur"] for v in lignes.values()))
+ 
+ 
+ @transaction.atomic
+-def rapprocher(tiers, choix):
+-    if not tiers.est_fournisseur or not tiers.actif or tiers.confrere_id:
++def rapprocher(tiers, choix, role="confrere"):
++    model = {"confrere": Confrere, "prestataire": Prestataire}.get(role)
++    if not model or not tiers.est_fournisseur or not tiers.actif or getattr(tiers, role + "_id"):
+         raise DolibarrError("Fournisseur inactif ou déjà lié.")
+     if choix == "nouveau":
+         if any(normalized(n) == normalized(tiers.nom)
+-               for n in Confrere.objects.values_list("nom", flat=True)):
+-            raise DolibarrError("Un confrère porte déjà ce nom. Sélectionnez-le.")
+-        confrere = Confrere(nom=tiers.nom, ville=tiers.ville, email=tiers.email,
+-                            telephone=tiers.telephone, confirmation_automatique=False)
+-        confrere.full_clean()
+-        confrere.save()
++               for n in model.objects.values_list("nom", flat=True)):
++            raise DolibarrError("Une fiche porte déjà ce nom. Sélectionnez-la.")
++        fiche = model(nom=tiers.nom)
++        if model is Confrere:
++            fiche.confirmation_automatique = False
++        fiche.full_clean()
++        fiche.save()
+     else:
+-        confrere = get_object_or_404(Confrere, pk=positive_id(choix), archive=False)
+-    if not TiersSynchronise.objects.filter(pk=tiers.pk, confrere=None,
+-                                          synchronise_le=tiers.synchronise_le).update(confrere=confrere):
++        filtres = {"archive": False} if model is Confrere else {}
++        fiche = get_object_or_404(model, pk=positive_id(choix), **filtres)
++    if not TiersSynchronise.objects.filter(pk=tiers.pk, synchronise_le=tiers.synchronise_le,
++                                          **{role: None}).update(**{role: fiche}):
+         raise DolibarrError("Fiche modifiée, rechargez la page.")
++    return fiche, corriger(fiche, tiers)
+ 
+ 
+ @admin_required
+@@ -78,17 +105,20 @@ def rapprocher(tiers, choix):
+ def annuaire(request):
+     try:
+         api = DolibarrAPI()
+-        qs = TiersSynchronise.objects.filter(source=api.config.source).select_related("confrere")
++        qs = TiersSynchronise.objects.filter(source=api.config.source).select_related("confrere", "prestataire")
+         if request.method == "POST":
+             if request.POST.get("action") == "sync":
+-                c, f = synchroniser(api)
++                c, f = synchroniser(api, request.user)
+                 msg = f"{c} clients et {f} fournisseurs synchronisés."
+                 log(request.user, "annuaire", True, msg)
+             else:
+                 tiers = get_object_or_404(qs, pk=positive_id(request.POST.get("tiers")))
+-                rapprocher(tiers, request.POST.get("choix"))
+-                msg = "Fournisseur associé au confrère."
+-                log(request.user, "confrere", True, msg, tiers.dolibarr_id)
++                if request.POST.get("version") != tiers.synchronise_le.isoformat():
++                    raise DolibarrError("Annuaire actualisé. Rechargez la fiche.")
++                role = request.POST.get("role")
++                fiche, champs = rapprocher(tiers, request.POST.get("choix"), role)
++                msg = f"{fiche.nom} lié. Champs corrigés : {champs or 'aucun'}."
++                log(request.user, role, True, msg, tiers.dolibarr_id)
+             messages.success(request, msg)
+             return redirect("dolibarr:annuaire")
+     except (DolibarrError, IntegrityError, ValidationError) as exc:
+@@ -108,4 +138,5 @@ def annuaire(request):
+         "liens": set(ClientDolibarr.objects.filter(source=api.config.source)
+                      .values_list("dolibarr_id", flat=True)),
+         "confreres": Confrere.objects.filter(archive=False, tiers_dolibarr=None).order_by("nom"),
++        "prestataires": Prestataire.objects.filter(tiers_dolibarr=None).order_by("nom"),
+     })
+diff --git a/integrations/models.py b/integrations/models.py
+index eebffce..ab9940b 100644
+--- a/integrations/models.py
++++ b/integrations/models.py
+@@ -60,9 +60,13 @@ class TiersSynchronise(models.Model):
+     telephone = models.TextField(blank=True)
+     adresse = models.TextField(blank=True)
+     ville = models.TextField(blank=True)
++    rccm = models.TextField(blank=True)
++    ifu = models.TextField(blank=True)
+     synchronise_le = models.DateTimeField(auto_now=True)
+     confrere = models.OneToOneField("inventory.Confrere", null=True, blank=True,
+                                     on_delete=models.PROTECT, related_name="tiers_dolibarr")
++    prestataire = models.OneToOneField("campaigns.Prestataire", null=True, blank=True,
++                                      on_delete=models.PROTECT, related_name="tiers_dolibarr")
+ 
+     class Meta:
+         ordering = ["nom", "pk"]
+diff --git a/integrations/services.py b/integrations/services.py
+index 78e6128..83bc5de 100644
+--- a/integrations/services.py
++++ b/integrations/services.py
+@@ -75,6 +75,27 @@ def log(user, action, success, detail="", remote_id=None, client_id=None):
+                                   detail=detail[:250], dolibarr_id=remote_id, client_id_local=client_id)
+ 
+ 
++def corriger(fiche, tiers):
++    """Ne copier que les coordonnées renseignées, sans toucher au compte portail."""
++    champs = ["telephone", "email", "ville" if fiche._meta.model_name == "confrere" else "adresse"]
++    if not isinstance(fiche, Client):
++        champs.extend(["rccm", "ifu"])
++    changements = {}
++    for champ in champs:
++        valeur = getattr(tiers, champ)
++        if valeur and valeur != getattr(fiche, champ):
++            try:
++                changements[champ] = fiche._meta.get_field(champ).clean(valeur, fiche)
++            except ValidationError:
++                raise DolibarrError(f"Champ {champ} invalide pour {fiche.nom}. Vérifiez Dolibarr.") from None
++    if changements:
++        for champ, valeur in changements.items():
++            setattr(fiche, champ, valeur)
++        with suppress_client_user_sync():
++            fiche.save(update_fields=list(changements))
++    return ", ".join(changements)
++
++
+ @transaction.atomic
+ def apply(config, tiers, user, action, local_id=None, type_entite=None):
+     # UPDATE (pas SELECT FOR UPDATE seul) : fonctionne aussi avec SQLite.
+@@ -83,30 +104,19 @@ def apply(config, tiers, user, action, local_id=None, type_entite=None):
+     link = ClientDolibarr.objects.select_related("client").filter(
+         source=config.source, dolibarr_id=tiers.id
+     ).first()
+-    if action == "refresh":
++    if not tiers.actif:
++        raise DolibarrError("Le tiers doit être actif dans Dolibarr.")
++    if action == "refresh" or (action == "link" and link and link.client_id == local_id):
+         if not link or link.client_id != local_id:
+             raise DolibarrError("La liaison a changé. Rechargez la fiche.")
+         client = link.client
+-        fields = {}
+-        for field, value in (("telephone", tiers.telephone), ("email", tiers.email), ("adresse", tiers.adresse)):
+-            if value and not getattr(client, field):
+-                try:
+-                    fields[field] = Client._meta.get_field(field).clean(value, client)
+-                except ValidationError:
+-                    raise DolibarrError("Coordonnée Dolibarr invalide. Aucune modification.") from None
+-        for field, value in fields.items():
+-            setattr(client, field, value)
+-        if fields:
+-            with suppress_client_user_sync():
+-                client.save(update_fields=list(fields))
++        fields = corriger(client, tiers)
+         link.code_client = tiers.code[:128]
+         link.save(update_fields=["code_client", "updated_at"])
+-        log(user, action, True, "Champs vides complétés : " + (", ".join(fields) or "aucun"),
++        log(user, action, True, "Champs corrigés : " + (fields or "aucun"),
+             tiers.id, client.pk)
+         return client
+     if link:
+-        if action == "link" and link.client_id == local_id:
+-            return link.client
+         raise DolibarrError("Ce tiers est déjà lié à un compte GestionIntegral.")
+     if action == "import":
+         if candidates(tiers, local_clients()):
+@@ -120,10 +130,11 @@ def apply(config, tiers, user, action, local_id=None, type_entite=None):
+             raise DolibarrError("Compte local introuvable ou réservé aux campagnes internes.")
+         if ClientDolibarr.objects.filter(client=client).exists():
+             raise DolibarrError("Ce compte est déjà lié à un tiers ou à une autre instance.")
++        fields = corriger(client, tiers)
+     else:
+         raise DolibarrError("Action inconnue.")
+     ClientDolibarr.objects.create(client=client, source=config.source,
+                                   dolibarr_id=tiers.id, code_client=tiers.code[:128])
+-    log(user, action, True, "Compte créé et lié" if action == "import" else "Compte existant lié sans modification",
++    log(user, action, True, "Compte créé et lié" if action == "import" else "Compte lié, champs corrigés : " + (fields or "aucun"),
+         tiers.id, client.pk)
+     return client
+diff --git a/integrations/templates/integrations/annuaire.html b/integrations/templates/integrations/annuaire.html
+index 3bb7c39..7285cbc 100644
+--- a/integrations/templates/integrations/annuaire.html
++++ b/integrations/templates/integrations/annuaire.html
+@@ -5,7 +5,7 @@
+ <div class="d-flex flex-wrap justify-content-between my-3">
+ <h2 class="h4">Clients et fournisseurs</h2>
+ <form method="post">{% csrf_token %}<button name="action" value="sync" class="btn btn-primary">Synchroniser l’annuaire</button></form></div>
+-<p>Les fiches absentes du dernier relevé sont conservées. Vérifiez la date avant tout rapprochement. Les comptes locaux restent inchangés.</p>
++<p>La synchronisation remplace les coordonnées des fiches GI déjà liées par les valeurs renseignées dans Dolibarr. Les noms, références et champs absents de Dolibarr sont conservés. Un fournisseur peut être prestataire et confrère.</p>
+ <form class="d-flex gap-2 mb-3"><input class="form-control" name="q" value="{{ q }}" placeholder="Nom, code ou e-mail">
+ <select class="form-select w-auto" name="role"><option value="">Tous</option><option value="client" {% if role == 'client' %}selected{% endif %}>Clients</option><option value="fournisseur" {% if role == 'fournisseur' %}selected{% endif %}>Fournisseurs</option></select><button class="btn btn-outline-primary">Filtrer</button></form>
+ <div class="card p-3 table-responsive"><table class="table align-middle">
+@@ -13,11 +13,12 @@
+ <tbody>{% for t in page %}<tr><td><strong>{{ t.nom }}</strong><br>
+ {% if t.est_client %}Client {{ t.code_client }} {% endif %}{% if t.est_fournisseur %}Fournisseur {{ t.code_fournisseur }}{% endif %}
+ {% if not t.actif %}<span class="badge bg-secondary">Inactif</span>{% endif %}</td>
+-<td>{{ t.telephone }}<br>{{ t.email }}<br>{{ t.ville }}</td><td>{{ t.synchronise_le|date:"d/m/Y H:i" }}</td>
++<td>{{ t.telephone }}<br>{{ t.email }}<br>{{ t.adresse|linebreaksbr }}{% if t.est_fournisseur %}<br>RCCM {{ t.rccm|default:"—" }} · IFU {{ t.ifu|default:"—" }}{% endif %}</td><td>{{ t.synchronise_le|date:"d/m/Y H:i" }}</td>
+ <td>{% if t.est_client %}<a href="{% url 'dolibarr:detail' t.dolibarr_id %}">{% if t.dolibarr_id in liens %}Client lié{% else %}Rapprocher le client{% endif %}</a>{% endif %}
+-{% if t.confrere %}<div>Confrère · {{ t.confrere.nom }}</div>{% elif t.est_fournisseur and t.actif %}
+-<details><summary>Associer à un confrère</summary><form method="post">{% csrf_token %}<input type="hidden" name="tiers" value="{{ t.pk }}">
+-<select class="form-select my-2" name="choix" required><option value="">Choisir…</option><option value="nouveau">Créer un confrère</option>{% for c in confreres %}<option value="{{ c.pk }}">{{ c.nom }}</option>{% endfor %}</select><button class="btn btn-outline-primary btn-sm">Confirmer l’association</button></form></details>{% endif %}</td></tr>
++{% if t.est_fournisseur %}
++{% include "integrations/fournisseur.html" with role="prestataire" titre="prestataire" liste=prestataires fiche=t.prestataire %}
++{% include "integrations/fournisseur.html" with role="confrere" titre="confrère" liste=confreres fiche=t.confrere %}
++{% endif %}</td></tr>
+ {% empty %}<tr><td colspan="4">Aucun tiers trouvé.</td></tr>{% endfor %}</tbody></table>
+ <nav class="d-flex gap-3">{% if page.has_previous %}<a href="?q={{ q|urlencode }}&role={{ role|urlencode }}&page={{ page.previous_page_number }}">Précédent</a>{% endif %} Page {{ page.number }} / {{ page.paginator.num_pages }} {% if page.has_next %}<a href="?q={{ q|urlencode }}&role={{ role|urlencode }}&page={{ page.next_page_number }}">Suivant</a>{% endif %}</nav></div>
+ {% endblock %}
+diff --git a/integrations/templates/integrations/candidate.html b/integrations/templates/integrations/candidate.html
+index 45e3d04..3507dfe 100644
+--- a/integrations/templates/integrations/candidate.html
++++ b/integrations/templates/integrations/candidate.html
+@@ -6,6 +6,6 @@
+   <form method="post" action="{% url 'dolibarr:apply' tiers.id %}" class="mt-2">{% csrf_token %}
+     <input type="hidden" name="action" value="link"><input type="hidden" name="token" value="{{ token }}"><input type="hidden" name="local_id" value="{{ client.pk }}">
+     <label class="form-check mb-2"><input class="form-check-input" type="checkbox" name="confirm" value="1" required> Je confirme qu’il s’agit du même compte.</label>
+-    <button class="btn btn-outline-primary btn-sm">Lier ce compte</button>
++    <button class="btn btn-outline-primary btn-sm">Lier et corriger les coordonnées</button>
+   </form>{% endif %}
+ </div>
+diff --git a/integrations/templates/integrations/detail.html b/integrations/templates/integrations/detail.html
+index 7334c9d..7bd1bc2 100644
+--- a/integrations/templates/integrations/detail.html
++++ b/integrations/templates/integrations/detail.html
+@@ -14,13 +14,13 @@
+     <dl class="mt-3"><dt>Téléphone local</dt><dd>{{ link.client.telephone|default:"—" }}</dd><dt>E-mail local</dt><dd>{{ link.client.email|default:"—" }}</dd><dt>Adresse locale</dt><dd>{{ link.client.adresse|default:"—" }}</dd></dl>
+     <form method="post" action="{% url 'dolibarr:apply' tiers.id %}">{% csrf_token %}
+       <input type="hidden" name="action" value="refresh"><input type="hidden" name="token" value="{{ token }}"><input type="hidden" name="local_id" value="{{ link.client_id }}">
+-      <p class="small text-muted">Seules les coordonnées locales vides sont complétées. Le nom, le statut, les références et les valeurs déjà renseignées restent inchangés.</p>
++      <p class="small text-muted">Le téléphone, l’e-mail et l’adresse renseignés dans Dolibarr remplaceront les valeurs locales. Le nom, la référence et les accès au portail sont conservés.</p>
+       <label class="form-check mb-3"><input class="form-check-input" type="checkbox" name="confirm" value="1" required> Je confirme cette mise à jour locale.</label>
+-      <button class="btn btn-primary">Compléter les coordonnées vides</button>
++      <button class="btn btn-primary">Mettre à jour depuis Dolibarr</button>
+     </form>
+     {% else %}
+     <h3 class="h5">Rapprocher un compte existant</h3>
+-    <p class="text-muted small">Vérifiez le nom, le code et les coordonnées. La liaison ne modifie pas la fiche existante.</p>
++    <p class="text-muted small">Vérifiez l’identité du client. La liaison remplace le téléphone, l’e-mail et l’adresse dans GI si Dolibarr les fournit. Le nom et la référence GI sont conservés.</p>
+     {% for client, reason in matches %}
+     {% include "integrations/candidate.html" with client=client reason=reason %}
+     {% empty %}<p>Aucune correspondance détectée.</p>{% endfor %}
+diff --git a/integrations/test_annuaire.py b/integrations/test_annuaire.py
+index d3fb785..48cbe6c 100644
+--- a/integrations/test_annuaire.py
++++ b/integrations/test_annuaire.py
+@@ -9,6 +9,8 @@ from django.test import TestCase, override_settings
+ from django.urls import reverse
+ 
+ from campaigns.models import Client, DemandeReservation
++from campaigns.exploitation_models import Prestataire
++from inventory.models import Confrere
+ from .annuaire import synchroniser, rapprocher
+ from .api import DolibarrError
+ from .models import TiersSynchronise, ClientDolibarr
+@@ -30,10 +32,36 @@ class AnnuaireTests(TestCase):
+         synchroniser(self.api)
+         tiers = TiersSynchronise.objects.get()
+         self.assertEqual(tiers.telephone, "12345678")
+-        self.assertEqual(tiers.confrere.telephone, RAW["phone"])
++        self.assertEqual(tiers.confrere.telephone, "12345678")
+         self.assertFalse(tiers.confrere.confirmation_automatique)
+         self.assertFalse(ClientDolibarr.objects.exists())
+ 
++    def test_fournisseur_deux_roles_et_client(self):
++        p = Prestataire.objects.create(nom="Imprimeur", telephone="ancien", ifu="ancien")
++        c = Confrere.objects.create(nom="Régie", ville="ancienne", rccm="ancien")
++        client = Client.objects.create(nom="Annonceur", email="autre@example.org", telephone="11111111")
++        ClientDolibarr.objects.create(client=client, source=CFG.source, dolibarr_id=42)
++        self.api._get.return_value[0].update(idprof1="RCCM-42", idprof2="IFU-42")
++        synchroniser(self.api)
++        self.tiers.refresh_from_db()
++        self.client.force_login(get_user_model().objects.create_user("gestion", role="admin"))
++        url = reverse("dolibarr:annuaire")
++        self.assertContains(self.client.get(url), self.tiers.synchronise_le.isoformat())
++        for role, obj in (("prestataire", p), ("confrere", c)):
++            self.client.post(url, {"role": role, "choix": obj.pk, "tiers": self.tiers.pk,
++                                   "version": self.tiers.synchronise_le.isoformat()})
++            obj.refresh_from_db()
++            self.assertEqual((obj.rccm, obj.ifu, obj.telephone), ("RCCM-42", "IFU-42", RAW["phone"]))
++        self.assertEqual(c.ville, RAW["town"])
++        self.assertIn(RAW["address"], p.adresse)
++        self.assertEqual((p.nom, c.nom), ("Imprimeur", "Régie"))
++        self.api._get.return_value[0].update(phone="76543210", idprof2="")
++        synchroniser(self.api)
++        for obj in (p, c, client):
++            obj.refresh_from_db()
++            self.assertEqual(obj.telephone, "76543210")
++        self.assertEqual(p.ifu, "IFU-42")
++
+     def test_pagination(self):
+         self.api.PAGE_SIZE = 1
+         with self.assertRaises(DolibarrError):
+diff --git a/integrations/tests.py b/integrations/tests.py
+index 977ff52..c959159 100644
+--- a/integrations/tests.py
++++ b/integrations/tests.py
+@@ -83,7 +83,7 @@ class ServiceTests(TestCase):
+             apply(CFG, TIERS, self.admin, "import", type_entite="agence")
+         self.assertEqual(Client.objects.count(), 1)
+ 
+-    def test_reconcile_preserves_local_fields_and_blocks_duplicate(self):
++    def test_reconcile_corrects_coordinates_and_blocks_duplicate(self):
+         client = Client.objects.create(nom="SOCIETE EXEMPLE", email="other@example.com", telephone="70123456")
+         self.assertTrue(candidates(TIERS, local_clients()))
+         with self.assertRaises(DolibarrError):
+@@ -92,7 +92,8 @@ class ServiceTests(TestCase):
+         apply(CFG, TIERS, self.admin, "link", local_id=client.pk)
+         client.refresh_from_db()
+         self.assertEqual(client.reference, ref)
+-        self.assertEqual(client.email, "other@example.com")
++        self.assertEqual(client.email, TIERS.email)
++        self.assertEqual(client.nom, "SOCIETE EXEMPLE")
+         self.assertEqual(apply(CFG, TIERS, self.admin, "link", local_id=client.pk).pk, client.pk)
+         with self.assertRaises(DolibarrError):
+             apply(CFG, replace(TIERS, id=99), self.admin, "link", local_id=client.pk)
+@@ -113,14 +114,17 @@ class ServiceTests(TestCase):
+         with self.assertRaises(DolibarrError):
+             apply(CFG, TIERS, self.admin, "link", local_id=client.pk)
+ 
+-    def test_fill_only_and_no_user_side_effect(self):
++    def test_refresh_preserves_missing_fields_and_portal(self):
+         client = Client.objects.create(nom="Existing", email="other@example.com", telephone="11111111")
+         user = get_user_model().objects.get(client_profile=client)
+         apply(CFG, TIERS, self.admin, "link", local_id=client.pk)
+-        apply(CFG, TIERS, self.admin, "refresh", local_id=client.pk)
++        apply(CFG, replace(TIERS, telephone="87654321", email="", adresse=""), self.admin, "refresh", local_id=client.pk)
++        user.refresh_from_db()
++        user.save()
+         client.refresh_from_db()
+         user.refresh_from_db()
+-        self.assertEqual(client.email, "other@example.com")
++        self.assertEqual(client.email, TIERS.email)
++        self.assertEqual(client.telephone, "87654321")
+         self.assertEqual(client.adresse, TIERS.adresse)
+         self.assertEqual(user.email, "other@example.com")
+ 
+diff --git a/integrations/migrations/0003_fournisseur_prestataire.py b/integrations/migrations/0003_fournisseur_prestataire.py
+new file mode 100644
+index 0000000..8c4b8b7
+--- /dev/null
++++ b/integrations/migrations/0003_fournisseur_prestataire.py
+@@ -0,0 +1,22 @@
++# Generated by Django 5.2.13 on 2026-12-17 09:06
++
++import django.db.models.deletion
++from django.db import migrations, models
++
++
++class Migration(migrations.Migration):
++
++    dependencies = [
++        ('campaigns', '0080_reservation_auto_generee_et_type_support'),
++        ('integrations', '0002_annuaire'),
++    ]
++
++    operations = [
++        migrations.AddField(model_name='tierssynchronise', name='rccm', field=models.TextField(blank=True)),
++        migrations.AddField(model_name='tierssynchronise', name='ifu', field=models.TextField(blank=True)),
++        migrations.AddField(
++            model_name='tierssynchronise',
++            name='prestataire',
++            field=models.OneToOneField(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name='tiers_dolibarr', to='campaigns.prestataire'),
++        ),
++    ]
+diff --git a/integrations/templates/integrations/fournisseur.html b/integrations/templates/integrations/fournisseur.html
+new file mode 100644
+index 0000000..95792c8
+--- /dev/null
++++ b/integrations/templates/integrations/fournisseur.html
+@@ -0,0 +1,15 @@
++{% if fiche %}<div>{{ titre|capfirst }} · {{ fiche.nom }}</div>{% elif t.actif %}
++<details class="my-2"><summary>Associer à un {{ titre }}</summary>
++  <form method="post">{% csrf_token %}
++    <input type="hidden" name="tiers" value="{{ t.pk }}">
++    <input type="hidden" name="version" value="{{ t.synchronise_le.isoformat }}">
++    <input type="hidden" name="role" value="{{ role }}">
++    <select class="form-select my-2" name="choix" required aria-label="Choisir un {{ titre }}">
++      <option value="">Choisir une fiche…</option>
++      {% for c in liste %}<option value="{{ c.pk }}">{{ c.nom }}</option>{% endfor %}
++      <option value="nouveau">Créer un {{ titre }}</option>
++    </select>
++    <p class="small">Les valeurs renseignées dans Dolibarr remplacent le téléphone, l’e-mail, {% if role == "confrere" %}la ville{% else %}l’adresse{% endif %}, le RCCM et l’IFU dans GI.</p>
++    <button class="btn btn-outline-primary btn-sm">Lier et mettre à jour</button>
++  </form>
++</details>{% endif %}

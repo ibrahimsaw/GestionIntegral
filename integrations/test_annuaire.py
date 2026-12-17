@@ -9,6 +9,8 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from campaigns.models import Client, DemandeReservation
+from campaigns.exploitation_models import Prestataire
+from inventory.models import Confrere
 from .annuaire import synchroniser, rapprocher
 from .api import DolibarrError
 from .models import TiersSynchronise, ClientDolibarr
@@ -30,9 +32,36 @@ class AnnuaireTests(TestCase):
         synchroniser(self.api)
         tiers = TiersSynchronise.objects.get()
         self.assertEqual(tiers.telephone, "12345678")
-        self.assertEqual(tiers.confrere.telephone, RAW["phone"])
-        self.assertFalse(tiers.confrere.confirmation_automatique)
+        self.assertEqual(tiers.fournisseur.telephone, "12345678")
+        self.assertFalse(tiers.fournisseur.confirmation_automatique)
         self.assertFalse(ClientDolibarr.objects.exists())
+
+    def test_fournisseur_deux_roles_et_client(self):
+        p = Prestataire.objects.create(nom="Imprimeur", telephone="ancien", ifu="ancien")
+        c = Confrere.objects.get(pk=p.pk)
+        client = Client.objects.create(nom="Annonceur", email="autre@example.org", telephone="11111111")
+        ClientDolibarr.objects.create(client=client, source=CFG.source, dolibarr_id=42)
+        self.api._get.return_value[0].update(idprof1="RCCM-42", idprof2="IFU-42")
+        synchroniser(self.api)
+        self.tiers.refresh_from_db()
+        self.client.force_login(get_user_model().objects.create_user("gestion", role="admin"))
+        url = reverse("dolibarr:annuaire")
+        self.assertContains(self.client.get(url), self.tiers.synchronise_le.isoformat())
+        self.client.post(url, {"choix": p.pk, "tiers": self.tiers.pk,
+                               "version": self.tiers.synchronise_le.isoformat()})
+        for obj in (p, c):
+            obj.refresh_from_db()
+            self.assertEqual((obj.rccm, obj.ifu, obj.telephone), ("RCCM-42", "IFU-42", RAW["phone"]))
+        self.assertEqual(c.ville, RAW["town"])
+        self.assertIn(RAW["address"], p.adresse)
+        self.assertEqual((p.nom, c.nom), ("Imprimeur", "Imprimeur"))
+        self.assertEqual(Confrere.objects.count(), 1)
+        self.api._get.return_value[0].update(phone="76543210", idprof2="")
+        synchroniser(self.api)
+        for obj in (p, c, client):
+            obj.refresh_from_db()
+            self.assertEqual(obj.telephone, "76543210")
+        self.assertEqual(p.ifu, "IFU-42")
 
     def test_pagination(self):
         self.api.PAGE_SIZE = 1

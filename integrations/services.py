@@ -75,6 +75,27 @@ def log(user, action, success, detail="", remote_id=None, client_id=None):
                                   detail=detail[:250], dolibarr_id=remote_id, client_id_local=client_id)
 
 
+def corriger(fiche, tiers):
+    """Ne copier que les coordonnées renseignées, sans toucher au compte portail."""
+    champs = ["telephone", "email", "adresse"]
+    if not isinstance(fiche, Client):
+        champs.extend(["ville", "rccm", "ifu"])
+    changements = {}
+    for champ in champs:
+        valeur = getattr(tiers, champ)
+        if valeur and valeur != getattr(fiche, champ):
+            try:
+                changements[champ] = fiche._meta.get_field(champ).clean(valeur, fiche)
+            except ValidationError:
+                raise DolibarrError(f"Champ {champ} invalide pour {fiche.nom}. Vérifiez Dolibarr.") from None
+    if changements:
+        for champ, valeur in changements.items():
+            setattr(fiche, champ, valeur)
+        with suppress_client_user_sync():
+            fiche.save(update_fields=list(changements))
+    return ", ".join(changements)
+
+
 @transaction.atomic
 def apply(config, tiers, user, action, local_id=None, type_entite=None):
     # UPDATE (pas SELECT FOR UPDATE seul) : fonctionne aussi avec SQLite.
@@ -83,30 +104,19 @@ def apply(config, tiers, user, action, local_id=None, type_entite=None):
     link = ClientDolibarr.objects.select_related("client").filter(
         source=config.source, dolibarr_id=tiers.id
     ).first()
-    if action == "refresh":
+    if not tiers.actif:
+        raise DolibarrError("Le tiers doit être actif dans Dolibarr.")
+    if action == "refresh" or (action == "link" and link and link.client_id == local_id):
         if not link or link.client_id != local_id:
             raise DolibarrError("La liaison a changé. Rechargez la fiche.")
         client = link.client
-        fields = {}
-        for field, value in (("telephone", tiers.telephone), ("email", tiers.email), ("adresse", tiers.adresse)):
-            if value and not getattr(client, field):
-                try:
-                    fields[field] = Client._meta.get_field(field).clean(value, client)
-                except ValidationError:
-                    raise DolibarrError("Coordonnée Dolibarr invalide. Aucune modification.") from None
-        for field, value in fields.items():
-            setattr(client, field, value)
-        if fields:
-            with suppress_client_user_sync():
-                client.save(update_fields=list(fields))
+        fields = corriger(client, tiers)
         link.code_client = tiers.code[:128]
         link.save(update_fields=["code_client", "updated_at"])
-        log(user, action, True, "Champs vides complétés : " + (", ".join(fields) or "aucun"),
+        log(user, action, True, "Champs corrigés : " + (fields or "aucun"),
             tiers.id, client.pk)
         return client
     if link:
-        if action == "link" and link.client_id == local_id:
-            return link.client
         raise DolibarrError("Ce tiers est déjà lié à un compte GestionIntegral.")
     if action == "import":
         if candidates(tiers, local_clients()):
@@ -120,10 +130,11 @@ def apply(config, tiers, user, action, local_id=None, type_entite=None):
             raise DolibarrError("Compte local introuvable ou réservé aux campagnes internes.")
         if ClientDolibarr.objects.filter(client=client).exists():
             raise DolibarrError("Ce compte est déjà lié à un tiers ou à une autre instance.")
+        fields = corriger(client, tiers)
     else:
         raise DolibarrError("Action inconnue.")
     ClientDolibarr.objects.create(client=client, source=config.source,
                                   dolibarr_id=tiers.id, code_client=tiers.code[:128])
-    log(user, action, True, "Compte créé et lié" if action == "import" else "Compte existant lié sans modification",
+    log(user, action, True, "Compte créé et lié" if action == "import" else "Compte lié, champs corrigés : " + (fields or "aucun"),
         tiers.id, client.pk)
     return client

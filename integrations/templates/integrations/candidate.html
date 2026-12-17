@@ -1,11 +1,26 @@
-<div class="border rounded p-3 mb-2">
-  <div class="d-flex flex-wrap justify-content-between gap-2"><strong>{{ client.nom }}</strong><span class="badge bg-secondary">{{ reason }}</span></div>
-  <a href="{% url 'client_detail' client.pk %}">{{ client.reference }} · {{ client.get_type_entite_display }}</a>
-  <div class="small text-muted text-break">{{ client.telephone }} · {{ client.email }}</div>
-  {% if client.liaison_dolibarr %}<div class="small text-danger mt-2">Déjà lié à un tiers — indisponible.</div>{% else %}
-  <form method="post" action="{% url 'dolibarr:apply' tiers.id %}" class="mt-2">{% csrf_token %}
-    <input type="hidden" name="action" value="link"><input type="hidden" name="token" value="{{ token }}"><input type="hidden" name="local_id" value="{{ client.pk }}">
-    <label class="form-check mb-2"><input class="form-check-input" type="checkbox" name="confirm" value="1" required> Je confirme qu’il s’agit du même compte.</label>
-    <button class="btn btn-outline-primary btn-sm">Lier ce compte</button>
-  </form>{% endif %}
-</div>
+<article class="dolibarr-candidate-card">
+  <div class="dolibarr-candidate-main">
+    <span class="dolibarr-candidate-avatar" aria-hidden="true"><i class="bi bi-building"></i></span>
+    <div class="dolibarr-candidate-identity">
+      <strong>{{ client.nom }}</strong>
+      <a href="{% url 'client_detail' client.pk %}">{{ client.reference }} · {{ client.get_type_entite_display }}<i class="bi bi-box-arrow-up-right ms-1" aria-hidden="true"></i></a>
+      <span class="dolibarr-candidate-contact">{{ client.telephone|default:"Téléphone non renseigné" }} <span aria-hidden="true">·</span> {{ client.email|default:"E-mail non renseigné" }}</span>
+    </div>
+    <span class="dolibarr-reason-badge">{{ reason }}</span>
+  </div>
+  {% if client.liaison_dolibarr %}
+    <div class="dolibarr-candidate-blocked"><i class="bi bi-link-45deg" aria-hidden="true"></i>Déjà lié à un tiers Dolibarr — ce compte ne peut pas être associé une seconde fois.</div>
+  {% else %}
+    <form method="post" action="{% url 'dolibarr:apply' tiers.id %}" class="dolibarr-candidate-form">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="link">
+      <input type="hidden" name="token" value="{{ token }}">
+      <input type="hidden" name="local_id" value="{{ client.pk }}">
+      <label class="form-check dolibarr-confirm-check">
+        <input class="form-check-input" type="checkbox" name="confirm" value="1" required>
+        <span>Je confirme qu’il s’agit du même compte.</span>
+      </label>
+      <button class="btn btn-outline-primary btn-sm" type="submit"><i class="bi bi-link-45deg me-1" aria-hidden="true"></i>Lier et corriger les coordonnées</button>
+    </form>
+  {% endif %}
+</article>

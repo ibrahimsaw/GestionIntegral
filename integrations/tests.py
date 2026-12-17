@@ -83,7 +83,7 @@ class ServiceTests(TestCase):
             apply(CFG, TIERS, self.admin, "import", type_entite="agence")
         self.assertEqual(Client.objects.count(), 1)
 
-    def test_reconcile_preserves_local_fields_and_blocks_duplicate(self):
+    def test_reconcile_corrects_coordinates_and_blocks_duplicate(self):
         client = Client.objects.create(nom="SOCIETE EXEMPLE", email="other@example.com", telephone="70123456")
         self.assertTrue(candidates(TIERS, local_clients()))
         with self.assertRaises(DolibarrError):
@@ -92,7 +92,8 @@ class ServiceTests(TestCase):
         apply(CFG, TIERS, self.admin, "link", local_id=client.pk)
         client.refresh_from_db()
         self.assertEqual(client.reference, ref)
-        self.assertEqual(client.email, "other@example.com")
+        self.assertEqual(client.email, TIERS.email)
+        self.assertEqual(client.nom, "SOCIETE EXEMPLE")
         self.assertEqual(apply(CFG, TIERS, self.admin, "link", local_id=client.pk).pk, client.pk)
         with self.assertRaises(DolibarrError):
             apply(CFG, replace(TIERS, id=99), self.admin, "link", local_id=client.pk)
@@ -113,14 +114,17 @@ class ServiceTests(TestCase):
         with self.assertRaises(DolibarrError):
             apply(CFG, TIERS, self.admin, "link", local_id=client.pk)
 
-    def test_fill_only_and_no_user_side_effect(self):
+    def test_refresh_preserves_missing_fields_and_portal(self):
         client = Client.objects.create(nom="Existing", email="other@example.com", telephone="11111111")
         user = get_user_model().objects.get(client_profile=client)
         apply(CFG, TIERS, self.admin, "link", local_id=client.pk)
-        apply(CFG, TIERS, self.admin, "refresh", local_id=client.pk)
+        apply(CFG, replace(TIERS, telephone="87654321", email="", adresse=""), self.admin, "refresh", local_id=client.pk)
+        user.refresh_from_db()
+        user.save()
         client.refresh_from_db()
         user.refresh_from_db()
-        self.assertEqual(client.email, "other@example.com")
+        self.assertEqual(client.email, TIERS.email)
+        self.assertEqual(client.telephone, "87654321")
         self.assertEqual(client.adresse, TIERS.adresse)
         self.assertEqual(user.email, "other@example.com")
 

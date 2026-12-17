@@ -8,13 +8,13 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
 from accounts.decorators import admin_required
-from inventory.models import Confrere
+from inventory.models import Fournisseur
 from .api import DolibarrAPI, DolibarrError, Tiers, _text, positive_id
 from .models import TiersSynchronise, ClientDolibarr
-from .services import log, normalized
+from .services import corriger, log, normalized
 
 
-def synchroniser(api):
+def synchroniser(api, user=None):
     # Une seule lecture par tiers, y compris pour les sociétés à double rôle.
     vus, lignes = set(), {}
     for page in range(10000):
@@ -38,6 +38,7 @@ def synchroniser(api):
             t = Tiers.from_json(obj, fournisseur=fournisseur)
             lignes[ident] = dict(nom=t.nom, actif=t.actif, email=t.email, telephone=t.telephone,
                                  adresse=t.adresse, ville=_text(obj, "town"),
+                                 rccm=_text(obj, "idprof1"), ifu=_text(obj, "idprof2"),
                                  est_client=client, est_fournisseur=fournisseur,
                                  code_client=_text(obj, "code_client"),
                                  code_fournisseur=_text(obj, "code_fournisseur"))
@@ -46,30 +47,48 @@ def synchroniser(api):
     else:
         raise DolibarrError("Limite de pagination atteinte.")
     with transaction.atomic():
+        liens = {l.dolibarr_id: l for l in ClientDolibarr.objects.filter(
+            source=api.config.source).exclude(client__reference="CLI-INTEGRAL").select_related("client")}
         for ident, valeurs in lignes.items():
-            TiersSynchronise.objects.update_or_create(
+            tiers, _ = TiersSynchronise.objects.update_or_create(
                 source=api.config.source, dolibarr_id=ident, defaults=valeurs)
+            if not tiers.actif:
+                continue
+            fiches = []
+            if tiers.est_client and ident in liens:
+                lien = liens[ident]
+                fiches.append(lien.client)
+                if tiers.code_client and lien.code_client != tiers.code_client:
+                    lien.code_client = tiers.code_client[:128]
+                    lien.save(update_fields=["code_client", "updated_at"])
+            if tiers.est_fournisseur and tiers.fournisseur_id and not tiers.fournisseur.archive:
+                fiches.append(tiers.fournisseur)
+            for fiche in fiches:
+                champs = corriger(fiche, tiers)
+                if champs:
+                    log(user, "synchronisation", True,
+                        f"{fiche._meta.model_name} #{fiche.pk} · {champs}", ident)
     return (sum(v["est_client"] for v in lignes.values()),
             sum(v["est_fournisseur"] for v in lignes.values()))
 
 
 @transaction.atomic
 def rapprocher(tiers, choix):
-    if not tiers.est_fournisseur or not tiers.actif or tiers.confrere_id:
+    if not tiers.est_fournisseur or not tiers.actif or tiers.fournisseur_id:
         raise DolibarrError("Fournisseur inactif ou déjà lié.")
     if choix == "nouveau":
         if any(normalized(n) == normalized(tiers.nom)
-               for n in Confrere.objects.values_list("nom", flat=True)):
-            raise DolibarrError("Un confrère porte déjà ce nom. Sélectionnez-le.")
-        confrere = Confrere(nom=tiers.nom, ville=tiers.ville, email=tiers.email,
-                            telephone=tiers.telephone, confirmation_automatique=False)
-        confrere.full_clean()
-        confrere.save()
+               for n in Fournisseur.objects.values_list("nom", flat=True)):
+            raise DolibarrError("Une fiche porte déjà ce nom. Sélectionnez-la.")
+        fiche = Fournisseur(nom=tiers.nom, confirmation_automatique=False)
+        fiche.full_clean()
+        fiche.save()
     else:
-        confrere = get_object_or_404(Confrere, pk=positive_id(choix), archive=False)
-    if not TiersSynchronise.objects.filter(pk=tiers.pk, confrere=None,
-                                          synchronise_le=tiers.synchronise_le).update(confrere=confrere):
+        fiche = get_object_or_404(Fournisseur, pk=positive_id(choix), archive=False)
+    if not TiersSynchronise.objects.filter(pk=tiers.pk, synchronise_le=tiers.synchronise_le,
+                                          fournisseur=None).update(fournisseur=fiche):
         raise DolibarrError("Fiche modifiée, rechargez la page.")
+    return fiche, corriger(fiche, tiers)
 
 
 @admin_required
@@ -78,17 +97,19 @@ def rapprocher(tiers, choix):
 def annuaire(request):
     try:
         api = DolibarrAPI()
-        qs = TiersSynchronise.objects.filter(source=api.config.source).select_related("confrere")
+        qs = TiersSynchronise.objects.filter(source=api.config.source).select_related("fournisseur")
         if request.method == "POST":
             if request.POST.get("action") == "sync":
-                c, f = synchroniser(api)
+                c, f = synchroniser(api, request.user)
                 msg = f"{c} clients et {f} fournisseurs synchronisés."
                 log(request.user, "annuaire", True, msg)
             else:
                 tiers = get_object_or_404(qs, pk=positive_id(request.POST.get("tiers")))
-                rapprocher(tiers, request.POST.get("choix"))
-                msg = "Fournisseur associé au confrère."
-                log(request.user, "confrere", True, msg, tiers.dolibarr_id)
+                if request.POST.get("version") != tiers.synchronise_le.isoformat():
+                    raise DolibarrError("Annuaire actualisé. Rechargez la fiche.")
+                fiche, champs = rapprocher(tiers, request.POST.get("choix"))
+                msg = f"{fiche.nom} lié. Champs corrigés : {champs or 'aucun'}."
+                log(request.user, "fournisseur", True, msg, tiers.dolibarr_id)
             messages.success(request, msg)
             return redirect("dolibarr:annuaire")
     except (DolibarrError, IntegrityError, ValidationError) as exc:
@@ -107,5 +128,5 @@ def annuaire(request):
         "q": q, "role": role or "",
         "liens": set(ClientDolibarr.objects.filter(source=api.config.source)
                      .values_list("dolibarr_id", flat=True)),
-        "confreres": Confrere.objects.filter(archive=False, tiers_dolibarr=None).order_by("nom"),
+        "fournisseurs": Fournisseur.objects.filter(archive=False, tiers_dolibarr=None).order_by("nom"),
     })

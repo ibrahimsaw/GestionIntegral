@@ -1,0 +1,1504 @@
+diff --git a/accounts/signals.py b/accounts/signals.py
+index dfa4f59..0d16ef7 100644
+--- a/accounts/signals.py
++++ b/accounts/signals.py
+@@ -102,7 +102,8 @@ def user_to_client(sender, instance, created, **kwargs):
+     try:
+         if instance.client_profile_id:
+             client = instance.client_profile
+-            if client.pk in _syncing_clients:
++            # Les coordonnées métier d’un client lié proviennent de Dolibarr.
++            if client.pk in _syncing_clients or hasattr(client, "liaison_dolibarr"):
+                 return
+ 
+             update    = {}
+@@ -143,4 +144,4 @@ def user_to_client(sender, instance, created, **kwargs):
+                 _syncing_users.discard(instance.pk)
+ 
+     finally:
+-        _syncing_users.discard(instance.pk)
+\ No newline at end of file
++        _syncing_users.discard(instance.pk)
+diff --git a/campaigns/exploitation_forms.py b/campaigns/exploitation_forms.py
+index 0216b9b..03ba5a3 100644
+--- a/campaigns/exploitation_forms.py
++++ b/campaigns/exploitation_forms.py
+@@ -324,7 +324,7 @@ class BonClientExploitationForm(DocumentFormMixin, forms.ModelForm):
+ class PrestataireForm(forms.ModelForm):
+     class Meta:
+         model = Prestataire
+-        fields = ['nom', 'contact', 'rccm', 'ifu', 'telephone', 'email', 'boite_postale', 'adresse']
++        fields = ['nom', 'nom_contact', 'prenom_contact', 'rccm', 'ifu', 'telephone', 'whatsapp', 'email', 'boite_postale', 'ville', 'adresse']
+         widgets = {'adresse': forms.Textarea(attrs={'rows': 3})}
+ 
+ 
+@@ -417,7 +417,7 @@ class CommandeForm(forms.ModelForm):
+         self.nature = nature
+         self.fields['nature'].widget = forms.HiddenInput()
+         self.fields['nature'].initial = nature
+-        self.fields['prestataire'].queryset = Prestataire.objects.order_by('nom')
++        self.fields['prestataire'].queryset = Prestataire.objects.filter(archive=False).order_by('nom')
+         self.fields['prevu_le'].required = True
+         if nature == NaturePrestation.IMPRESSION:
+             self.fields['lieu_livraison'].required = True
+diff --git a/campaigns/exploitation_models.py b/campaigns/exploitation_models.py
+index 211dab6..37f6456 100644
+--- a/campaigns/exploitation_models.py
++++ b/campaigns/exploitation_models.py
+@@ -7,6 +7,7 @@ from django.db.models import F, Q
+ from django.utils import timezone
+ 
+ from .tarification import TYPES_IMPRESSION
++from inventory.models import Fournisseur
+ 
+ 
+ class Exploitation(models.Model):
+@@ -80,21 +81,7 @@ class ChargeFixe(models.Model):
+         return f'{self.libelle} · {self.ville}'
+ 
+ 
+-class Prestataire(models.Model):
+-    nom = models.CharField(max_length=180, unique=True)
+-    contact = models.CharField(max_length=180, blank=True)
+-    telephone = models.CharField('Téléphone', max_length=40, blank=True)
+-    email = models.EmailField(blank=True)
+-    adresse = models.TextField(blank=True)
+-    rccm = models.CharField('RCCM', max_length=100, blank=True)
+-    boite_postale = models.CharField('Boîte postale', max_length=100, blank=True)
+-    ifu = models.CharField('IFU', max_length=50, blank=True)
+-
+-    class Meta:
+-        ordering = ['nom']
+-
+-    def __str__(self):
+-        return self.nom
++Prestataire = Fournisseur
+ 
+ 
+ class NaturePrestation(models.TextChoices):
+diff --git a/campaigns/exploitation_urls.py b/campaigns/exploitation_urls.py
+index 091aa45..05a1af4 100644
+--- a/campaigns/exploitation_urls.py
++++ b/campaigns/exploitation_urls.py
+@@ -1,6 +1,7 @@
+ from django.urls import path
+ 
+ from inventory.confrere_views import ConfrereListView
++from inventory import confrere_views
+ 
+ from . import exploitation_views as vues
+ from .views import ClientListView
+@@ -8,6 +9,10 @@ from .views import ClientListView
+ ESPACE_EXPLOITATION = {'exploitation_parent': 'campaigns/exploitation.html'}
+ 
+ urlpatterns = [
++    path('fournisseurs/<int:confrere_pk>/supports/ajouter/', confrere_views.SupportConfrereCreateView.as_view(), name='exploitation_support_create'),
++    path('fournisseurs/<int:confrere_pk>/supports/<int:pk>/', confrere_views.SupportConfrereDetailView.as_view(), name='exploitation_support_detail'),
++    path('fournisseurs/<int:confrere_pk>/supports/<int:pk>/modifier/', confrere_views.SupportConfrereUpdateView.as_view(), name='exploitation_support_edit'),
++    path('fournisseurs/<int:confrere_pk>/supports/<int:pk>/retirer/', confrere_views.RetirerConfrereView.as_view(), name='exploitation_support_retirer'),
+     path('', vues.liste, name='exploitation_list'),
+     path('finance/', vues.finance, name='exploitation_finance'),
+     path('charges-fixes/', vues.charges_fixes, name='exploitation_charges_fixes'),
+@@ -23,14 +28,15 @@ urlpatterns = [
+     path('dossiers/<int:pk>/', vues.dossier_prix, name='exploitation_dossier_prix'),
+     path('lie/<str:source>/<int:pk>/', vues.exploitation_lie, name='exploitation_lie'),
+     path('prestataires/', vues.prestataires, name='exploitation_prestataires'),
++    path('prestataires/<int:pk>/', vues.ancien_prestataire),
+     path('prestataires/nouveau/', vues.prestataire_modifier, name='exploitation_prestataire_create'),
+-    path('prestataires/<int:pk>/', vues.prestataires, name='exploitation_prestataire_detail'),
+-    path('prestataires/<int:pk>/modifier/', vues.prestataire_modifier, name='exploitation_prestataire_edit'),
+-    path('prestataires/<int:pk>/supprimer/', vues.supprimer_prestation, name='exploitation_prestataire_supprimer'),
+-    path('prestataires/<int:pk>/tarifs/nouveau/', vues.tarif_modifier, name='exploitation_tarif_create'),
+-    path('prestataires/<int:pk>/tarifs/<int:tarif_pk>/', vues.tarif_modifier, name='exploitation_tarif_edit'),
+-    path('prestataires/<int:pk>/tarifs/<int:tarif_pk>/fiche/', vues.tarif_detail, name='exploitation_tarif_detail'),
+-    path('prestataires/<int:pk>/tarifs/<int:tarif_pk>/supprimer/', vues.supprimer_prestation, name='exploitation_tarif_supprimer'),
++    path('fournisseurs/<int:pk>/', vues.prestataires, name='exploitation_prestataire_detail'),
++    path('fournisseurs/<int:pk>/modifier/', vues.prestataire_modifier, name='exploitation_prestataire_edit'),
++    path('fournisseurs/<int:pk>/supprimer/', vues.supprimer_prestation, name='exploitation_prestataire_supprimer'),
++    path('fournisseurs/<int:pk>/tarifs/nouveau/', vues.tarif_modifier, name='exploitation_tarif_create'),
++    path('fournisseurs/<int:pk>/tarifs/<int:tarif_pk>/', vues.tarif_modifier, name='exploitation_tarif_edit'),
++    path('fournisseurs/<int:pk>/tarifs/<int:tarif_pk>/fiche/', vues.tarif_detail, name='exploitation_tarif_detail'),
++    path('fournisseurs/<int:pk>/tarifs/<int:tarif_pk>/supprimer/', vues.supprimer_prestation, name='exploitation_tarif_supprimer'),
+     path('<int:pk>/', vues.detail, name='exploitation_detail'),
+     path('<int:pk>/bon-client/', vues.bc_client, name='exploitation_bc_client'),
+ ]
+diff --git a/campaigns/exploitation_views.py b/campaigns/exploitation_views.py
+index b86de69..5223f8a 100644
+--- a/campaigns/exploitation_views.py
++++ b/campaigns/exploitation_views.py
+@@ -26,7 +26,7 @@ from django.views.decorators.http import require_http_methods, require_POST
+ 
+ from accounts.decorators import admin_required, staff_required
+ from inventory.confrere_catalogue import lignes_recap_confreres, statut_validation_confreres
+-from inventory.models import FormatSupport, MaintenancePurchaseOrder, Support
++from inventory.models import DocumentDossierConfrere, FormatSupport, MaintenancePurchaseOrder, Support, SupportConfrere
+ from PIL import Image, ImageOps
+ from piges.drive_piges import DrivePigesError, download_photo, get_drive_service
+ from piges.models import PigeFichier
+@@ -1075,18 +1075,44 @@ def bc_client(request, pk):
+     return fichier_prive(exploitation.fichier_bc_client, exploitation.nom_bc_client)
+ 
+ 
++@staff_required
++@require_http_methods(['GET'])
++def ancien_prestataire(request, pk):
++    fournisseur = get_object_or_404(Prestataire, ancien_prestataire_id=pk)
++    return redirect('exploitation_prestataire_detail', pk=fournisseur.pk)
++
++
+ @staff_required
+ def prestataires(request, pk=None, exploitation_parent=None):
+     prestataire = get_object_or_404(Prestataire.objects.annotate(nombre_tarifs=Count('tarifs')), pk=pk) if pk else None
+     if prestataire:
+-        return render(request, 'campaigns/exploitation_prestataires.html', {
++        from inventory.confrere_views import historique_parc_confrere
++        prefetch_related_objects([prestataire], Prefetch(
++            'supports', queryset=SupportConfrere.objects.select_related('format')))
++        historique = historique_parc_confrere(prestataire)
++        dossiers = [ligne['objet'] for ligne in historique['dossiers']]
++        prefetch_related_objects(dossiers, Prefetch(
++            'documents', queryset=DocumentDossierConfrere.objects.defer('contenu').order_by('-ajoute_le')))
++        for dossier in dossiers:
++            if dossier.actif and not dossier.repondu_le:
++                dossier.lien_validation = request.build_absolute_uri(
++                    reverse('confrere_validation', args=[dossier.token_validation]))
++        response = render(request, 'campaigns/exploitation_prestataires.html', {
++            **historique, 'dossier_ouvert': request.GET.get('dossier', ''),
+             'prestataire': prestataire, 'tarifs': prestataire.tarifs.select_related('format_support'),
+         })
++        response.headers['Cache-Control'] = 'private, no-store'
++        return response
+     recherche = request.GET.get('q', '').strip()
+-    elements = Prestataire.objects.annotate(nombre_tarifs=Count('tarifs'))
++    elements = Prestataire.objects.filter(archive=False).annotate(
++        nombre_tarifs=Count('tarifs', distinct=True),
++        nombre_supports=Count('supports', distinct=True),
++    )
+     if recherche:
+         elements = elements.filter(
+-            Q(nom__icontains=recherche) | Q(contact__icontains=recherche) | Q(telephone__icontains=recherche)
++            Q(nom__icontains=recherche) | Q(nom_contact__icontains=recherche)
++            | Q(prenom_contact__icontains=recherche) | Q(telephone__icontains=recherche)
++            | Q(ifu__icontains=recherche) | Q(rccm__icontains=recherche)
+         )
+     page = Paginator(elements.order_by('nom', 'pk'), 20).get_page(request.GET.get('page'))
+     return render(request, 'campaigns/exploitation_prestataires.html', {
+@@ -1126,6 +1152,10 @@ def supprimer_prestation(request, pk, tarif_pk=None):
+                 if tarif:
+                     tarif.delete()
+                 else:
++                    from inventory.confrere_views import historique_confrere_existe
++                    if prestataire.supports.exists() or historique_confrere_existe(prestataire, inclure_tarifs=False):
++                        messages.error(request, "Fournisseur utilisé. Archivez la fiche depuis le réseau des confrères.")
++                        return redirect(retour)
+                     prestataire.tarifs.all().delete()
+                     prestataire.delete()
+         except ProtectedError:
+diff --git a/campaigns/test_exploitations.py b/campaigns/test_exploitations.py
+index e1a6cca..025be41 100644
+--- a/campaigns/test_exploitations.py
++++ b/campaigns/test_exploitations.py
+@@ -327,8 +327,30 @@ class ExploitationWorkflowTests(TestCase):
+         for section in ('Prestation', 'Support', 'Prix'):
+             self.assertContains(response, section)
+ 
++    def test_dossier_et_confirmation_sur_fiche_fournisseur(self):
++        fournisseur = Prestataire.objects.create(nom='Régie partenaire')
++        demande = self.ouvrir_exploitation().demande
++        dossier = fournisseur.dossiers.create(demande=demande, lignes=[{'nombre_faces': 2, 'reference': 'PAN-42'}])
++        url = reverse('exploitation_prestataire_detail', args=[fournisseur.pk])
++        page = self.client.get(url)
++        self.assertNotContains(page, 'Dossiers et confirmations')
++        for texte in (demande.reference, 'PAN-42', 'Confirmation des demandes', 'Réservations', 'Campagnes'):
++            self.assertContains(page, texte)
++        self.assertRedirects(self.client.post(reverse('confrere_fiche_mode_confirmation', args=[fournisseur.pk]),
++            {'mode': 'lien', 'retour': 'fournisseur'}), url + '#confirmations')
++        retour = f'{url}?dossier={dossier.pk}#dossier-{dossier.pk}'
++        self.assertRedirects(self.client.post(reverse('confrere_mode_confirmation', args=[dossier.pk]),
++            {'mode': 'automatique', 'retour': 'fournisseur'}), retour)
++        dossier.refresh_from_db()
++        self.assertTrue(dossier.confirmation_automatique)
++        self.assertRedirects(self.client.post(reverse('confrere_dossier', args=[dossier.pk]),
++            {'retour': 'fournisseur', 'document': SimpleUploadedFile('preuve.pdf', b'preuve')}), retour)
++        self.assertContains(self.client.get(retour), 'preuve.pdf')
++
+     def test_navigation_prestataire_et_fiche_tarif(self):
++        from inventory.models import SupportConfrere
+         prestataire = Prestataire.objects.create(nom='Atelier répertoire')
++        support = SupportConfrere.objects.create(confrere=prestataire, nom='Panneau du centre', ville='Bobo')
+         tarif = self.tarif(prestataire, 'impression', 5000)
+         self.assertEqual(tarif.libelle, 'Impression · 3 × 2 m · Bâche · Ouagadougou')
+         fiche_prestataire = reverse('exploitation_prestataire_detail', args=[prestataire.pk])
+@@ -336,7 +358,29 @@ class ExploitationWorkflowTests(TestCase):
+         modifier_tarif = reverse('exploitation_tarif_edit', args=[prestataire.pk, tarif.pk])
+         listing = self.client.get(reverse('exploitation_prestataires'), {'q': 'Atelier'})
+         self.assertContains(listing, fiche_prestataire)
+-        self.assertContains(self.client.get(fiche_prestataire), fiche_tarif)
++        self.assertContains(listing, fiche_prestataire + '#supports')
++        fiche = self.client.get(fiche_prestataire)
++        self.assertContains(fiche, fiche_tarif)
++        self.assertContains(fiche, 'id="supports"')
++        self.assertContains(fiche, support.nom)
++        self.assertContains(fiche, support.reference)
++        retour = fiche_prestataire + '#supports'
++        for action, suffixe in [('create', 'ajouter/'), ('detail', f'{support.pk}/'),
++                                ('edit', f'{support.pk}/modifier/'), ('retirer', f'{support.pk}/retirer/')]:
++            url = fiche_prestataire + 'supports/' + suffixe
++            self.assertContains(fiche, url)
++            self.assertContains(self.client.get(url), retour)
++        ancien = reverse('confrere_support_create', args=[prestataire.pk])
++        self.assertContains(self.client.get(ancien), reverse('confrere_detail', args=[prestataire.pk]))
++        self.format.categorie = 'Panneaux'
++        self.format.save(update_fields=['categorie'])
++        donnees = {'nom': 'Panneau sud', 'format': self.format.pk, 'categorie': 'Panneaux',
++                   'faces': ['A'], 'ville': 'Bobo', 'emplacement': 'Centre'}
++        self.assertRedirects(self.client.post(fiche_prestataire + 'supports/ajouter/', donnees), retour)
++        nouveau = prestataire.supports.get(nom='Panneau sud')
++        chemin = fiche_prestataire + f'supports/{nouveau.pk}/'
++        self.assertRedirects(self.client.post(chemin + 'modifier/', donnees), retour)
++        self.assertRedirects(self.client.post(chemin + 'retirer/', {'action': 'supprimer'}), retour)
+         self.assertContains(self.client.get(fiche_tarif), modifier_tarif)
+         self.assertContains(self.client.get(modifier_tarif), 'Enregistrer le tarif')
+         formulaire = self.client.get(reverse('exploitation_prestataire_edit', args=[prestataire.pk]))
+@@ -345,13 +389,21 @@ class ExploitationWorkflowTests(TestCase):
+         self.assertEqual(self.client.get(reverse('exploitation_tarif_detail', args=[autre.pk, tarif.pk])).status_code, 404)
+ 
+     def test_identifiants_administratifs_des_prestataires_et_confreres(self):
++        from inventory.models import Fournisseur
+         donnees = {'nom': 'Partenaire test', 'rccm': 'RCCM-2026-17', 'ifu': '00123456', 'boite_postale': '01 BP 024'}
+         for route in ('exploitation_prestataire_create', 'confrere_create'):
+             with self.subTest(route=route):
++                donnees['nom'] = 'Partenaire ' + route
+                 response = self.client.post(reverse(route), donnees, follow=True)
+                 self.assertTrue(response.redirect_chain)
++                fiche = Fournisseur.objects.get(nom=donnees['nom'])
++                autre_route = 'confrere_detail' if route == 'exploitation_prestataire_create' else 'exploitation_prestataire_detail'
++                autre_vue = self.client.get(reverse(autre_route, args=[fiche.pk]))
+                 for champ in ('rccm', 'ifu', 'boite_postale'):
+                     self.assertContains(response, donnees[champ])
++                    self.assertContains(autre_vue, donnees[champ])
++        self.client.post(reverse('exploitation_prestataire_create'), donnees)
++        self.assertEqual(Fournisseur.objects.filter(nom=donnees['nom']).count(), 1)
+ 
+     def test_suppression_admin_des_prestataires_et_tarifs_inutilises(self):
+         prestataire = Prestataire.objects.create(nom='Prestataire à supprimer')
+diff --git a/integrations/annuaire.py b/integrations/annuaire.py
+index e8a3502..5dae47c 100644
+--- a/integrations/annuaire.py
++++ b/integrations/annuaire.py
+@@ -8,13 +8,13 @@ from django.views.decorators.cache import never_cache
+ from django.views.decorators.http import require_http_methods
+ 
+ from accounts.decorators import admin_required
+-from inventory.models import Confrere
++from inventory.models import Fournisseur
+ from .api import DolibarrAPI, DolibarrError, Tiers, _text, positive_id
+ from .models import TiersSynchronise, ClientDolibarr
+-from .services import log, normalized
++from .services import corriger, log, normalized
+ 
+ 
+-def synchroniser(api):
++def synchroniser(api, user=None):
+     # Une seule lecture par tiers, y compris pour les sociétés à double rôle.
+     vus, lignes = set(), {}
+     for page in range(10000):
+@@ -38,6 +38,7 @@ def synchroniser(api):
+             t = Tiers.from_json(obj, fournisseur=fournisseur)
+             lignes[ident] = dict(nom=t.nom, actif=t.actif, email=t.email, telephone=t.telephone,
+                                  adresse=t.adresse, ville=_text(obj, "town"),
++                                 rccm=_text(obj, "idprof1"), ifu=_text(obj, "idprof2"),
+                                  est_client=client, est_fournisseur=fournisseur,
+                                  code_client=_text(obj, "code_client"),
+                                  code_fournisseur=_text(obj, "code_fournisseur"))
+@@ -46,30 +47,48 @@ def synchroniser(api):
+     else:
+         raise DolibarrError("Limite de pagination atteinte.")
+     with transaction.atomic():
++        liens = {l.dolibarr_id: l for l in ClientDolibarr.objects.filter(
++            source=api.config.source).exclude(client__reference="CLI-INTEGRAL").select_related("client")}
+         for ident, valeurs in lignes.items():
+-            TiersSynchronise.objects.update_or_create(
++            tiers, _ = TiersSynchronise.objects.update_or_create(
+                 source=api.config.source, dolibarr_id=ident, defaults=valeurs)
++            if not tiers.actif:
++                continue
++            fiches = []
++            if tiers.est_client and ident in liens:
++                lien = liens[ident]
++                fiches.append(lien.client)
++                if tiers.code_client and lien.code_client != tiers.code_client:
++                    lien.code_client = tiers.code_client[:128]
++                    lien.save(update_fields=["code_client", "updated_at"])
++            if tiers.est_fournisseur and tiers.fournisseur_id and not tiers.fournisseur.archive:
++                fiches.append(tiers.fournisseur)
++            for fiche in fiches:
++                champs = corriger(fiche, tiers)
++                if champs:
++                    log(user, "synchronisation", True,
++                        f"{fiche._meta.model_name} #{fiche.pk} · {champs}", ident)
+     return (sum(v["est_client"] for v in lignes.values()),
+             sum(v["est_fournisseur"] for v in lignes.values()))
+ 
+ 
+ @transaction.atomic
+ def rapprocher(tiers, choix):
+-    if not tiers.est_fournisseur or not tiers.actif or tiers.confrere_id:
++    if not tiers.est_fournisseur or not tiers.actif or tiers.fournisseur_id:
+         raise DolibarrError("Fournisseur inactif ou déjà lié.")
+     if choix == "nouveau":
+         if any(normalized(n) == normalized(tiers.nom)
+-               for n in Confrere.objects.values_list("nom", flat=True)):
+-            raise DolibarrError("Un confrère porte déjà ce nom. Sélectionnez-le.")
+-        confrere = Confrere(nom=tiers.nom, ville=tiers.ville, email=tiers.email,
+-                            telephone=tiers.telephone, confirmation_automatique=False)
+-        confrere.full_clean()
+-        confrere.save()
++               for n in Fournisseur.objects.values_list("nom", flat=True)):
++            raise DolibarrError("Une fiche porte déjà ce nom. Sélectionnez-la.")
++        fiche = Fournisseur(nom=tiers.nom, confirmation_automatique=False)
++        fiche.full_clean()
++        fiche.save()
+     else:
+-        confrere = get_object_or_404(Confrere, pk=positive_id(choix), archive=False)
+-    if not TiersSynchronise.objects.filter(pk=tiers.pk, confrere=None,
+-                                          synchronise_le=tiers.synchronise_le).update(confrere=confrere):
++        fiche = get_object_or_404(Fournisseur, pk=positive_id(choix), archive=False)
++    if not TiersSynchronise.objects.filter(pk=tiers.pk, synchronise_le=tiers.synchronise_le,
++                                          fournisseur=None).update(fournisseur=fiche):
+         raise DolibarrError("Fiche modifiée, rechargez la page.")
++    return fiche, corriger(fiche, tiers)
+ 
+ 
+ @admin_required
+@@ -78,17 +97,19 @@ def rapprocher(tiers, choix):
+ def annuaire(request):
+     try:
+         api = DolibarrAPI()
+-        qs = TiersSynchronise.objects.filter(source=api.config.source).select_related("confrere")
++        qs = TiersSynchronise.objects.filter(source=api.config.source).select_related("fournisseur")
+         if request.method == "POST":
+             if request.POST.get("action") == "sync":
+-                c, f = synchroniser(api)
++                c, f = synchroniser(api, request.user)
+                 msg = f"{c} clients et {f} fournisseurs synchronisés."
+                 log(request.user, "annuaire", True, msg)
+             else:
+                 tiers = get_object_or_404(qs, pk=positive_id(request.POST.get("tiers")))
+-                rapprocher(tiers, request.POST.get("choix"))
+-                msg = "Fournisseur associé au confrère."
+-                log(request.user, "confrere", True, msg, tiers.dolibarr_id)
++                if request.POST.get("version") != tiers.synchronise_le.isoformat():
++                    raise DolibarrError("Annuaire actualisé. Rechargez la fiche.")
++                fiche, champs = rapprocher(tiers, request.POST.get("choix"))
++                msg = f"{fiche.nom} lié. Champs corrigés : {champs or 'aucun'}."
++                log(request.user, "fournisseur", True, msg, tiers.dolibarr_id)
+             messages.success(request, msg)
+             return redirect("dolibarr:annuaire")
+     except (DolibarrError, IntegrityError, ValidationError) as exc:
+@@ -107,5 +128,5 @@ def annuaire(request):
+         "q": q, "role": role or "",
+         "liens": set(ClientDolibarr.objects.filter(source=api.config.source)
+                      .values_list("dolibarr_id", flat=True)),
+-        "confreres": Confrere.objects.filter(archive=False, tiers_dolibarr=None).order_by("nom"),
++        "fournisseurs": Fournisseur.objects.filter(archive=False, tiers_dolibarr=None).order_by("nom"),
+     })
+diff --git a/integrations/models.py b/integrations/models.py
+index eebffce..c5af3de 100644
+--- a/integrations/models.py
++++ b/integrations/models.py
+@@ -60,9 +60,11 @@ class TiersSynchronise(models.Model):
+     telephone = models.TextField(blank=True)
+     adresse = models.TextField(blank=True)
+     ville = models.TextField(blank=True)
++    rccm = models.TextField(blank=True)
++    ifu = models.TextField(blank=True)
+     synchronise_le = models.DateTimeField(auto_now=True)
+-    confrere = models.OneToOneField("inventory.Confrere", null=True, blank=True,
+-                                    on_delete=models.PROTECT, related_name="tiers_dolibarr")
++    fournisseur = models.OneToOneField("inventory.Fournisseur", null=True, blank=True,
++                                      on_delete=models.PROTECT, related_name="tiers_dolibarr")
+ 
+     class Meta:
+         ordering = ["nom", "pk"]
+diff --git a/integrations/services.py b/integrations/services.py
+index 78e6128..15eb244 100644
+--- a/integrations/services.py
++++ b/integrations/services.py
+@@ -75,6 +75,27 @@ def log(user, action, success, detail="", remote_id=None, client_id=None):
+                                   detail=detail[:250], dolibarr_id=remote_id, client_id_local=client_id)
+ 
+ 
++def corriger(fiche, tiers):
++    """Ne copier que les coordonnées renseignées, sans toucher au compte portail."""
++    champs = ["telephone", "email", "adresse"]
++    if not isinstance(fiche, Client):
++        champs.extend(["ville", "rccm", "ifu"])
++    changements = {}
++    for champ in champs:
++        valeur = getattr(tiers, champ)
++        if valeur and valeur != getattr(fiche, champ):
++            try:
++                changements[champ] = fiche._meta.get_field(champ).clean(valeur, fiche)
++            except ValidationError:
++                raise DolibarrError(f"Champ {champ} invalide pour {fiche.nom}. Vérifiez Dolibarr.") from None
++    if changements:
++        for champ, valeur in changements.items():
++            setattr(fiche, champ, valeur)
++        with suppress_client_user_sync():
++            fiche.save(update_fields=list(changements))
++    return ", ".join(changements)
++
++
+ @transaction.atomic
+ def apply(config, tiers, user, action, local_id=None, type_entite=None):
+     # UPDATE (pas SELECT FOR UPDATE seul) : fonctionne aussi avec SQLite.
+@@ -83,30 +104,19 @@ def apply(config, tiers, user, action, local_id=None, type_entite=None):
+     link = ClientDolibarr.objects.select_related("client").filter(
+         source=config.source, dolibarr_id=tiers.id
+     ).first()
+-    if action == "refresh":
++    if not tiers.actif:
++        raise DolibarrError("Le tiers doit être actif dans Dolibarr.")
++    if action == "refresh" or (action == "link" and link and link.client_id == local_id):
+         if not link or link.client_id != local_id:
+             raise DolibarrError("La liaison a changé. Rechargez la fiche.")
+         client = link.client
+-        fields = {}
+-        for field, value in (("telephone", tiers.telephone), ("email", tiers.email), ("adresse", tiers.adresse)):
+-            if value and not getattr(client, field):
+-                try:
+-                    fields[field] = Client._meta.get_field(field).clean(value, client)
+-                except ValidationError:
+-                    raise DolibarrError("Coordonnée Dolibarr invalide. Aucune modification.") from None
+-        for field, value in fields.items():
+-            setattr(client, field, value)
+-        if fields:
+-            with suppress_client_user_sync():
+-                client.save(update_fields=list(fields))
++        fields = corriger(client, tiers)
+         link.code_client = tiers.code[:128]
+         link.save(update_fields=["code_client", "updated_at"])
+-        log(user, action, True, "Champs vides complétés : " + (", ".join(fields) or "aucun"),
++        log(user, action, True, "Champs corrigés : " + (fields or "aucun"),
+             tiers.id, client.pk)
+         return client
+     if link:
+-        if action == "link" and link.client_id == local_id:
+-            return link.client
+         raise DolibarrError("Ce tiers est déjà lié à un compte GestionIntegral.")
+     if action == "import":
+         if candidates(tiers, local_clients()):
+@@ -120,10 +130,11 @@ def apply(config, tiers, user, action, local_id=None, type_entite=None):
+             raise DolibarrError("Compte local introuvable ou réservé aux campagnes internes.")
+         if ClientDolibarr.objects.filter(client=client).exists():
+             raise DolibarrError("Ce compte est déjà lié à un tiers ou à une autre instance.")
++        fields = corriger(client, tiers)
+     else:
+         raise DolibarrError("Action inconnue.")
+     ClientDolibarr.objects.create(client=client, source=config.source,
+                                   dolibarr_id=tiers.id, code_client=tiers.code[:128])
+-    log(user, action, True, "Compte créé et lié" if action == "import" else "Compte existant lié sans modification",
++    log(user, action, True, "Compte créé et lié" if action == "import" else "Compte lié, champs corrigés : " + (fields or "aucun"),
+         tiers.id, client.pk)
+     return client
+diff --git a/integrations/templates/integrations/annuaire.html b/integrations/templates/integrations/annuaire.html
+index 3bb7c39..069ba2a 100644
+--- a/integrations/templates/integrations/annuaire.html
++++ b/integrations/templates/integrations/annuaire.html
+@@ -5,7 +5,7 @@
+ <div class="d-flex flex-wrap justify-content-between my-3">
+ <h2 class="h4">Clients et fournisseurs</h2>
+ <form method="post">{% csrf_token %}<button name="action" value="sync" class="btn btn-primary">Synchroniser l’annuaire</button></form></div>
+-<p>Les fiches absentes du dernier relevé sont conservées. Vérifiez la date avant tout rapprochement. Les comptes locaux restent inchangés.</p>
++<p>La synchronisation remplace les coordonnées des fiches GI déjà liées par les valeurs renseignées dans Dolibarr. Les noms, références et champs absents de Dolibarr sont conservés. Un fournisseur peut être prestataire et confrère.</p>
+ <form class="d-flex gap-2 mb-3"><input class="form-control" name="q" value="{{ q }}" placeholder="Nom, code ou e-mail">
+ <select class="form-select w-auto" name="role"><option value="">Tous</option><option value="client" {% if role == 'client' %}selected{% endif %}>Clients</option><option value="fournisseur" {% if role == 'fournisseur' %}selected{% endif %}>Fournisseurs</option></select><button class="btn btn-outline-primary">Filtrer</button></form>
+ <div class="card p-3 table-responsive"><table class="table align-middle">
+@@ -13,11 +13,11 @@
+ <tbody>{% for t in page %}<tr><td><strong>{{ t.nom }}</strong><br>
+ {% if t.est_client %}Client {{ t.code_client }} {% endif %}{% if t.est_fournisseur %}Fournisseur {{ t.code_fournisseur }}{% endif %}
+ {% if not t.actif %}<span class="badge bg-secondary">Inactif</span>{% endif %}</td>
+-<td>{{ t.telephone }}<br>{{ t.email }}<br>{{ t.ville }}</td><td>{{ t.synchronise_le|date:"d/m/Y H:i" }}</td>
++<td>{{ t.telephone }}<br>{{ t.email }}<br>{{ t.adresse|linebreaksbr }}{% if t.est_fournisseur %}<br>RCCM {{ t.rccm|default:"—" }} · IFU {{ t.ifu|default:"—" }}{% endif %}</td><td>{{ t.synchronise_le|date:"d/m/Y H:i" }}</td>
+ <td>{% if t.est_client %}<a href="{% url 'dolibarr:detail' t.dolibarr_id %}">{% if t.dolibarr_id in liens %}Client lié{% else %}Rapprocher le client{% endif %}</a>{% endif %}
+-{% if t.confrere %}<div>Confrère · {{ t.confrere.nom }}</div>{% elif t.est_fournisseur and t.actif %}
+-<details><summary>Associer à un confrère</summary><form method="post">{% csrf_token %}<input type="hidden" name="tiers" value="{{ t.pk }}">
+-<select class="form-select my-2" name="choix" required><option value="">Choisir…</option><option value="nouveau">Créer un confrère</option>{% for c in confreres %}<option value="{{ c.pk }}">{{ c.nom }}</option>{% endfor %}</select><button class="btn btn-outline-primary btn-sm">Confirmer l’association</button></form></details>{% endif %}</td></tr>
++{% if t.est_fournisseur %}
++{% include "integrations/fournisseur.html" with titre="fournisseur" liste=fournisseurs fiche=t.fournisseur %}
++{% endif %}</td></tr>
+ {% empty %}<tr><td colspan="4">Aucun tiers trouvé.</td></tr>{% endfor %}</tbody></table>
+ <nav class="d-flex gap-3">{% if page.has_previous %}<a href="?q={{ q|urlencode }}&role={{ role|urlencode }}&page={{ page.previous_page_number }}">Précédent</a>{% endif %} Page {{ page.number }} / {{ page.paginator.num_pages }} {% if page.has_next %}<a href="?q={{ q|urlencode }}&role={{ role|urlencode }}&page={{ page.next_page_number }}">Suivant</a>{% endif %}</nav></div>
+ {% endblock %}
+diff --git a/integrations/templates/integrations/candidate.html b/integrations/templates/integrations/candidate.html
+index 45e3d04..3507dfe 100644
+--- a/integrations/templates/integrations/candidate.html
++++ b/integrations/templates/integrations/candidate.html
+@@ -6,6 +6,6 @@
+   <form method="post" action="{% url 'dolibarr:apply' tiers.id %}" class="mt-2">{% csrf_token %}
+     <input type="hidden" name="action" value="link"><input type="hidden" name="token" value="{{ token }}"><input type="hidden" name="local_id" value="{{ client.pk }}">
+     <label class="form-check mb-2"><input class="form-check-input" type="checkbox" name="confirm" value="1" required> Je confirme qu’il s’agit du même compte.</label>
+-    <button class="btn btn-outline-primary btn-sm">Lier ce compte</button>
++    <button class="btn btn-outline-primary btn-sm">Lier et corriger les coordonnées</button>
+   </form>{% endif %}
+ </div>
+diff --git a/integrations/templates/integrations/detail.html b/integrations/templates/integrations/detail.html
+index 7334c9d..7bd1bc2 100644
+--- a/integrations/templates/integrations/detail.html
++++ b/integrations/templates/integrations/detail.html
+@@ -14,13 +14,13 @@
+     <dl class="mt-3"><dt>Téléphone local</dt><dd>{{ link.client.telephone|default:"—" }}</dd><dt>E-mail local</dt><dd>{{ link.client.email|default:"—" }}</dd><dt>Adresse locale</dt><dd>{{ link.client.adresse|default:"—" }}</dd></dl>
+     <form method="post" action="{% url 'dolibarr:apply' tiers.id %}">{% csrf_token %}
+       <input type="hidden" name="action" value="refresh"><input type="hidden" name="token" value="{{ token }}"><input type="hidden" name="local_id" value="{{ link.client_id }}">
+-      <p class="small text-muted">Seules les coordonnées locales vides sont complétées. Le nom, le statut, les références et les valeurs déjà renseignées restent inchangés.</p>
++      <p class="small text-muted">Le téléphone, l’e-mail et l’adresse renseignés dans Dolibarr remplaceront les valeurs locales. Le nom, la référence et les accès au portail sont conservés.</p>
+       <label class="form-check mb-3"><input class="form-check-input" type="checkbox" name="confirm" value="1" required> Je confirme cette mise à jour locale.</label>
+-      <button class="btn btn-primary">Compléter les coordonnées vides</button>
++      <button class="btn btn-primary">Mettre à jour depuis Dolibarr</button>
+     </form>
+     {% else %}
+     <h3 class="h5">Rapprocher un compte existant</h3>
+-    <p class="text-muted small">Vérifiez le nom, le code et les coordonnées. La liaison ne modifie pas la fiche existante.</p>
++    <p class="text-muted small">Vérifiez l’identité du client. La liaison remplace le téléphone, l’e-mail et l’adresse dans GI si Dolibarr les fournit. Le nom et la référence GI sont conservés.</p>
+     {% for client, reason in matches %}
+     {% include "integrations/candidate.html" with client=client reason=reason %}
+     {% empty %}<p>Aucune correspondance détectée.</p>{% endfor %}
+diff --git a/integrations/test_annuaire.py b/integrations/test_annuaire.py
+index d3fb785..88e123e 100644
+--- a/integrations/test_annuaire.py
++++ b/integrations/test_annuaire.py
+@@ -9,6 +9,8 @@ from django.test import TestCase, override_settings
+ from django.urls import reverse
+ 
+ from campaigns.models import Client, DemandeReservation
++from campaigns.exploitation_models import Prestataire
++from inventory.models import Confrere
+ from .annuaire import synchroniser, rapprocher
+ from .api import DolibarrError
+ from .models import TiersSynchronise, ClientDolibarr
+@@ -30,10 +32,37 @@ class AnnuaireTests(TestCase):
+         synchroniser(self.api)
+         tiers = TiersSynchronise.objects.get()
+         self.assertEqual(tiers.telephone, "12345678")
+-        self.assertEqual(tiers.confrere.telephone, RAW["phone"])
+-        self.assertFalse(tiers.confrere.confirmation_automatique)
++        self.assertEqual(tiers.fournisseur.telephone, "12345678")
++        self.assertFalse(tiers.fournisseur.confirmation_automatique)
+         self.assertFalse(ClientDolibarr.objects.exists())
+ 
++    def test_fournisseur_deux_roles_et_client(self):
++        p = Prestataire.objects.create(nom="Imprimeur", telephone="ancien", ifu="ancien")
++        c = Confrere.objects.get(pk=p.pk)
++        client = Client.objects.create(nom="Annonceur", email="autre@example.org", telephone="11111111")
++        ClientDolibarr.objects.create(client=client, source=CFG.source, dolibarr_id=42)
++        self.api._get.return_value[0].update(idprof1="RCCM-42", idprof2="IFU-42")
++        synchroniser(self.api)
++        self.tiers.refresh_from_db()
++        self.client.force_login(get_user_model().objects.create_user("gestion", role="admin"))
++        url = reverse("dolibarr:annuaire")
++        self.assertContains(self.client.get(url), self.tiers.synchronise_le.isoformat())
++        self.client.post(url, {"choix": p.pk, "tiers": self.tiers.pk,
++                               "version": self.tiers.synchronise_le.isoformat()})
++        for obj in (p, c):
++            obj.refresh_from_db()
++            self.assertEqual((obj.rccm, obj.ifu, obj.telephone), ("RCCM-42", "IFU-42", RAW["phone"]))
++        self.assertEqual(c.ville, RAW["town"])
++        self.assertIn(RAW["address"], p.adresse)
++        self.assertEqual((p.nom, c.nom), ("Imprimeur", "Imprimeur"))
++        self.assertEqual(Confrere.objects.count(), 1)
++        self.api._get.return_value[0].update(phone="76543210", idprof2="")
++        synchroniser(self.api)
++        for obj in (p, c, client):
++            obj.refresh_from_db()
++            self.assertEqual(obj.telephone, "76543210")
++        self.assertEqual(p.ifu, "IFU-42")
++
+     def test_pagination(self):
+         self.api.PAGE_SIZE = 1
+         with self.assertRaises(DolibarrError):
+diff --git a/integrations/tests.py b/integrations/tests.py
+index 977ff52..c959159 100644
+--- a/integrations/tests.py
++++ b/integrations/tests.py
+@@ -83,7 +83,7 @@ class ServiceTests(TestCase):
+             apply(CFG, TIERS, self.admin, "import", type_entite="agence")
+         self.assertEqual(Client.objects.count(), 1)
+ 
+-    def test_reconcile_preserves_local_fields_and_blocks_duplicate(self):
++    def test_reconcile_corrects_coordinates_and_blocks_duplicate(self):
+         client = Client.objects.create(nom="SOCIETE EXEMPLE", email="other@example.com", telephone="70123456")
+         self.assertTrue(candidates(TIERS, local_clients()))
+         with self.assertRaises(DolibarrError):
+@@ -92,7 +92,8 @@ class ServiceTests(TestCase):
+         apply(CFG, TIERS, self.admin, "link", local_id=client.pk)
+         client.refresh_from_db()
+         self.assertEqual(client.reference, ref)
+-        self.assertEqual(client.email, "other@example.com")
++        self.assertEqual(client.email, TIERS.email)
++        self.assertEqual(client.nom, "SOCIETE EXEMPLE")
+         self.assertEqual(apply(CFG, TIERS, self.admin, "link", local_id=client.pk).pk, client.pk)
+         with self.assertRaises(DolibarrError):
+             apply(CFG, replace(TIERS, id=99), self.admin, "link", local_id=client.pk)
+@@ -113,14 +114,17 @@ class ServiceTests(TestCase):
+         with self.assertRaises(DolibarrError):
+             apply(CFG, TIERS, self.admin, "link", local_id=client.pk)
+ 
+-    def test_fill_only_and_no_user_side_effect(self):
++    def test_refresh_preserves_missing_fields_and_portal(self):
+         client = Client.objects.create(nom="Existing", email="other@example.com", telephone="11111111")
+         user = get_user_model().objects.get(client_profile=client)
+         apply(CFG, TIERS, self.admin, "link", local_id=client.pk)
+-        apply(CFG, TIERS, self.admin, "refresh", local_id=client.pk)
++        apply(CFG, replace(TIERS, telephone="87654321", email="", adresse=""), self.admin, "refresh", local_id=client.pk)
++        user.refresh_from_db()
++        user.save()
+         client.refresh_from_db()
+         user.refresh_from_db()
+-        self.assertEqual(client.email, "other@example.com")
++        self.assertEqual(client.email, TIERS.email)
++        self.assertEqual(client.telephone, "87654321")
+         self.assertEqual(client.adresse, TIERS.adresse)
+         self.assertEqual(user.email, "other@example.com")
+ 
+diff --git a/inventory/confrere_views.py b/inventory/confrere_views.py
+index 2d49cbc..a3eb813 100644
+--- a/inventory/confrere_views.py
++++ b/inventory/confrere_views.py
+@@ -30,7 +30,7 @@ class CatalogForm(forms.ModelForm):
+ class ConfrereForm(CatalogForm):
+     class Meta:
+         model = Confrere
+-        fields = ('nom', 'rccm', 'ifu', 'boite_postale', 'nom_contact', 'prenom_contact', 'telephone', 'whatsapp', 'email')
++        fields = ('nom', 'rccm', 'ifu', 'boite_postale', 'ville', 'adresse', 'nom_contact', 'prenom_contact', 'telephone', 'whatsapp', 'email')
+         widgets = {
+             'telephone': forms.TextInput(attrs={'type': 'tel'}),
+             'whatsapp': forms.TextInput(attrs={'type': 'tel'}),
+@@ -124,6 +124,12 @@ class ConfrereDetailView(StaffRequiredMixin, DetailView):
+         return context
+ 
+ 
++def retour_support(request, pk):
++    if request.resolver_match.url_name.startswith('exploitation_support_'):
++        return reverse('exploitation_prestataire_detail', args=[pk]) + '#supports'
++    return reverse('confrere_detail', args=[pk])
++
++
+ class SupportConfrereDetailView(StaffRequiredMixin, DetailView):
+     queryset = SupportConfrere.objects.select_related('confrere', 'format')
+     template_name = 'inventory/confrere_support_detail.html'
+@@ -135,6 +141,7 @@ class SupportConfrereDetailView(StaffRequiredMixin, DetailView):
+     def get_context_data(self, **kwargs):
+         context = super().get_context_data(**kwargs)
+         context.update(historique_parc_confrere(self.object.confrere, self.object))
++        context['retour_support'] = retour_support(self.request, self.object.confrere_id)
+         return context
+ 
+ 
+@@ -145,7 +152,7 @@ def historique_parc_confrere(confrere, support=None):
+         return [ligne for ligne in lignes if ligne.get(identifiant) == pk]
+ 
+     dossiers = []
+-    for dossier in confrere.dossiers.select_related('demande').order_by('-demande__created_at'):
++    for dossier in confrere.dossiers.select_related('demande__client').order_by('-demande__created_at'):
+         lignes = lignes_correspondantes(dossier.lignes) if support else dossier.lignes
+         if lignes or not support:
+             dossiers.append({'objet': dossier, 'faces': sum(ligne['nombre_faces'] for ligne in lignes)})
+@@ -170,7 +177,10 @@ def historique_parc_confrere(confrere, support=None):
+     }
+ 
+ 
+-def historique_confrere_existe(confrere, support=None):
++def historique_confrere_existe(confrere, support=None, *, inclure_tarifs=True):
++    if support is None and ((inclure_tarifs and confrere.tarifs.exists()) or confrere.commandeexploitation_set.exists()
++                            or confrere.commandes_materiel.exists() or hasattr(confrere, "tiers_dolibarr")):
++        return True
+     dossiers = confrere.dossiers
+     if support is None and dossiers.exists():
+         return True
+@@ -207,6 +217,7 @@ class RetirerConfrereView(StaffRequiredMixin, View):
+         confrere, support = self.get_objets(pk, confrere_pk)
+         objet = support or confrere
+         return render(request, 'inventory/confrere_retirer.html', {
++            'retour_support': retour_support(request, confrere.pk),
+             'confrere': confrere,
+             'support': support,
+             'objet': objet,
+@@ -237,7 +248,7 @@ class RetirerConfrereView(StaffRequiredMixin, View):
+             objet.archive = action == 'archiver'
+             objet.save(update_fields=['archive'])
+             messages.success(request, 'Archivage effectué.' if objet.archive else 'Élément restauré.')
+-        return redirect('confrere_detail', pk=confrere.pk)
++        return redirect(retour_support(request, confrere.pk))
+ 
+ 
+ class ModeConfirmationConfrereView(StaffRequiredMixin, View):
+@@ -266,6 +277,8 @@ class ModeConfirmationConfrereView(StaffRequiredMixin, View):
+                 dossier.appliquer_mode_confirmation(automatique)
+ 
+         messages.success(request, 'Mode de confirmation du confrère enregistré.')
++        if request.POST.get('retour') == 'fournisseur':
++            return redirect(reverse('exploitation_prestataire_detail', args=[pk]) + '#confirmations')
+         return redirect('confrere_detail', pk=pk)
+ 
+ 
+@@ -279,6 +292,13 @@ class DocumentConfrereForm(forms.Form):
+         return document
+ 
+ 
++def retour_dossier(request, dossier):
++    if request.POST.get('retour') == 'fournisseur':
++        fiche = reverse('exploitation_prestataire_detail', args=[dossier.confrere_id])
++        return redirect(f'{fiche}?dossier={dossier.pk}#dossier-{dossier.pk}')
++    return redirect('confrere_dossier', pk=dossier.pk)
++
++
+ class DossierConfrereView(StaffRequiredMixin, View):
+     def get_dossier(self, pk):
+         return get_object_or_404(DossierConfrere.objects.select_related('confrere', 'demande'), pk=pk)
+@@ -298,11 +318,14 @@ class DossierConfrereView(StaffRequiredMixin, View):
+         dossier = self.get_dossier(pk)
+         form = DocumentConfrereForm(request.POST, request.FILES)
+         if not form.is_valid():
++            if request.POST.get('retour') == 'fournisseur':
++                messages.error(request, ' '.join(form.errors['document']))
++                return retour_dossier(request, dossier)
+             return self.render_dossier(request, dossier, form)
+         document = form.cleaned_data['document']
+         dossier.documents.create(nom=document.name, taille=document.size, contenu=document.read())
+         messages.success(request, 'Document ajouté au dossier.')
+-        return redirect('confrere_dossier', pk=dossier.pk)
++        return retour_dossier(request, dossier)
+ 
+ 
+ class DocumentDossierConfrereView(StaffRequiredMixin, View):
+@@ -327,11 +350,11 @@ class ConfirmationAutomatiqueConfrereView(StaffRequiredMixin, View):
+         dossier.demande = demande
+         if not dossier.mode_confirmation_modifiable:
+             messages.error(request, 'Le mode de confirmation ne peut plus être modifié pour ce dossier.')
+-            return redirect('confrere_dossier', pk=pk)
++            return retour_dossier(request, dossier)
+ 
+         dossier.appliquer_mode_confirmation(mode == 'automatique')
+         messages.success(request, 'Mode de confirmation enregistré.')
+-        return redirect('confrere_dossier', pk=pk)
++        return retour_dossier(request, dossier)
+ 
+ 
+ class BonCommandeConfrereView(StaffRequiredMixin, View):
+@@ -429,7 +452,7 @@ class SupportConfrereFormMixin(StaffRequiredMixin):
+         return context
+ 
+     def get_success_url(self):
+-        return reverse('confrere_detail', args=[self.get_confrere().pk])
++        return retour_support(self.request, self.get_confrere().pk)
+ 
+     @property
+     def back_url(self):
+diff --git a/inventory/maintenance_purchase_views.py b/inventory/maintenance_purchase_views.py
+index 7cbdcd9..c948eee 100644
+--- a/inventory/maintenance_purchase_views.py
++++ b/inventory/maintenance_purchase_views.py
+@@ -21,7 +21,7 @@ from .views import _maintenance_management_queryset
+ 
+ class PurchaseOrderForm(forms.Form):
+     prestataire = forms.ModelChoiceField(
+-        label='Prestataire', queryset=Prestataire.objects.all(),
++        label='Prestataire', queryset=Prestataire.objects.filter(archive=False),
+         empty_label='Choisir un prestataire',
+         widget=forms.Select(attrs={'class': 'form-select'}),
+     )
+diff --git a/inventory/models.py b/inventory/models.py
+index 25ed61d..a6b801e 100644
+--- a/inventory/models.py
++++ b/inventory/models.py
+@@ -14,10 +14,14 @@ import uuid
+ from django.conf import settings
+ 
+ 
+-class Confrere(models.Model):
+-    nom = models.CharField("Nom de la société", max_length=150, unique=True)
++class Fournisseur(models.Model):
++    """Fiche commune aux prestations, aux achats et au réseau de supports."""
++    nom = models.CharField("Nom de la société", max_length=180, unique=True)
++    adresse = models.TextField(blank=True)
++    ancien_prestataire_id = models.PositiveBigIntegerField(null=True, unique=True, editable=False)
++    historique_fusion = models.JSONField(default=dict, blank=True, editable=False)
+     ville = models.CharField("Ville / localité", max_length=150, blank=True)
+-    nom_contact = models.CharField("Nom du contact", max_length=150, blank=True)
++    nom_contact = models.CharField("Nom du contact", max_length=180, blank=True)
+     prenom_contact = models.CharField("Prénom du contact", max_length=150, blank=True)
+     telephone = models.CharField("Numéro de téléphone", max_length=40, blank=True)
+     whatsapp = models.CharField("Numéro WhatsApp", max_length=40, blank=True)
+@@ -30,7 +34,7 @@ class Confrere(models.Model):
+ 
+     class Meta:
+         ordering = ['nom', 'pk']
+-        verbose_name = 'confrère'
++        verbose_name = 'fournisseur'
+ 
+     def __str__(self):
+         return self.nom
+@@ -39,6 +43,18 @@ class Confrere(models.Model):
+     def nom_complet_contact(self):
+         return ' '.join(part for part in (self.prenom_contact, self.nom_contact) if part)
+ 
++    @property
++    def contact(self):
++        return self.nom_complet_contact
++
++    @contact.setter
++    def contact(self, value):
++        self.nom_contact = value
++
++
++# Compatibilité avec les imports des écrans historiques, sans deuxième modèle.
++Confrere = Fournisseur
++
+ 
+ class SupportConfrere(models.Model):
+     confrere = models.ForeignKey(Confrere, on_delete=models.PROTECT, related_name='supports')
+@@ -1744,7 +1760,7 @@ class MaintenancePurchaseOrder(models.Model):
+         'Maintenance', on_delete=models.CASCADE, related_name='purchase_orders',
+     )
+     prestataire = models.ForeignKey(
+-        'campaigns.Prestataire', on_delete=models.PROTECT,
++        Fournisseur, on_delete=models.PROTECT,
+         related_name='commandes_materiel', null=True, blank=True,
+     )
+     supplier = models.CharField('Nom du prestataire sur le bon', max_length=180)
+diff --git a/templates/campaigns/exploitation.html b/templates/campaigns/exploitation.html
+index 3dca841..c743dd9 100644
+--- a/templates/campaigns/exploitation.html
++++ b/templates/campaigns/exploitation.html
+@@ -16,8 +16,7 @@
+     <a href="{% url 'exploitation_finance' %}" class="nav-link{% if onglet == 'exploitation_finance' %} active{% endif %}"{% if onglet == 'exploitation_finance' %} aria-current="page"{% endif %}><i class="bi bi-cash-stack me-1" aria-hidden="true"></i>Finance</a>
+     <a href="{% url 'exploitation_charges_fixes' %}" class="nav-link{% if onglet == 'exploitation_charges_fixes' or onglet == 'exploitation_taxes_fixes' or 'exploitation_taxe_fixe_' in onglet or onglet == 'exploitation_charge_fixe_modifier' %} active{% endif %}"{% if onglet == 'exploitation_charges_fixes' or onglet == 'exploitation_taxes_fixes' or 'exploitation_taxe_fixe_' in onglet or onglet == 'exploitation_charge_fixe_modifier' %} aria-current="page"{% endif %}><i class="bi bi-receipt me-1" aria-hidden="true"></i>Charges fixes</a>
+     <a href="{% url 'exploitation_clients' %}" class="nav-link{% if onglet == 'exploitation_clients' %} active{% endif %}"{% if onglet == 'exploitation_clients' %} aria-current="page"{% endif %}><i class="bi bi-people me-1" aria-hidden="true"></i>Clients</a>
+-    <a href="{% url 'exploitation_prestations' %}" class="nav-link{% if onglet == 'exploitation_prestations' %} active{% endif %}"{% if onglet == 'exploitation_prestations' %} aria-current="page"{% endif %}><i class="bi bi-buildings me-1" aria-hidden="true"></i>Prestations</a>
+-    <a href="{% url 'exploitation_confreres' %}" class="nav-link{% if onglet == 'exploitation_confreres' %} active{% endif %}"{% if onglet == 'exploitation_confreres' %} aria-current="page"{% endif %}><i class="bi bi-diagram-3 me-1" aria-hidden="true"></i>Confrères</a>
++    <a href="{% url 'exploitation_prestations' %}" class="nav-link{% if onglet == 'exploitation_prestations' %} active{% endif %}"{% if onglet == 'exploitation_prestations' %} aria-current="page"{% endif %}><i class="bi bi-buildings me-1" aria-hidden="true"></i>Fournisseurs</a>
+     <a href="{% url 'exploitation_dossiers_prix' %}" class="nav-link{% if onglet == 'exploitation_dossiers_prix' or onglet == 'exploitation_dossier_prix' %} active{% endif %}"{% if onglet == 'exploitation_dossiers_prix' or onglet == 'exploitation_dossier_prix' %} aria-current="page"{% endif %}><i class="bi bi-folder2-open me-1" aria-hidden="true"></i>Dossiers publicitaires</a>
+   </nav>
+   {% endwith %}
+diff --git a/templates/campaigns/exploitation_prestataires.html b/templates/campaigns/exploitation_prestataires.html
+index a1e39c1..47a09cc 100644
+--- a/templates/campaigns/exploitation_prestataires.html
++++ b/templates/campaigns/exploitation_prestataires.html
+@@ -1,30 +1,31 @@
+ {% extends exploitation_parent|default:'base.html' %}
+ {% load static %}
+ {% block title %}{% if prestataire %}{{ prestataire.nom }}{% else %}Prestataires{% endif %} · Integral{% endblock %}
+-{% block topbar_title %}<i class="bi bi-buildings me-2 text-primary" aria-hidden="true"></i>Prestataires{% endblock %}
++{% block topbar_title %}<i class="bi bi-buildings me-2 text-primary" aria-hidden="true"></i>Fournisseurs{% endblock %}
+ {% block extra_head %}
+   <link rel="stylesheet" href="{% static 'css/gestion-listes.css' %}?v=20261202-prestataires">
+   {% if prestataire %}
+     <link rel="stylesheet" href="{% static 'css/exploitation-recap.css' %}?v=20261201-2">
++    <link rel="stylesheet" href="{% static 'css/reseau-confrere.css' %}?v=20261202-reseau">
+   {% endif %}
+ {% endblock %}
+ {% block topbar_actions %}
+   {% if prestataire %}
+-  <a class="btn btn-outline-secondary btn-sm shadow-sm" href="{% url 'exploitation_prestataires' %}"><i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Prestataires</a>
+   {% if user.is_admin %}<a class="btn btn-outline-danger btn-sm" href="{% url 'exploitation_prestataire_supprimer' prestataire.pk %}"><i class="bi bi-trash me-1" aria-hidden="true"></i>Supprimer le prestataire</a>{% endif %}
+   {% else %}
+-  <a class="btn btn-primary btn-sm shadow-sm" href="{% url 'exploitation_prestataire_create' %}"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Nouveau prestataire</a>
++  <a class="btn btn-primary btn-sm shadow-sm" href="{% url 'exploitation_prestataire_create' %}"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Nouveau fournisseur</a>
+   {% endif %}
+ {% endblock %}
+ {% block content %}
+ {% if prestataire %}
+ <div class="dl exploitation-recap prestataires-page">
++  {% if prestataire.historique_fusion.a_verifier %}<div class="alert alert-warning">Une autre fiche porte le même nom. Vérifiez les identifiants et les liaisons Dolibarr avant de commander.</div>{% endif %}
+   {% include 'partials/prestataire_identite.html' with titre=prestataire.nom sous_titre=prestataire.contact icone='bi-buildings' only %}
+   <div class="row g-3">
+     <div class="col-xl-8">
+     <section class="dl-card">
+       <div class="dl-card-head flex-wrap">
+-        <h2 class="h6 mb-0"><i class="bi bi-tags" aria-hidden="true"></i>Tarifs du prestataire <span class="dl-count ms-1">{{ prestataire.nombre_tarifs }}</span></h2>
++        <h2 class="h6 mb-0"><i class="bi bi-tags" aria-hidden="true"></i>Tarifs du fournisseur <span class="dl-count ms-1">{{ prestataire.nombre_tarifs }}</span></h2>
+         <a class="btn btn-primary btn-sm" href="{% url 'exploitation_tarif_create' prestataire.pk %}"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Ajouter un tarif</a>
+       </div>
+       {% if tarifs %}
+@@ -46,20 +47,37 @@
+       </div>
+       {% else %}<p class="dr-empty m-3">Aucun tarif renseigné.</p>{% endif %}
+     </section>
++    <div class="confrere-page mt-3">
++      {% include 'inventory/includes/parc_fournisseur.html' with confrere=prestataire fiche_fournisseur=True %}
++      {% include 'inventory/includes/dossiers_fournisseur.html' %}
++    </div>
+     </div>
+ 
+     <aside class="col-xl-4">
++    <section class="dl-card mb-3" id="confirmations" style="scroll-margin-top:6rem">
++      <div class="dl-card-head"><h2 class="h6 mb-0">Confirmation des demandes</h2></div>
++      <form method="post" class="p-3" action="{% url 'confrere_fiche_mode_confirmation' prestataire.pk %}">
++        {% csrf_token %}<input type="hidden" name="retour" value="fournisseur">
++        <p>Mode actuel · <strong>{{ prestataire.confirmation_automatique|yesno:"Automatique,Par lien" }}</strong></p>
++        <p class="small text-body-secondary">Le changement s’applique aux nouvelles demandes et aux dossiers encore modifiables.</p>
++        <button class="btn btn-outline-primary btn-sm" name="mode" value="{{ prestataire.confirmation_automatique|yesno:'lien,automatique' }}">
++          {% if prestataire.confirmation_automatique %}Passer à la confirmation par lien{% else %}Activer la confirmation automatique{% endif %}
++        </button>
++      </form>
++    </section>
+     <section class="dl-card">
+       <div class="dl-card-head"><h2 class="h6 mb-0"><i class="bi bi-person-lines-fill" aria-hidden="true"></i>Coordonnées</h2></div>
+       <div class="p-3">
+       {% if prestataire.contact %}<div class="dr-line"><span>Contact</span><strong>{{ prestataire.contact }}</strong></div>{% endif %}
+       {% if prestataire.telephone %}<div class="dr-line"><span>Téléphone</span><strong><a href="tel:{{ prestataire.telephone }}">{{ prestataire.telephone }}</a></strong></div>{% endif %}
++      {% if prestataire.whatsapp %}<div class="dr-line"><span>WhatsApp</span><strong>{{ prestataire.whatsapp }}</strong></div>{% endif %}
++      {% if prestataire.ville %}<div class="dr-line"><span>Ville</span><strong>{{ prestataire.ville }}</strong></div>{% endif %}
+       {% if prestataire.email %}<div class="dr-line"><span>E-mail</span><strong class="text-break"><a href="mailto:{{ prestataire.email }}">{{ prestataire.email }}</a></strong></div>{% endif %}
+       {% if prestataire.adresse %}<div class="dr-line"><span>Adresse</span><strong>{{ prestataire.adresse|linebreaksbr }}</strong></div>{% endif %}
+       {% if prestataire.rccm %}<div class="dr-line"><span>RCCM</span><strong>{{ prestataire.rccm }}</strong></div>{% endif %}
+       {% if prestataire.ifu %}<div class="dr-line"><span>IFU</span><strong>{{ prestataire.ifu }}</strong></div>{% endif %}
+       {% if prestataire.boite_postale %}<div class="dr-line"><span>Boîte postale</span><strong>{{ prestataire.boite_postale }}</strong></div>{% endif %}
+-      {% if not prestataire.contact and not prestataire.telephone and not prestataire.email and not prestataire.adresse and not prestataire.rccm and not prestataire.ifu and not prestataire.boite_postale %}<p class="dr-empty">Aucune coordonnée renseignée.</p>{% endif %}
++      {% if not prestataire.contact and not prestataire.telephone and not prestataire.email and not prestataire.adresse and not prestataire.rccm and not prestataire.ifu and not prestataire.boite_postale and not prestataire.ville and not prestataire.whatsapp %}<p class="dr-empty">Aucune coordonnée renseignée.</p>{% endif %}
+       <a class="dr-btn dr-btn-back mt-3" href="{% url 'exploitation_prestataire_edit' prestataire.pk %}"><i class="bi bi-pencil-square" aria-hidden="true"></i>Modifier le prestataire</a>
+       </div>
+     </section>
+@@ -71,23 +89,23 @@
+   <header class="dl-intro" data-rubrique-bandeau="prestataire">
+     <div class="dl-intro-main">
+       <span class="dl-intro-icon" aria-hidden="true"><i class="bi bi-buildings"></i></span>
+-      <div><h1>Prestataires et tarifs</h1></div>
++      <div><h1>Fournisseurs · tarifs et supports</h1></div>
+     </div>
+     <div class="dl-total">
+       <span class="dl-total-icon" aria-hidden="true"><i class="bi bi-buildings"></i></span>
+-      <div><strong>{{ page.paginator.count }}</strong><span class="dl-total-label">prestataire{{ page.paginator.count|pluralize }}</span></div>
++      <div><strong>{{ page.paginator.count }}</strong><span class="dl-total-label">fournisseur{{ page.paginator.count|pluralize }}</span></div>
+     </div>
+   </header>
+   <section class="dl-card">
+     <div class="dl-card-head">
+-      <h2 class="h6 mb-0"><i class="bi bi-table" aria-hidden="true"></i>Liste des prestataires</h2>
++      <h2 class="h6 mb-0"><i class="bi bi-table" aria-hidden="true"></i>Liste des fournisseurs</h2>
+       <span class="dl-count">{{ page.paginator.count }} résultat{{ page.paginator.count|pluralize }}</span>
+     </div>
+     <form method="get" class="prestataires-tools d-flex align-items-center flex-wrap gap-2 p-3 border-bottom" role="search">
+-      <label class="form-label mb-0 small fw-semibold" for="prestataire-search">Rechercher un prestataire</label>
++      <label class="form-label mb-0 small fw-semibold" for="prestataire-search">Rechercher un fournisseur</label>
+       <div class="input-group input-group-sm prestataires-search">
+         <span class="input-group-text"><i class="bi bi-search" aria-hidden="true"></i></span>
+-        <input id="prestataire-search" name="q" value="{{ recherche }}" class="form-control" type="search" placeholder="Nom, contact ou téléphone" autocomplete="off">
++        <input id="prestataire-search" name="q" value="{{ recherche }}" class="form-control" type="search" placeholder="Nom, contact, téléphone, IFU ou RCCM" autocomplete="off">
+       </div>
+       <button class="btn btn-primary btn-sm">Rechercher</button>
+       {% if recherche %}<a href="{{ request.path }}" class="btn btn-outline-secondary btn-sm">Réinitialiser</a>{% endif %}
+@@ -95,13 +113,14 @@
+     {% if page.object_list %}
+     <div class="table-responsive">
+       <table class="table dl-table align-middle">
+-        <thead><tr><th scope="col" class="ps-4">Prestataire</th><th scope="col">Contact</th><th scope="col">Téléphone</th><th scope="col" class="text-end">Tarifs</th><th scope="col" class="text-end pe-4">Actions</th></tr></thead>
++        <thead><tr><th scope="col" class="ps-4">Fournisseur</th><th scope="col">Contact</th><th scope="col">Téléphone</th><th scope="col" class="text-end">Tarifs</th><th scope="col" class="text-end">Supports</th><th scope="col" class="text-end pe-4">Actions</th></tr></thead>
+         <tbody>{% for element in page.object_list %}
+           <tr class="dl-row">
+-            <td><a href="{% url 'exploitation_prestataire_detail' element.pk %}" class="dl-ref">{{ element.nom }}</a></td>
++            <td><a href="{% url 'exploitation_prestataire_detail' element.pk %}" class="dl-ref">{{ element.nom }}</a>{% if element.historique_fusion.a_verifier %} <span class="badge bg-warning text-dark">Identité à vérifier</span>{% endif %}</td>
+             <td>{{ element.contact|default:"—" }}</td>
+             <td>{{ element.telephone|default:"—" }}</td>
+             <td class="text-end"><span class="dl-count">{{ element.nombre_tarifs }}</span></td>
++            <td class="text-end"><a class="dl-ref" href="{% url 'exploitation_prestataire_detail' element.pk %}#supports">{{ element.nombre_supports }} support{{ element.nombre_supports|pluralize }}</a></td>
+             <td class="text-end pe-4"><a href="{% url 'exploitation_prestataire_detail' element.pk %}" class="dl-open" aria-label="Ouvrir la fiche de {{ element.nom }}"><i class="bi bi-arrow-right" aria-hidden="true"></i></a></td>
+           </tr>
+         {% endfor %}</tbody>
+diff --git a/templates/campaigns/exploitation_prestation_supprimer.html b/templates/campaigns/exploitation_prestation_supprimer.html
+index 3902cf8..fbc2e3d 100644
+--- a/templates/campaigns/exploitation_prestation_supprimer.html
++++ b/templates/campaigns/exploitation_prestation_supprimer.html
+@@ -10,7 +10,7 @@
+     <form method="post" class="p-3">
+       {% csrf_token %}
+       <p class="fw-semibold">{{ prestataire.nom }}{% if tarif %} · {{ tarif.libelle }}{% endif %}</p>
+-      {% if not tarif %}<p>La suppression retire aussi les tarifs de ce prestataire.</p>{% endif %}
++      {% if not tarif %}<p>La suppression retire la fiche fournisseur commune et ses tarifs. Les fournisseurs ayant des supports, des commandes, un historique ou une liaison Dolibarr sont protégés.</p>{% endif %}
+       <div class="d-flex flex-wrap gap-2">
+         <a href="{{ retour }}" class="btn btn-outline-secondary">Annuler</a>
+         <button class="btn btn-danger" type="submit"><i class="bi bi-trash me-1" aria-hidden="true"></i>Confirmer la suppression</button>
+diff --git a/templates/inventory/confrere_base.html b/templates/inventory/confrere_base.html
+index 9095e64..69b261b 100644
+--- a/templates/inventory/confrere_base.html
++++ b/templates/inventory/confrere_base.html
+@@ -1,7 +1,7 @@
+ {% extends exploitation_parent|default:'base.html' %}
+ {% load static %}
+-{% block title %}Réseau Confrère — Integral{% endblock %}
+-{% block topbar_title %}<i class="bi bi-diagram-3 me-2 text-primary" aria-hidden="true"></i>Réseau Confrère{% endblock %}
++{% block title %}{% if request.resolver_match.url_name|slice:":21" == "exploitation_support_" %}Fournisseurs{% else %}Réseau Confrère{% endif %} — Integral{% endblock %}
++{% block topbar_title %}<i class="bi bi-diagram-3 me-2 text-primary" aria-hidden="true"></i>{% if request.resolver_match.url_name|slice:":21" == "exploitation_support_" %}Fournisseurs{% else %}Réseau Confrère{% endif %}{% endblock %}
+ {% block topbar_actions_classes %}support-topbar-slot{% endblock %}
+ {% block page_toolbar %}{% if exploitation_parent %}{{ block.super }}{% endif %}{% endblock %}
+ {% block extra_head %}
+diff --git a/templates/inventory/confrere_detail.html b/templates/inventory/confrere_detail.html
+index 12adb81..8414e46 100644
+--- a/templates/inventory/confrere_detail.html
++++ b/templates/inventory/confrere_detail.html
+@@ -2,6 +2,7 @@
+ {% block title %}{{ confrere.nom }} — Réseau Confrère{% endblock %}
+ {% block topbar_actions %}
+     <div class="support-topbar-actions" role="group" aria-label="Actions sur le confrère">
++      <a class="support-topbar-action" href="{% url 'exploitation_prestataire_detail' confrere.pk %}">Tarifs et prestations</a>
+       <form method="post" action="{% url 'confrere_fiche_mode_confirmation' confrere.pk %}">
+         {% csrf_token %}
+         <button type="submit" name="mode" value="{% if confrere.confirmation_automatique %}lien{% else %}automatique{% endif %}"
+@@ -42,58 +43,7 @@
+   </header>
+   <div class="row g-3">
+     <div class="col-xl-8">
+-      <section class="dl-card" data-client-pagination data-page-size="20" data-pagination-class="flex-wrap">
+-          <div class="dl-card-head">
+-            <h2 class="h6 mb-0"><i class="bi bi-signpost-2" aria-hidden="true"></i>Parc de supports</h2><span class="dl-count">{{ confrere.supports.all|length }}</span>
+-          </div>
+-          <div class="table-responsive">
+-            <table class="table dl-table rc-network-table table-hover align-middle">
+-              <thead><tr>
+-                <th scope="col">Support</th><th scope="col">Catégorie</th><th scope="col">Ville / emplacement</th><th scope="col">Format</th>
+-                <th scope="col" class="text-end">Faces</th><th scope="col" class="text-end">Actions</th>
+-              </tr></thead>
+-              <tbody data-client-pagination-group>
+-                {% for support in confrere.supports.all %}
+-                  <tr data-client-page-item>
+-                    <td>
+-                      <a class="dl-ref" href="{% url 'confrere_support_detail' confrere.pk support.pk %}">{{ support.nom|default:support.reference }}</a>
+-                      {% if support.nom %}<small class="rc-reference">{{ support.reference }}</small>{% endif %}
+-                      {% if support.archive %}<span class="rc-category">Archivé</span>{% endif %}
+-                      {% if support.notes %}<details><summary>Notes</summary>{{ support.notes|linebreaksbr }}</details>{% endif %}
+-                    </td>
+-                    <td>{% if support.categorie_affichee %}<span class="rc-category">{{ support.categorie_affichee }}</span>{% else %}—{% endif %}</td>
+-                    <td>
+-                      {{ support.ville|default_if_none:"" }}
+-                      {% if support.emplacement %}<small class="d-block">{{ support.emplacement }}</small>{% elif not support.ville %}—{% endif %}
+-                    </td>
+-                    <td>
+-                      {% if support.format %}{{ support.format.dimensions|default:support.format.code }}
+-                      {% else %}{{ support.format_libre|default:"—" }}{% endif %}
+-                    </td>
+-                    <td class="text-end">
+-                      {% for code in support.codes_faces %}
+-                        <span class="rc-face">{{ code }}</span>
+-                      {% endfor %}
+-                    </td>
+-                    <td class="text-end">
+-                      <div class="d-flex flex-wrap justify-content-end gap-1">
+-                        <a href="{% url 'confrere_support_detail' confrere.pk support.pk %}" class="btn btn-sm btn-outline-secondary rc-btn" aria-label="Voir {{ support }}">Voir</a>
+-                        <a href="{% url 'confrere_support_edit' confrere.pk support.pk %}" class="btn btn-sm btn-outline-secondary rc-btn" aria-label="Modifier {{ support }}"><i class="bi bi-pencil" aria-hidden="true"></i> Modifier</a>
+-                        <a href="{% url 'confrere_support_retirer' confrere.pk support.pk %}" class="btn btn-sm {% if support.archive %}btn-outline-secondary{% else %}btn-outline-danger{% endif %} rc-btn"
+-                           aria-label="{% if support.archive %}Restaurer{% else %}Supprimer ou archiver{% endif %} {{ support }}">
+-                          {% if support.archive %}Restaurer{% else %}Supprimer / archiver{% endif %}
+-                        </a>
+-                      </div>
+-                    </td>
+-                  </tr>
+-                {% empty %}
+-                  <tr><td colspan="6" class="text-center text-muted py-4">Aucun support enregistré pour ce confrère.</td></tr>
+-                {% endfor %}
+-              </tbody>
+-            </table>
+-          </div>
+-          <div class="rc-pagination" data-client-pagination-controls hidden></div>
+-        </section>
++      {% include 'inventory/includes/parc_fournisseur.html' %}
+     </div>
+     <aside class="col-xl-4">
+       <section class="dl-card">
+@@ -102,6 +52,7 @@
+             <div><dt>RCCM</dt><dd class="text-break">{{ confrere.rccm|default:'—' }}</dd></div>
+             <div><dt>IFU</dt><dd class="text-break">{{ confrere.ifu|default:'—' }}</dd></div>
+             <div><dt>Boîte postale</dt><dd class="text-break">{{ confrere.boite_postale|default:'—' }}</dd></div>
++            <div><dt>Adresse</dt><dd class="text-break">{{ confrere.adresse|default:'—' }}</dd></div>
+             <div><dt><i class="bi bi-person" aria-hidden="true"></i> Contact</dt><dd>{{ confrere.nom_complet_contact|default:"—" }}</dd></div>
+             <div><dt><i class="bi bi-telephone" aria-hidden="true"></i> Téléphone</dt><dd>{% if confrere.telephone %}<a href="tel:{{ confrere.telephone }}">{{ confrere.telephone }}</a>{% else %}—{% endif %}</dd></div>
+             <div><dt><i class="bi bi-whatsapp" aria-hidden="true"></i> WhatsApp</dt><dd>{{ confrere.whatsapp|default:"—" }}</dd></div>
+diff --git a/templates/inventory/confrere_form.html b/templates/inventory/confrere_form.html
+index ed8b69e..1b8d0f9 100644
+--- a/templates/inventory/confrere_form.html
++++ b/templates/inventory/confrere_form.html
+@@ -59,6 +59,8 @@
+             {% include 'inventory/includes/confrere_field.html' with field=form.rccm only %}
+             {% include 'inventory/includes/confrere_field.html' with field=form.ifu only %}
+             {% include 'inventory/includes/confrere_field.html' with field=form.boite_postale only %}
++            {% include 'inventory/includes/confrere_field.html' with field=form.ville only %}
++            {% include 'inventory/includes/confrere_field.html' with field=form.adresse wide=True only %}
+           </div>
+         </section>
+         <section class="rc-form-section" aria-labelledby="rc-contact">
+diff --git a/templates/inventory/confrere_retirer.html b/templates/inventory/confrere_retirer.html
+index 1065508..8434bea 100644
+--- a/templates/inventory/confrere_retirer.html
++++ b/templates/inventory/confrere_retirer.html
+@@ -2,7 +2,7 @@
+ {% block title %}{{ action|capfirst }} — Réseau Confrère{% endblock %}
+ {% block confrere_content %}
+   <div class="rc-editor">
+-    <a href="{% url 'confrere_detail' confrere.pk %}" class="rc-back"><i class="bi bi-arrow-left" aria-hidden="true"></i> {{ confrere.nom }}</a>
++    <a href="{{ retour_support }}" class="rc-back"><i class="bi bi-arrow-left" aria-hidden="true"></i> {{ confrere.nom }}</a>
+     <header class="dl-intro" data-rubrique-bandeau="confrere">
+       <div class="dl-intro-main">
+         <span class="dl-intro-icon" aria-hidden="true"><i class="bi {% if action == 'supprimer' %}bi-trash{% else %}bi-archive{% endif %}"></i></span>
+@@ -21,7 +21,7 @@
+         {% endif %}
+       </div>
+       <div class="rc-form-actions">
+-        <a href="{% url 'confrere_detail' confrere.pk %}" class="btn btn-outline-secondary rc-btn">Annuler</a>
++        <a href="{{ retour_support }}" class="btn btn-outline-secondary rc-btn">Annuler</a>
+         <button type="submit" name="action" value="{{ action }}" class="btn {% if action == 'supprimer' %}btn-danger{% else %}btn-primary{% endif %} rc-btn">{{ action|capfirst }}</button>
+       </div>
+     </form>
+diff --git a/templates/inventory/confrere_support_detail.html b/templates/inventory/confrere_support_detail.html
+index c8fbc18..c50c5ee 100644
+--- a/templates/inventory/confrere_support_detail.html
++++ b/templates/inventory/confrere_support_detail.html
+@@ -2,10 +2,10 @@
+ {% block title %}{{ support }} — Réseau Confrère{% endblock %}
+ {% block topbar_actions %}
+   <div class="support-topbar-actions" role="group" aria-label="Actions sur le support">
+-    <a href="{% url 'confrere_support_edit' support.confrere_id support.pk %}" class="support-topbar-action" title="Modifier le support">
++    <a href="{% url request.resolver_match.url_name|cut:"_detail"|add:"_edit" support.confrere_id support.pk %}" class="support-topbar-action" title="Modifier le support">
+       <i class="bi bi-pencil" aria-hidden="true"></i><span class="support-topbar-label">Modifier le support</span>
+     </a>
+-    <a href="{% url 'confrere_support_retirer' support.confrere_id support.pk %}" class="support-topbar-action"
++    <a href="{% url request.resolver_match.url_name|cut:"_detail"|add:"_retirer" support.confrere_id support.pk %}" class="support-topbar-action"
+        title="{% if support.archive %}Restaurer le support{% else %}Supprimer ou archiver le support{% endif %}">
+       <i class="bi {% if support.archive %}bi-arrow-counterclockwise{% else %}bi-trash{% endif %}" aria-hidden="true"></i>
+       <span class="support-topbar-label">{% if support.archive %}Restaurer{% else %}Supprimer / archiver{% endif %}</span>
+@@ -23,7 +23,7 @@
+         {% if support.archive or confrere.archive %}<span class="rc-category">Archivé</span>{% endif %}
+       </div>
+     </div>
+-    <a href="{% url 'confrere_detail' confrere.pk %}" class="btn btn-outline-light btn-sm"><i class="bi bi-arrow-left me-1" aria-hidden="true"></i>{{ confrere.nom }}</a>
++    <a href="{{ retour_support }}" class="btn btn-outline-light btn-sm"><i class="bi bi-arrow-left me-1" aria-hidden="true"></i>{{ confrere.nom }}</a>
+   </header>
+   <div class="row g-3">
+     <div class="col-12 col-lg-7">
+diff --git a/templates/partials/prestataire_formulaire.html b/templates/partials/prestataire_formulaire.html
+index d4730eb..fb6fdab 100644
+--- a/templates/partials/prestataire_formulaire.html
++++ b/templates/partials/prestataire_formulaire.html
+@@ -18,7 +18,9 @@
+         <h3 class="geoad-section-title"><i class="bi bi-buildings" aria-hidden="true"></i>1. Identification</h3>
+         <div class="row g-3 mb-4">
+           <div class="col-md-6">{% include 'partials/prestataire_champ.html' with champ=form.nom icone='bi-building' only %}</div>
+-          <div class="col-md-6">{% include 'partials/prestataire_champ.html' with champ=form.contact icone='bi-person' only %}</div>
++          {% for champ in form %}{% if champ.name == 'nom_contact' or champ.name == 'prenom_contact' or champ.name == 'ville' or champ.name == 'whatsapp' %}
++          <div class="col-md-6">{% include 'partials/prestataire_champ.html' with champ=champ icone='bi-person' only %}</div>
++          {% endif %}{% endfor %}
+           <div class="col-md-6">{% include 'partials/prestataire_champ.html' with champ=form.rccm icone='bi-card-text' only %}</div>
+           <div class="col-md-6">{% include 'partials/prestataire_champ.html' with champ=form.ifu icone='bi-hash' only %}</div>
+         </div>
+diff --git a/campaigns/migrations/0081_fournisseur_unique.py b/campaigns/migrations/0081_fournisseur_unique.py
+new file mode 100644
+index 0000000..5be3652
+--- /dev/null
++++ b/campaigns/migrations/0081_fournisseur_unique.py
+@@ -0,0 +1,36 @@
++from django.db import migrations, models
++
++
++def transferer(apps, schema_editor):
++    db = schema_editor.connection.alias
++    fournisseurs = apps.get_model("inventory", "Fournisseur").objects.using(db)
++    liens = fournisseurs.exclude(ancien_prestataire_id=None).values_list("ancien_prestataire_id", "pk")
++    for nom in ("TarifPrestataire", "CommandeExploitation"):
++        objets = apps.get_model("campaigns", nom).objects.using(db)
++        for ancien, nouveau in liens:
++            objets.filter(prestataire_id=ancien).update(partenaire_id=nouveau)
++        if objets.filter(partenaire_id=None).exists():
++            raise RuntimeError(f"Transfert incomplet pour {nom}.")
++
++
++class Migration(migrations.Migration):
++    dependencies = [
++        ("campaigns", "0080_reservation_auto_generee_et_type_support"),
++        ("integrations", "0004_fournisseur_unique"),
++    ]
++    operations = [
++        migrations.AddField("tarifprestataire", "partenaire", models.ForeignKey(
++            "inventory.fournisseur", models.PROTECT, related_name="tarifs", null=True)),
++        migrations.AddField("commandeexploitation", "partenaire", models.ForeignKey(
++            "inventory.fournisseur", models.PROTECT, null=True)),
++        migrations.RunPython(transferer),
++        migrations.RemoveField("tarifprestataire", "prestataire"),
++        migrations.RemoveField("commandeexploitation", "prestataire"),
++        migrations.RenameField("tarifprestataire", "partenaire", "prestataire"),
++        migrations.RenameField("commandeexploitation", "partenaire", "prestataire"),
++        migrations.AlterField("tarifprestataire", "prestataire", models.ForeignKey(
++            "inventory.fournisseur", models.PROTECT, related_name="tarifs")),
++        migrations.AlterField("commandeexploitation", "prestataire", models.ForeignKey(
++            "inventory.fournisseur", models.PROTECT)),
++        migrations.DeleteModel("Prestataire"),
++    ]
+diff --git a/integrations/migrations/0003_fournisseur_prestataire.py b/integrations/migrations/0003_fournisseur_prestataire.py
+new file mode 100644
+index 0000000..8c4b8b7
+--- /dev/null
++++ b/integrations/migrations/0003_fournisseur_prestataire.py
+@@ -0,0 +1,22 @@
++# Generated by Django 5.2.13 on 2026-12-17 09:06
++
++import django.db.models.deletion
++from django.db import migrations, models
++
++
++class Migration(migrations.Migration):
++
++    dependencies = [
++        ('campaigns', '0080_reservation_auto_generee_et_type_support'),
++        ('integrations', '0002_annuaire'),
++    ]
++
++    operations = [
++        migrations.AddField(model_name='tierssynchronise', name='rccm', field=models.TextField(blank=True)),
++        migrations.AddField(model_name='tierssynchronise', name='ifu', field=models.TextField(blank=True)),
++        migrations.AddField(
++            model_name='tierssynchronise',
++            name='prestataire',
++            field=models.OneToOneField(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name='tiers_dolibarr', to='campaigns.prestataire'),
++        ),
++    ]
+diff --git a/integrations/migrations/0004_fournisseur_unique.py b/integrations/migrations/0004_fournisseur_unique.py
+new file mode 100644
+index 0000000..147d4c3
+--- /dev/null
++++ b/integrations/migrations/0004_fournisseur_unique.py
+@@ -0,0 +1,12 @@
++from django.db import migrations
++
++
++class Migration(migrations.Migration):
++    dependencies = [
++        ("inventory", "0050_fournisseur"),
++        ("integrations", "0003_fournisseur_prestataire"),
++    ]
++    operations = [
++        migrations.RemoveField("tierssynchronise", "prestataire"),
++        migrations.RenameField("tierssynchronise", "confrere", "fournisseur"),
++    ]
+diff --git a/integrations/templates/integrations/fournisseur.html b/integrations/templates/integrations/fournisseur.html
+new file mode 100644
+index 0000000..b346682
+--- /dev/null
++++ b/integrations/templates/integrations/fournisseur.html
+@@ -0,0 +1,14 @@
++{% if fiche %}<div><a href="{% url 'exploitation_prestataire_detail' fiche.pk %}">Fournisseur · {{ fiche.nom }}</a></div>{% elif t.actif %}
++<details class="my-2"><summary>Associer à un {{ titre }}</summary>
++  <form method="post">{% csrf_token %}
++    <input type="hidden" name="tiers" value="{{ t.pk }}">
++    <input type="hidden" name="version" value="{{ t.synchronise_le.isoformat }}">
++    <select class="form-select my-2" name="choix" required aria-label="Choisir un {{ titre }}">
++      <option value="">Choisir une fiche…</option>
++      {% for c in liste %}<option value="{{ c.pk }}">{{ c.nom }}</option>{% endfor %}
++      <option value="nouveau">Créer un {{ titre }}</option>
++    </select>
++    <p class="small">La fiche commune aux prestations et aux supports reprend le téléphone, l’e-mail, la ville, l’adresse, le RCCM et l’IFU renseignés dans Dolibarr.</p>
++    <button class="btn btn-outline-primary btn-sm">Lier et mettre à jour</button>
++  </form>
++</details>{% endif %}
+diff --git a/inventory/migrations/0050_fournisseur.py b/inventory/migrations/0050_fournisseur.py
+new file mode 100644
+index 0000000..7a641da
+--- /dev/null
++++ b/inventory/migrations/0050_fournisseur.py
+@@ -0,0 +1,92 @@
++from collections import Counter, defaultdict
++
++from django.db import migrations, models
++
++
++def normaliser(valeur):
++    return " ".join(valeur.split()).casefold()
++
++
++def fusionner(apps, schema_editor):
++    db = schema_editor.connection.alias
++    fournisseurs = apps.get_model("inventory", "Fournisseur").objects.using(db)
++    anciens = apps.get_model("campaigns", "Prestataire").objects.using(db)
++    tiers = apps.get_model("integrations", "TiersSynchronise").objects.using(db)
++    par_nom = defaultdict(list)
++    par_id = {}
++    for f in fournisseurs.all():
++        par_nom[normaliser(f.nom)].append(f)
++        par_id[f.pk] = f
++    noms = Counter(normaliser(n) for n in anciens.values_list("nom", flat=True))
++    liens = {t.prestataire_id: t for t in tiers.exclude(prestataire_id=None)}
++    occupes = dict(tiers.exclude(confrere_id=None).values_list("confrere_id", "pk"))
++    reserves = {t.confrere_id: t.prestataire_id for t in liens.values() if t.confrere_id}
++    correspondance = {}
++    # Priorité aux liaisons explicites, avant toute comparaison des noms.
++    for p in anciens.order_by("pk"):
++        t = liens.get(p.pk)
++        cle = normaliser(p.nom)
++        candidats = par_nom[cle]
++        f = None
++        if t and t.confrere_id:
++            f = par_id[t.confrere_id]
++        elif cle and len(candidats) == 1 and noms[cle] == 1:
++            f = candidats[0]
++        conflit = f and (
++            (f.pk in occupes and t and occupes[f.pk] != t.pk)
++            or (f.pk in reserves and reserves[f.pk] != p.pk)
++            or any(normaliser(a) and normaliser(b) and normaliser(a) != normaliser(b)
++                   for a, b in [(p.ifu, f.ifu), (p.rccm, f.rccm)])
++            or f.ancien_prestataire_id is not None
++        )
++        if conflit and t and t.confrere_id:
++            raise RuntimeError(f"Vérifier le fournisseur Dolibarr #{t.dolibarr_id} : identifiants contradictoires.")
++        valeurs = {k: getattr(p, k) for k in ("telephone", "email", "adresse", "rccm", "ifu", "boite_postale")}
++        valeurs["nom_contact"] = p.contact
++        if not f or conflit:
++            nom = p.nom
++            if candidats or fournisseurs.filter(nom=nom).exists():
++                suffixe = f" [prestataire {p.pk}]"
++                nom = nom[:180-len(suffixe)] + suffixe
++            f = fournisseurs.model(nom=nom, confirmation_automatique=False)
++            if candidats:
++                f.historique_fusion = {"a_verifier": True, "nom": p.nom}
++        else:
++            f.historique_fusion = {"nom": p.nom, **valeurs}
++            if f.archive:
++                f.historique_fusion["anciennement_archive"] = True
++                f.archive = False
++        for champ, valeur in valeurs.items():
++            if not getattr(f, champ):
++                setattr(f, champ, valeur)
++        f.ancien_prestataire_id = p.pk
++        f.save(using=db)
++        correspondance[p.pk] = f.pk
++        if t:
++            tiers.filter(pk=t.pk).update(confrere_id=f.pk)
++    achats = apps.get_model("inventory", "MaintenancePurchaseOrder").objects.using(db)
++    for ancien, nouveau in correspondance.items():
++        achats.filter(prestataire_id=ancien).update(partenaire_id=nouveau)
++    if achats.filter(prestataire_id__isnull=False, partenaire_id=None).exists():
++        raise RuntimeError("Bon de maintenance sans fournisseur.")
++
++
++class Migration(migrations.Migration):
++    dependencies = [
++        ("inventory", "0049_maintenance_repair_actor"),
++        ("integrations", "0003_fournisseur_prestataire"),
++    ]
++    operations = [
++        migrations.RenameModel("Confrere", "Fournisseur"),
++        migrations.AlterModelOptions("fournisseur", {"ordering": ["nom", "pk"], "verbose_name": "fournisseur"}),
++        migrations.AlterField("fournisseur", "nom", models.CharField("Nom de la société", max_length=180, unique=True)),
++        migrations.AlterField("fournisseur", "nom_contact", models.CharField("Nom du contact", max_length=180, blank=True)),
++        migrations.AddField("fournisseur", "adresse", models.TextField(blank=True)),
++        migrations.AddField("fournisseur", "ancien_prestataire_id", models.PositiveBigIntegerField(null=True, unique=True, editable=False)),
++        migrations.AddField("fournisseur", "historique_fusion", models.JSONField(default=dict, blank=True, editable=False)),
++        migrations.AddField("maintenancepurchaseorder", "partenaire", models.ForeignKey(
++            "inventory.fournisseur", models.PROTECT, related_name="commandes_materiel", null=True, blank=True)),
++        migrations.RunPython(fusionner),
++        migrations.RemoveField("maintenancepurchaseorder", "prestataire"),
++        migrations.RenameField("maintenancepurchaseorder", "partenaire", "prestataire"),
++    ]
+diff --git a/templates/inventory/includes/dossiers_fournisseur.html b/templates/inventory/includes/dossiers_fournisseur.html
+new file mode 100644
+index 0000000..4da88fb
+--- /dev/null
++++ b/templates/inventory/includes/dossiers_fournisseur.html
+@@ -0,0 +1,42 @@
++<section class="dl-card mt-3">
++  <div class="dl-card-head"><h2 class="h6 mb-0"><i class="bi bi-folder2-open" aria-hidden="true"></i> Dossiers des demandes <span class="dl-count ms-1">{{ dossiers|length }}</span></h2></div>
++  {% for entree in dossiers %}
++    {% with d=entree.objet %}
++    <details class="border-top p-3" id="dossier-{{ d.pk }}" style="scroll-margin-top:6rem" {% if dossier_ouvert == d.pk|stringformat:"s" %}open{% endif %}>
++      <summary>
++        <strong>{{ d.demande.reference }}</strong> · {{ d.demande.nom_campagne|default:"Sans titre" }}
++        <span class="rc-category">{% if d.actif %}{{ d.get_reponse_confrere_display }}{% else %}Retiré{% endif %}</span>
++        <small class="d-block mt-1 text-body-secondary">{{ d.demande.client|default:d.demande.societe|default:d.demande.nom_contact }} · {{ d.demande.date_debut_souhaitee|date:"d/m/Y" }} – {{ d.demande.date_fin_souhaitee|date:"d/m/Y" }} · {{ entree.faces }} face{{ entree.faces|pluralize }}</small>
++      </summary>
++      {% if d.actif %}
++      <div class="d-flex flex-wrap gap-2 my-3 align-items-center">
++        {% if d.mode_confirmation_modifiable %}
++        <form method="post" action="{% url 'confrere_mode_confirmation' d.pk %}">
++          {% csrf_token %}<input type="hidden" name="retour" value="fournisseur">
++          <button class="btn btn-sm btn-outline-primary" name="mode" value="{{ d.confirmation_automatique|yesno:'lien,automatique' }}">
++            {% if d.confirmation_automatique %}Demander une confirmation par lien{% else %}Confirmer automatiquement ce dossier{% endif %}
++          </button>
++        </form>
++        {% endif %}
++        <a class="btn btn-sm btn-outline-secondary" target="_blank" rel="noopener" href="{% url 'confrere_bon_commande' d.pk %}">Bon de commande</a>
++      </div>
++      {% if d.repondu_le %}<p>Réponse du {{ d.repondu_le|date:"d/m/Y à H:i" }}</p>
++      {% else %}<label class="w-100">Lien de confirmation<input class="form-control form-control-sm" type="url" value="{{ d.lien_validation }}" readonly onfocus="this.select()"></label>{% endif %}
++      {% endif %}
++      <h3 class="h6 mt-3">Supports demandés</h3>
++      <div class="table-responsive">{% include 'inventory/includes/confrere_dossier_supports.html' with dossier=d only %}</div>
++      <h3 class="h6 mt-3">Documents</h3>
++      {% for doc in d.documents.all %}
++        <div><a href="{% url 'confrere_document' d.pk doc.pk %}">{{ doc.nom }}</a> · {{ doc.ajoute_le|date:"d/m/Y" }} · {{ doc.taille|filesizeformat }}</div>
++      {% empty %}<p class="small text-body-secondary">Aucun document joint.</p>{% endfor %}
++      <form method="post" enctype="multipart/form-data" class="d-flex flex-wrap gap-2 mt-2" action="{% url 'confrere_dossier' d.pk %}">
++        {% csrf_token %}<input type="hidden" name="retour" value="fournisseur">
++        <input class="form-control form-control-sm w-auto" type="file" name="document" aria-label="Document pour {{ d.demande.reference }}" required>
++        <button class="btn btn-primary btn-sm">Joindre un document (10 Mo max.)</button>
++      </form>
++    </details>
++    {% endwith %}
++  {% empty %}<p class="text-body-secondary m-3">Aucune demande liée.</p>{% endfor %}
++</section>
++{% include 'inventory/includes/confrere_operations.html' with titre="Réservations" resultats=reservations_confreres route="reservation_detail_direct" message_vide="Aucune réservation liée." only %}
++{% include 'inventory/includes/confrere_operations.html' with titre="Campagnes" resultats=campagnes_confreres route="campagne_detail" message_vide="Aucune campagne liée." only %}
+diff --git a/templates/inventory/includes/parc_fournisseur.html b/templates/inventory/includes/parc_fournisseur.html
+new file mode 100644
+index 0000000..efe4027
+--- /dev/null
++++ b/templates/inventory/includes/parc_fournisseur.html
+@@ -0,0 +1,53 @@
++      <section id="supports" class="dl-card" style="scroll-margin-top: 6rem" data-client-pagination data-page-size="20" data-pagination-class="flex-wrap">
++          <div class="dl-card-head flex-wrap">
++            <h2 class="h6 mb-0"><i class="bi bi-signpost-2" aria-hidden="true"></i>Parc de supports <span class="dl-count ms-1">{{ confrere.supports.all|length }}</span></h2>
++            {% if fiche_fournisseur and not confrere.archive %}<a class="btn btn-primary btn-sm" href="{% url 'exploitation_support_create' confrere.pk %}"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Ajouter un support</a>{% endif %}
++          </div>
++          <div class="table-responsive">
++            <table class="table dl-table rc-network-table table-hover align-middle">
++              <thead><tr>
++                <th scope="col">Support</th><th scope="col">Catégorie</th><th scope="col">Ville / emplacement</th><th scope="col">Format</th>
++                <th scope="col" class="text-end">Faces</th><th scope="col" class="text-end">Actions</th>
++              </tr></thead>
++              <tbody data-client-pagination-group>
++                {% for support in confrere.supports.all %}
++                  <tr data-client-page-item>
++                    <td>
++                      <a class="dl-ref" href="{% url fiche_fournisseur|yesno:"exploitation_support_detail,confrere_support_detail,confrere_support_detail" confrere.pk support.pk %}">{{ support.nom|default:support.reference }}</a>
++                      {% if support.nom %}<small class="rc-reference">{{ support.reference }}</small>{% endif %}
++                      {% if support.archive %}<span class="rc-category">Archivé</span>{% endif %}
++                      {% if support.notes %}<details><summary>Notes</summary>{{ support.notes|linebreaksbr }}</details>{% endif %}
++                    </td>
++                    <td>{% if support.categorie_affichee %}<span class="rc-category">{{ support.categorie_affichee }}</span>{% else %}—{% endif %}</td>
++                    <td>
++                      {{ support.ville|default_if_none:"" }}
++                      {% if support.emplacement %}<small class="d-block">{{ support.emplacement }}</small>{% elif not support.ville %}—{% endif %}
++                    </td>
++                    <td>
++                      {% if support.format %}{{ support.format.dimensions|default:support.format.code }}
++                      {% else %}{{ support.format_libre|default:"—" }}{% endif %}
++                    </td>
++                    <td class="text-end">
++                      {% for code in support.codes_faces %}
++                        <span class="rc-face">{{ code }}</span>
++                      {% endfor %}
++                    </td>
++                    <td class="text-end">
++                      <div class="d-flex flex-wrap justify-content-end gap-1">
++                        <a href="{% url fiche_fournisseur|yesno:"exploitation_support_detail,confrere_support_detail,confrere_support_detail" confrere.pk support.pk %}" class="btn btn-sm btn-outline-secondary rc-btn" aria-label="Voir {{ support }}">Voir</a>
++                        <a href="{% url fiche_fournisseur|yesno:"exploitation_support_edit,confrere_support_edit,confrere_support_edit" confrere.pk support.pk %}" class="btn btn-sm btn-outline-secondary rc-btn" aria-label="Modifier {{ support }}"><i class="bi bi-pencil" aria-hidden="true"></i> Modifier</a>
++                        <a href="{% url fiche_fournisseur|yesno:"exploitation_support_retirer,confrere_support_retirer,confrere_support_retirer" confrere.pk support.pk %}" class="btn btn-sm {% if support.archive %}btn-outline-secondary{% else %}btn-outline-danger{% endif %} rc-btn"
++                           aria-label="{% if support.archive %}Restaurer{% else %}Supprimer ou archiver{% endif %} {{ support }}">
++                          {% if support.archive %}Restaurer{% else %}Supprimer / archiver{% endif %}
++                        </a>
++                      </div>
++                    </td>
++                  </tr>
++                {% empty %}
++                  <tr><td colspan="6" class="text-center text-muted py-4">Aucun support enregistré pour ce {% if fiche_fournisseur %}fournisseur{% else %}confrère{% endif %}.</td></tr>
++                {% endfor %}
++              </tbody>
++            </table>
++          </div>
++          <div class="rc-pagination" data-client-pagination-controls hidden></div>
++        </section>

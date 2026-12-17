@@ -30,7 +30,7 @@ class CatalogForm(forms.ModelForm):
 class ConfrereForm(CatalogForm):
     class Meta:
         model = Confrere
-        fields = ('nom', 'rccm', 'ifu', 'boite_postale', 'nom_contact', 'prenom_contact', 'telephone', 'whatsapp', 'email')
+        fields = ('nom', 'rccm', 'ifu', 'boite_postale', 'ville', 'adresse', 'nom_contact', 'prenom_contact', 'telephone', 'whatsapp', 'email')
         widgets = {
             'telephone': forms.TextInput(attrs={'type': 'tel'}),
             'whatsapp': forms.TextInput(attrs={'type': 'tel'}),
@@ -124,6 +124,12 @@ class ConfrereDetailView(StaffRequiredMixin, DetailView):
         return context
 
 
+def retour_support(request, pk):
+    if request.resolver_match.url_name.startswith('exploitation_support_'):
+        return reverse('exploitation_prestataire_detail', args=[pk]) + '#supports'
+    return reverse('confrere_detail', args=[pk])
+
+
 class SupportConfrereDetailView(StaffRequiredMixin, DetailView):
     queryset = SupportConfrere.objects.select_related('confrere', 'format')
     template_name = 'inventory/confrere_support_detail.html'
@@ -135,6 +141,7 @@ class SupportConfrereDetailView(StaffRequiredMixin, DetailView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context.update(historique_parc_confrere(self.object.confrere, self.object))
+        context['retour_support'] = retour_support(self.request, self.object.confrere_id)
         return context
 
 
@@ -145,7 +152,7 @@ def historique_parc_confrere(confrere, support=None):
         return [ligne for ligne in lignes if ligne.get(identifiant) == pk]
 
     dossiers = []
-    for dossier in confrere.dossiers.select_related('demande').order_by('-demande__created_at'):
+    for dossier in confrere.dossiers.select_related('demande__client').order_by('-demande__created_at'):
         lignes = lignes_correspondantes(dossier.lignes) if support else dossier.lignes
         if lignes or not support:
             dossiers.append({'objet': dossier, 'faces': sum(ligne['nombre_faces'] for ligne in lignes)})
@@ -170,7 +177,10 @@ def historique_parc_confrere(confrere, support=None):
     }
 
 
-def historique_confrere_existe(confrere, support=None):
+def historique_confrere_existe(confrere, support=None, *, inclure_tarifs=True):
+    if support is None and ((inclure_tarifs and confrere.tarifs.exists()) or confrere.commandeexploitation_set.exists()
+                            or confrere.commandes_materiel.exists() or hasattr(confrere, "tiers_dolibarr")):
+        return True
     dossiers = confrere.dossiers
     if support is None and dossiers.exists():
         return True
@@ -207,6 +217,7 @@ class RetirerConfrereView(StaffRequiredMixin, View):
         confrere, support = self.get_objets(pk, confrere_pk)
         objet = support or confrere
         return render(request, 'inventory/confrere_retirer.html', {
+            'retour_support': retour_support(request, confrere.pk),
             'confrere': confrere,
             'support': support,
             'objet': objet,
@@ -237,7 +248,7 @@ class RetirerConfrereView(StaffRequiredMixin, View):
             objet.archive = action == 'archiver'
             objet.save(update_fields=['archive'])
             messages.success(request, 'Archivage effectué.' if objet.archive else 'Élément restauré.')
-        return redirect('confrere_detail', pk=confrere.pk)
+        return redirect(retour_support(request, confrere.pk))
 
 
 class ModeConfirmationConfrereView(StaffRequiredMixin, View):
@@ -266,6 +277,8 @@ class ModeConfirmationConfrereView(StaffRequiredMixin, View):
                 dossier.appliquer_mode_confirmation(automatique)
 
         messages.success(request, 'Mode de confirmation du confrère enregistré.')
+        if request.POST.get('retour') == 'fournisseur':
+            return redirect(reverse('exploitation_prestataire_detail', args=[pk]) + '#confirmations')
         return redirect('confrere_detail', pk=pk)
 
 
@@ -277,6 +290,13 @@ class DocumentConfrereForm(forms.Form):
         if document.size > 10 * 1024 * 1024:
             raise forms.ValidationError('Le document doit faire au maximum 10 Mo.')
         return document
+
+
+def retour_dossier(request, dossier):
+    if request.POST.get('retour') == 'fournisseur':
+        fiche = reverse('exploitation_prestataire_detail', args=[dossier.confrere_id])
+        return redirect(f'{fiche}?dossier={dossier.pk}#dossier-{dossier.pk}')
+    return redirect('confrere_dossier', pk=dossier.pk)
 
 
 class DossierConfrereView(StaffRequiredMixin, View):
@@ -298,11 +318,14 @@ class DossierConfrereView(StaffRequiredMixin, View):
         dossier = self.get_dossier(pk)
         form = DocumentConfrereForm(request.POST, request.FILES)
         if not form.is_valid():
+            if request.POST.get('retour') == 'fournisseur':
+                messages.error(request, ' '.join(form.errors['document']))
+                return retour_dossier(request, dossier)
             return self.render_dossier(request, dossier, form)
         document = form.cleaned_data['document']
         dossier.documents.create(nom=document.name, taille=document.size, contenu=document.read())
         messages.success(request, 'Document ajouté au dossier.')
-        return redirect('confrere_dossier', pk=dossier.pk)
+        return retour_dossier(request, dossier)
 
 
 class DocumentDossierConfrereView(StaffRequiredMixin, View):
@@ -327,11 +350,11 @@ class ConfirmationAutomatiqueConfrereView(StaffRequiredMixin, View):
         dossier.demande = demande
         if not dossier.mode_confirmation_modifiable:
             messages.error(request, 'Le mode de confirmation ne peut plus être modifié pour ce dossier.')
-            return redirect('confrere_dossier', pk=pk)
+            return retour_dossier(request, dossier)
 
         dossier.appliquer_mode_confirmation(mode == 'automatique')
         messages.success(request, 'Mode de confirmation enregistré.')
-        return redirect('confrere_dossier', pk=pk)
+        return retour_dossier(request, dossier)
 
 
 class BonCommandeConfrereView(StaffRequiredMixin, View):
@@ -429,7 +452,7 @@ class SupportConfrereFormMixin(StaffRequiredMixin):
         return context
 
     def get_success_url(self):
-        return reverse('confrere_detail', args=[self.get_confrere().pk])
+        return retour_support(self.request, self.get_confrere().pk)
 
     @property
     def back_url(self):

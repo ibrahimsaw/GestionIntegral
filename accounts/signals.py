@@ -102,7 +102,8 @@ def user_to_client(sender, instance, created, **kwargs):
     try:
         if instance.client_profile_id:
             client = instance.client_profile
-            if client.pk in _syncing_clients:
+            # Les coordonnées métier d’un client lié proviennent de Dolibarr.
+            if client.pk in _syncing_clients or hasattr(client, "liaison_dolibarr"):
                 return
 
             update    = {}

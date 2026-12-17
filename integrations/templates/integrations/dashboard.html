@@ -1,46 +1,138 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Intégration Dolibarr — Integral{% endblock %}
 {% block topbar_title %}Intégration Dolibarr{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/integrations.css' %}?v=clients-20261217">
+{% endblock %}
 {% block content %}
-<a class="btn btn-primary mb-3" href="{% url 'dolibarr:annuaire' %}">Clients et fournisseurs · Synchroniser</a>
-{% if config %}
-<section class="card p-3 mb-3">
-  <h3 class="h5">Vérifier une demande avant import dans Dolibarr</h3>
-  <form class="d-flex flex-wrap gap-2"><input class="form-control w-auto" name="demande" value="{{ reference }}" placeholder="DEM-2026-A3F9K2" required maxlength="50"><button class="btn btn-outline-primary">Voir les lignes HT</button></form>
-  {% if alerte %}<p class="alert alert-warning mt-2">{{ alerte }}</p>{% endif %}
-  {% if recherche_client %}<a href="{% url 'dolibarr:annuaire' %}?role=client&amp;q={{ recherche_client|urlencode }}">Rechercher {{ recherche_client }} dans l’annuaire</a>{% endif %}
-  {% if apercu %}
-  <p class="mt-3">{{ apercu.client }} · {{ apercu.campagne }} · {{ apercu.debut }} au {{ apercu.fin }}</p>
-  <div class="table-responsive"><table class="table"><thead><tr><th>Prestation</th><th>Quantité</th><th>PU net HT</th><th>Total HT</th></tr></thead>
-  <tbody>{% for ligne in apercu.lignes %}<tr><td>{{ ligne.description }}</td><td>{{ ligne.quantite }}</td><td>{{ ligne.pu_ht }}</td><td>{{ ligne.total_ht }}</td></tr>{% endfor %}</tbody></table></div>
-  <strong>Total HT {{ apercu.total_ht }} · TVA {{ apercu.tva }} %</strong>
-  {% endif %}
-</section>
-{% endif %}
-<div class="container-fluid px-0">
-  <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
-    <div><h2 class="h4 mb-1">Dolibarr ERP / CRM</h2><p class="text-muted mb-0">Rapprochement des clients et agences · lecture seule côté Dolibarr</p></div>
-    {% if config %}<a class="btn btn-primary" href="{% url 'dolibarr:clients' %}"><i class="bi bi-people me-2"></i>Consulter les clients</a>{% endif %}
-  </div>
-  <div class="row g-3 mb-4">
-    <div class="col-md-4"><div class="card h-100 p-3"><div class="text-muted small">Comptes locaux</div><div class="h2 mb-0">{{ total }}</div></div></div>
-    <div class="col-md-4"><div class="card h-100 p-3"><div class="text-muted small">Comptes liés à cette connexion</div><div class="h2 mb-0">{{ linked }}</div></div></div>
-    <div class="col-md-4"><div class="card h-100 p-3"><div class="text-muted small">Liaisons hors connexion actuelle</div><div class="h2 mb-0">{{ other }}</div></div></div>
-  </div>
-  <section class="card p-4 mb-4">
-    <h3 class="h5">Connexion API REST</h3>
+<main class="dolibarr-page dolibarr-dashboard">
+  <header class="dolibarr-page-hero">
+    <div class="dolibarr-page-title">
+      <span class="dolibarr-clients-title-icon" aria-hidden="true"><i class="bi bi-plug"></i></span>
+      <div>
+        <span class="dolibarr-eyebrow">Connecteur de gestion</span>
+        <h1>Dolibarr ERP / CRM</h1>
+        <p>Rapprochez les comptes locaux et consultez les informations de facturation avant import.</p>
+      </div>
+    </div>
     {% if config %}
-    <p class="mb-2"><span class="badge bg-success">Configurée — non testée sur cette page</span></p>
-    <dl class="row mb-2"><dt class="col-sm-3">Serveur</dt><dd class="col-sm-9 text-break">{{ config.base_url }}</dd><dt class="col-sm-3">Instance</dt><dd class="col-sm-9">{{ config.instance }}</dd><dt class="col-sm-3">Clé API</dt><dd class="col-sm-9">Configurée (masquée)</dd></dl>
-    <form method="post" action="{% url 'dolibarr:test' %}">{% csrf_token %}<button class="btn btn-outline-primary"><i class="bi bi-arrow-repeat me-2"></i>Tester la connexion</button></form>
-    {% else %}<div class="alert alert-warning mb-0">{{ error }} Configuration côté serveur dans le fichier .env.</div>{% endif %}
-    {% if other %}<div class="alert alert-warning mt-3 mb-0">Des liaisons appartiennent à une autre configuration. Ne changez pas d’instance sans contrôler les identifiants.</div>{% endif %}
+      <a class="btn btn-primary" href="{% url 'dolibarr:annuaire' %}">
+        <i class="bi bi-journal-richtext me-2" aria-hidden="true"></i>Ouvrir l’annuaire
+      </a>
+    {% endif %}
+  </header>
+
+  {% if config %}
+    <section class="dolibarr-panel dolibarr-request-panel" aria-labelledby="dolibarr-request-title">
+      <div class="dolibarr-panel-heading">
+        <div>
+          <span class="dolibarr-eyebrow">Préparation de facture</span>
+          <h2 id="dolibarr-request-title">Vérifier une demande avant import</h2>
+          <p>Consultez les lignes hors taxes à partir de la référence de la demande.</p>
+        </div>
+        <span class="dolibarr-heading-icon" aria-hidden="true"><i class="bi bi-file-earmark-spreadsheet"></i></span>
+      </div>
+      <form method="get" class="dolibarr-demand-search">
+        <label class="dolibarr-search-field">
+          <span class="visually-hidden">Référence de la demande</span>
+          <i class="bi bi-hash" aria-hidden="true"></i>
+          <input class="form-control" name="demande" value="{{ reference }}" placeholder="Ex. DEM-2026-A3F9K2" required maxlength="50">
+        </label>
+        <button class="btn btn-primary" type="submit"><i class="bi bi-search me-2" aria-hidden="true"></i>Voir les lignes HT</button>
+      </form>
+      {% if alerte %}<div class="dolibarr-inline-alert is-warning" role="status"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i>{{ alerte }}</div>{% endif %}
+      {% if recherche_client %}
+        <a class="dolibarr-inline-link dolibarr-demand-client-link" href="{% url 'dolibarr:annuaire' %}?role=client&amp;q={{ recherche_client|urlencode }}">
+          <i class="bi bi-person-lines-fill" aria-hidden="true"></i>Rechercher « {{ recherche_client }} » dans l’annuaire
+        </a>
+      {% endif %}
+      {% if apercu %}
+        <div class="dolibarr-invoice-preview">
+          <div class="dolibarr-preview-heading">
+            <div><span class="dolibarr-eyebrow">Aperçu de la demande</span><h3>{{ apercu.campagne }}</h3></div>
+            <span class="dolibarr-page-chip"><i class="bi bi-calendar-range" aria-hidden="true"></i>{{ apercu.debut }} – {{ apercu.fin }}</span>
+          </div>
+          <p class="dolibarr-preview-client"><i class="bi bi-building" aria-hidden="true"></i>{{ apercu.client }}</p>
+          <div class="table-responsive">
+            <table class="table dolibarr-data-table align-middle mb-0">
+              <thead><tr><th scope="col">Prestation</th><th scope="col" class="text-end">Quantité</th><th scope="col" class="text-end">PU net HT</th><th scope="col" class="text-end">Total HT</th></tr></thead>
+              <tbody>
+                {% for ligne in apercu.lignes %}
+                  <tr><td class="dolibarr-table-primary">{{ ligne.description }}</td><td class="text-end">{{ ligne.quantite }}</td><td class="text-end text-nowrap">{{ ligne.pu_ht }}</td><td class="text-end text-nowrap fw-semibold">{{ ligne.total_ht }}</td></tr>
+                {% empty %}
+                  <tr><td colspan="4" class="text-center text-body-secondary py-4">Aucune ligne de facturation.</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          <div class="dolibarr-invoice-total"><span>Total hors taxes</span><strong>{{ apercu.total_ht }}</strong><span>TVA {{ apercu.tva }} %</span></div>
+        </div>
+      {% endif %}
+    </section>
+  {% endif %}
+
+  <section class="dolibarr-metrics" aria-label="Résumé des liaisons">
+    <article class="dolibarr-metric-card">
+      <span class="dolibarr-metric-icon"><i class="bi bi-people" aria-hidden="true"></i></span>
+      <div><span>Comptes locaux</span><strong>{{ total }}</strong><small>Fiches dans GestionIntegral</small></div>
+    </article>
+    <article class="dolibarr-metric-card">
+      <span class="dolibarr-metric-icon is-success"><i class="bi bi-link-45deg" aria-hidden="true"></i></span>
+      <div><span>Liés à cette connexion</span><strong>{{ linked }}</strong><small>Rapprochements actifs</small></div>
+    </article>
+    <article class="dolibarr-metric-card">
+      <span class="dolibarr-metric-icon is-neutral"><i class="bi bi-diagram-2" aria-hidden="true"></i></span>
+      <div><span>Autres connexions</span><strong>{{ other }}</strong><small>Liaisons sur une autre instance</small></div>
+    </article>
   </section>
-  <section class="card p-3">
-    <h3 class="h5 mb-3">Historique des opérations</h3>
-    <div class="table-responsive"><table class="table align-middle mb-0"><thead><tr><th>Date</th><th>Utilisateur</th><th>Action</th><th>Tiers</th><th>Résultat</th><th>Détail</th></tr></thead><tbody>
-    {% for item in journal %}<tr><td>{{ item.date|date:"d/m/Y H:i" }}</td><td>{{ item.utilisateur.username|default:"—" }}</td><td>{{ item.action }}</td><td>{{ item.dolibarr_id|default:"—" }}</td><td>{% if item.succes %}<span class="badge bg-success">Réussi</span>{% else %}<span class="badge bg-danger">Échec</span>{% endif %}</td><td>{{ item.detail }}</td></tr>{% empty %}<tr><td colspan="6" class="text-center text-muted py-4">Aucune opération enregistrée.</td></tr>{% endfor %}
-    </tbody></table></div>
+
+  <section class="dolibarr-panel dolibarr-connection-panel" aria-labelledby="dolibarr-connection-title">
+    <div class="dolibarr-panel-heading">
+      <div><h2 id="dolibarr-connection-title">Connexion API REST</h2><p>État de la configuration côté serveur</p></div>
+      <span class="dolibarr-heading-icon" aria-hidden="true"><i class="bi bi-shield-check"></i></span>
+    </div>
+    {% if config %}
+      <div class="dolibarr-config-status"><span class="dolibarr-live-dot" aria-hidden="true"></span>Configuration présente <span class="dolibarr-status-note">La connexion n’est pas testée automatiquement sur cette page.</span></div>
+      <dl class="dolibarr-config-list">
+        <div><dt><i class="bi bi-globe2" aria-hidden="true"></i>Serveur</dt><dd class="text-break">{{ config.base_url }}</dd></div>
+        <div><dt><i class="bi bi-hdd-network" aria-hidden="true"></i>Instance</dt><dd>{{ config.instance }}</dd></div>
+        <div><dt><i class="bi bi-key" aria-hidden="true"></i>Clé API</dt><dd><span class="dolibarr-secret-state"><i class="bi bi-lock-fill" aria-hidden="true"></i>Configurée et masquée</span></dd></div>
+      </dl>
+      <form method="post" action="{% url 'dolibarr:test' %}">
+        {% csrf_token %}
+        <button class="btn btn-outline-primary" type="submit"><i class="bi bi-arrow-repeat me-2" aria-hidden="true"></i>Tester la connexion</button>
+      </form>
+    {% else %}
+      <div class="dolibarr-inline-alert is-warning" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i><span>{{ error }} Configurez l’intégration côté serveur dans le fichier .env.</span></div>
+    {% endif %}
+    {% if other %}<div class="dolibarr-inline-alert is-warning mt-3"><i class="bi bi-exclamation-circle" aria-hidden="true"></i><span>Des liaisons appartiennent à une autre configuration. Vérifiez les identifiants avant de changer d’instance.</span></div>{% endif %}
   </section>
-</div>
+
+  <section class="dolibarr-panel dolibarr-journal-panel" aria-labelledby="dolibarr-journal-title">
+    <div class="dolibarr-panel-heading">
+      <div><h2 id="dolibarr-journal-title">Historique des opérations</h2><p>Les 30 dernières actions effectuées sur l’intégration</p></div>
+      <span class="dolibarr-heading-icon" aria-hidden="true"><i class="bi bi-clock-history"></i></span>
+    </div>
+    <div class="table-responsive">
+      <table class="table dolibarr-data-table align-middle mb-0">
+        <thead><tr><th scope="col">Date</th><th scope="col">Utilisateur</th><th scope="col">Action</th><th scope="col">Tiers</th><th scope="col">Résultat</th><th scope="col">Détail</th></tr></thead>
+        <tbody>
+          {% for item in journal %}
+            <tr>
+              <td class="text-nowrap"><span class="dolibarr-table-primary">{{ item.date|date:"d/m/Y" }}</span><span class="dolibarr-table-secondary">{{ item.date|date:"H:i" }}</span></td>
+              <td><span class="dolibarr-user-chip"><i class="bi bi-person-circle" aria-hidden="true"></i>{{ item.utilisateur.username|default:"—" }}</span></td>
+              <td><span class="dolibarr-action-chip">{{ item.action }}</span></td>
+              <td>{{ item.dolibarr_id|default:"—" }}</td>
+              <td>{% if item.succes %}<span class="dolibarr-status is-active"><span aria-hidden="true"></span>Réussi</span>{% else %}<span class="dolibarr-status is-inactive"><span aria-hidden="true"></span>Échec</span>{% endif %}</td>
+              <td class="dolibarr-journal-detail">{{ item.detail }}</td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="6"><div class="dolibarr-empty-state"><span aria-hidden="true"><i class="bi bi-clock"></i></span><strong>Aucune opération enregistrée</strong><p>Les actions réalisées sur l’intégration apparaîtront ici.</p></div></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
 {% endblock %}

@@ -60,9 +60,11 @@ class TiersSynchronise(models.Model):
     telephone = models.TextField(blank=True)
     adresse = models.TextField(blank=True)
     ville = models.TextField(blank=True)
+    rccm = models.TextField(blank=True)
+    ifu = models.TextField(blank=True)
     synchronise_le = models.DateTimeField(auto_now=True)
-    confrere = models.OneToOneField("inventory.Confrere", null=True, blank=True,
-                                    on_delete=models.PROTECT, related_name="tiers_dolibarr")
+    fournisseur = models.OneToOneField("inventory.Fournisseur", null=True, blank=True,
+                                      on_delete=models.PROTECT, related_name="tiers_dolibarr")
 
     class Meta:
         ordering = ["nom", "pk"]

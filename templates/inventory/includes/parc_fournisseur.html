@@ -1,0 +1,53 @@
+      <section id="supports" class="dl-card" style="scroll-margin-top: 6rem" data-client-pagination data-page-size="20" data-pagination-class="flex-wrap">
+          <div class="dl-card-head flex-wrap">
+            <h2 class="h6 mb-0"><i class="bi bi-signpost-2" aria-hidden="true"></i>Parc de supports <span class="dl-count ms-1">{{ confrere.supports.all|length }}</span></h2>
+            {% if fiche_fournisseur and not confrere.archive %}<a class="btn btn-primary btn-sm" href="{% url 'exploitation_support_create' confrere.pk %}"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Ajouter un support</a>{% endif %}
+          </div>
+          <div class="table-responsive">
+            <table class="table dl-table rc-network-table table-hover align-middle">
+              <thead><tr>
+                <th scope="col">Support</th><th scope="col">Catégorie</th><th scope="col">Ville / emplacement</th><th scope="col">Format</th>
+                <th scope="col" class="text-end">Faces</th><th scope="col" class="text-end">Actions</th>
+              </tr></thead>
+              <tbody data-client-pagination-group>
+                {% for support in confrere.supports.all %}
+                  <tr data-client-page-item>
+                    <td>
+                      <a class="dl-ref" href="{% url fiche_fournisseur|yesno:"exploitation_support_detail,confrere_support_detail,confrere_support_detail" confrere.pk support.pk %}">{{ support.nom|default:support.reference }}</a>
+                      {% if support.nom %}<small class="rc-reference">{{ support.reference }}</small>{% endif %}
+                      {% if support.archive %}<span class="rc-category">Archivé</span>{% endif %}
+                      {% if support.notes %}<details><summary>Notes</summary>{{ support.notes|linebreaksbr }}</details>{% endif %}
+                    </td>
+                    <td>{% if support.categorie_affichee %}<span class="rc-category">{{ support.categorie_affichee }}</span>{% else %}—{% endif %}</td>
+                    <td>
+                      {{ support.ville|default_if_none:"" }}
+                      {% if support.emplacement %}<small class="d-block">{{ support.emplacement }}</small>{% elif not support.ville %}—{% endif %}
+                    </td>
+                    <td>
+                      {% if support.format %}{{ support.format.dimensions|default:support.format.code }}
+                      {% else %}{{ support.format_libre|default:"—" }}{% endif %}
+                    </td>
+                    <td class="text-end">
+                      {% for code in support.codes_faces %}
+                        <span class="rc-face">{{ code }}</span>
+                      {% endfor %}
+                    </td>
+                    <td class="text-end">
+                      <div class="d-flex flex-wrap justify-content-end gap-1">
+                        <a href="{% url fiche_fournisseur|yesno:"exploitation_support_detail,confrere_support_detail,confrere_support_detail" confrere.pk support.pk %}" class="btn btn-sm btn-outline-secondary rc-btn" aria-label="Voir {{ support }}">Voir</a>
+                        <a href="{% url fiche_fournisseur|yesno:"exploitation_support_edit,confrere_support_edit,confrere_support_edit" confrere.pk support.pk %}" class="btn btn-sm btn-outline-secondary rc-btn" aria-label="Modifier {{ support }}"><i class="bi bi-pencil" aria-hidden="true"></i> Modifier</a>
+                        <a href="{% url fiche_fournisseur|yesno:"exploitation_support_retirer,confrere_support_retirer,confrere_support_retirer" confrere.pk support.pk %}" class="btn btn-sm {% if support.archive %}btn-outline-secondary{% else %}btn-outline-danger{% endif %} rc-btn"
+                           aria-label="{% if support.archive %}Restaurer{% else %}Supprimer ou archiver{% endif %} {{ support }}">
+                          {% if support.archive %}Restaurer{% else %}Supprimer / archiver{% endif %}
+                        </a>
+                      </div>
+                    </td>
+                  </tr>
+                {% empty %}
+                  <tr><td colspan="6" class="text-center text-muted py-4">Aucun support enregistré pour ce {% if fiche_fournisseur %}fournisseur{% else %}confrère{% endif %}.</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          <div class="rc-pagination" data-client-pagination-controls hidden></div>
+        </section>

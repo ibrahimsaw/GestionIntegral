@@ -14,10 +14,14 @@ import uuid
 from django.conf import settings
 
 
-class Confrere(models.Model):
-    nom = models.CharField("Nom de la société", max_length=150, unique=True)
+class Fournisseur(models.Model):
+    """Fiche commune aux prestations, aux achats et au réseau de supports."""
+    nom = models.CharField("Nom de la société", max_length=180, unique=True)
+    adresse = models.TextField(blank=True)
+    ancien_prestataire_id = models.PositiveBigIntegerField(null=True, unique=True, editable=False)
+    historique_fusion = models.JSONField(default=dict, blank=True, editable=False)
     ville = models.CharField("Ville / localité", max_length=150, blank=True)
-    nom_contact = models.CharField("Nom du contact", max_length=150, blank=True)
+    nom_contact = models.CharField("Nom du contact", max_length=180, blank=True)
     prenom_contact = models.CharField("Prénom du contact", max_length=150, blank=True)
     telephone = models.CharField("Numéro de téléphone", max_length=40, blank=True)
     whatsapp = models.CharField("Numéro WhatsApp", max_length=40, blank=True)
@@ -30,7 +34,7 @@ class Confrere(models.Model):
 
     class Meta:
         ordering = ['nom', 'pk']
-        verbose_name = 'confrère'
+        verbose_name = 'fournisseur'
 
     def __str__(self):
         return self.nom
@@ -38,6 +42,18 @@ class Confrere(models.Model):
     @property
     def nom_complet_contact(self):
         return ' '.join(part for part in (self.prenom_contact, self.nom_contact) if part)
+
+    @property
+    def contact(self):
+        return self.nom_complet_contact
+
+    @contact.setter
+    def contact(self, value):
+        self.nom_contact = value
+
+
+# Compatibilité avec les imports des écrans historiques, sans deuxième modèle.
+Confrere = Fournisseur
 
 
 class SupportConfrere(models.Model):
@@ -1744,7 +1760,7 @@ class MaintenancePurchaseOrder(models.Model):
         'Maintenance', on_delete=models.CASCADE, related_name='purchase_orders',
     )
     prestataire = models.ForeignKey(
-        'campaigns.Prestataire', on_delete=models.PROTECT,
+        Fournisseur, on_delete=models.PROTECT,
         related_name='commandes_materiel', null=True, blank=True,
     )
     supplier = models.CharField('Nom du prestataire sur le bon', max_length=180)

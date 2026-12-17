@@ -21,7 +21,7 @@ from .views import _maintenance_management_queryset
 
 class PurchaseOrderForm(forms.Form):
     prestataire = forms.ModelChoiceField(
-        label='Prestataire', queryset=Prestataire.objects.all(),
+        label='Prestataire', queryset=Prestataire.objects.filter(archive=False),
         empty_label='Choisir un prestataire',
         widget=forms.Select(attrs={'class': 'form-select'}),
     )

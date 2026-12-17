@@ -252,6 +252,7 @@ class CampagneForm(forms.ModelForm):
         model = Campagne
         fields = [
             'client', 'agence', 'nom', 'prix', 'prix_affichage', 'prix_impression',
+            'prix_global',
             'date_debut', 'date_fin', 'statut',
             'type_support', 'nombre_faces_temporaire',
             'duree_passage', 'frequence', 'nombre_visuels',
@@ -264,6 +265,7 @@ class CampagneForm(forms.ModelForm):
             'prix': forms.TextInput(attrs={**W, 'inputmode': 'decimal', 'data-currency-input': 'true'}),
             'prix_affichage': forms.TextInput(attrs={**W, 'inputmode': 'decimal', 'data-currency-input': 'true'}),
             'prix_impression': forms.TextInput(attrs={**W, 'inputmode': 'decimal', 'data-currency-input': 'true'}),
+            'prix_global': forms.TextInput(attrs={**W, 'inputmode': 'decimal', 'data-currency-input': 'true'}),
             'date_debut': forms.DateInput(attrs=D, format='%Y-%m-%d'),
             'date_fin': forms.DateInput(attrs=D, format='%Y-%m-%d'),
             'statut': forms.Select(attrs=S),
@@ -297,7 +299,7 @@ class CampagneForm(forms.ModelForm):
                     value = 'panneau'
                 data['type_support'] = value
             self.face_selection_ville = data.get('lieu', '').strip()
-            for field_name in ('prix', 'prix_affichage', 'prix_impression'):
+            for field_name in ('prix', 'prix_affichage', 'prix_impression', 'prix_global'):
                 price = data.get(field_name)
                 if isinstance(price, str):
                     price = ''.join(price.split())
@@ -321,7 +323,7 @@ class CampagneForm(forms.ModelForm):
             Q(type_entite=Client.TYPE_AGENCE, actif=True) | Q(pk=agence_id)
         ).order_by('nom')
         if not self.is_bound:
-            for field_name in ('prix', 'prix_affichage', 'prix_impression'):
+            for field_name in ('prix', 'prix_affichage', 'prix_impression', 'prix_global'):
                 initial_price = self.initial.get(
                     field_name,
                     self.fields[field_name].initial,
@@ -397,6 +399,10 @@ class CampagneForm(forms.ModelForm):
                 })
         if self.formulaire_simplifie:
             champs_modifiables = {'nom', 'date_debut', 'date_fin', 'visuels_multiples'}
+            if self.demande_source and self.demande_source.configuration_ecran:
+                champs_modifiables.update({'prix_global', 'contrat'})
+                champs_modifiables.discard('date_debut')
+                champs_modifiables.discard('date_fin')
             for nom, champ in self.fields.items():
                 if nom not in champs_modifiables:
                     champ.disabled = True
@@ -504,8 +510,12 @@ class CampagneForm(forms.ModelForm):
         reservation_reference = cleaned.get('reservation_reference', '').strip()
         client = cleaned.get('client')
         nombre_faces_temporaire = cleaned.get('nombre_faces_temporaire')
+        demande_ecran = bool(
+            self.demande_source and self.demande_source.configuration_ecran
+        )
         demande_reference_selected = bool(
             self.demande_source
+            and not demande_ecran
             and reservation_reference.casefold() == self.demande_source.reference.casefold()
         )
         self.demande_reference_selected = demande_reference_selected
@@ -547,6 +557,8 @@ class CampagneForm(forms.ModelForm):
                     "La date de fin doit être comprise dans la période demandée.",
                 )
             if (
+                not demande_ecran
+                and
                 self.reservations_existantes
                 and not reservation_reference
                 and not demande_reference_selected
@@ -673,12 +685,29 @@ class CampagneForm(forms.ModelForm):
 
         # 2. Validation spécifique au support écran
         if type_support == 'ecran':
+            prix_global = cleaned.get('prix_global')
+            campagne_ecran_nouvelle = (
+                demande_ecran
+                or prix_global is not None
+                or self.instance.prix_global is not None
+            )
+            if campagne_ecran_nouvelle and bool(contrat) == (prix_global is not None):
+                self.add_error(
+                    'prix_global',
+                    "Choisissez soit un forfait global, soit un contrat associé, mais pas les deux.",
+                )
+            if demande_ecran or prix_global is not None or self.instance.prix_global is not None:
+                cleaned['prix'] = Decimal('0')
+                cleaned['prix_affichage'] = Decimal('0')
+                cleaned['prix_impression'] = Decimal('0')
             if d1 and d2 and contrat:
                 if d1 < contrat.date_debut or d2 > contrat.date_fin:
                     raise forms.ValidationError(
                         f"Les dates de la campagne doivent être comprises dans la période du contrat "
                         f"({contrat.date_debut.strftime('%d/%m/%Y')} au {contrat.date_fin.strftime('%d/%m/%Y')})."
                     )
+        elif cleaned.get('prix_global') is not None:
+            self.add_error('prix_global', "Le forfait global est réservé aux campagnes écran.")
 
         if self.instance.pk and self.instance.type_support == 'marche' and type_support == 'panneau':
             cleaned['type_support'] = 'marche'

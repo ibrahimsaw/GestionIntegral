@@ -361,6 +361,27 @@
           </div>
         </div>
         {% endif %}
+      {% elif campagne.prix_global is not None %}
+        <div class="dl-card mb-4">
+          <div class="dl-card-head cpd-card-header"><i class="bi bi-cash-coin"></i>Résumé financier</div>
+          <div class="cpd-card-body">
+            <div class="cpd-stat cpd-stat-accent">
+              <div class="cpd-stat-label">Forfait global — tous les écrans et toute la période</div>
+              <div class="cpd-stat-value">{{ campagne.prix_global|format_number_fr }} FCFA</div>
+            </div>
+          </div>
+        </div>
+      {% elif campagne.type_support == 'ecran' and campagne.contrat_id %}
+        <div class="dl-card mb-4">
+          <div class="dl-card-head cpd-card-header"><i class="bi bi-file-earmark-text"></i>Tarification par contrat</div>
+          <div class="cpd-card-body">
+            <div class="cpd-stat">
+              <div class="cpd-stat-label">Contrat associé</div>
+              <div class="cpd-stat-value">{{ campagne.contrat.reference }}</div>
+            </div>
+            <div class="form-text mt-2">{{ campagne.calculer_nombre_spots|format_number_fr }} spots imputés au quota du contrat.</div>
+          </div>
+        </div>
       {% elif campagne.prix or campagne.prix_affichage or campagne.prix_impression or totaux_campagne.prix or totaux_campagne.affichage or totaux_campagne.impression or totaux_campagne.total %}
         <div class="dl-card mb-4">
           <div class="dl-card-head cpd-card-header"><i class="bi bi-cash-coin"></i>Résumé financier</div>
@@ -854,13 +875,17 @@
             <tr>
               <th>Support</th>
               <th>{% if ed.campagne.type_support == 'ecran' %}Spots{% elif ed.campagne.type_support == 'marche' %}Emplacements{% else %}Faces{% endif %}</th>
-              <th class="text-end">{% if ed.campagne.type_support == 'ecran' %}Prix unit. / spot{% elif ed.campagne.tarif_faces_par_periode %}Prix unitaire{% else %}Prix unit. / mois{% endif %}</th>
-              <th class="text-end">Prix total</th>
-              <th class="text-end">Affich. unit. (1 fois)</th>
-              <th class="text-end">Affich. total (1 fois)</th>
-              <th class="text-end">Impr. unit. (1 fois)</th>
-              <th class="text-end">Impr. total (1 fois)</th>
-              <th class="text-end pe-3">Total</th>
+              {% if ed.campagne.tarification_ecran_forfait_ou_contrat %}
+                <th colspan="7" class="text-end pe-3">Tarification</th>
+              {% else %}
+                <th class="text-end">{% if ed.campagne.type_support == 'ecran' %}Prix unit. / spot{% elif ed.campagne.tarif_faces_par_periode %}Prix unitaire{% else %}Prix unit. / mois{% endif %}</th>
+                <th class="text-end">Prix total</th>
+                <th class="text-end">Affich. unit. (1 fois)</th>
+                <th class="text-end">Affich. total (1 fois)</th>
+                <th class="text-end">Impr. unit. (1 fois)</th>
+                <th class="text-end">Impr. total (1 fois)</th>
+                <th class="text-end pe-3">Total</th>
+              {% endif %}
             </tr>
           </thead>
           <tbody>
@@ -885,20 +910,25 @@
                   {% endfor %}
                 {% endif %}
               </td>
-              <td class="text-end cpd-mono">{{ row.prix_unitaire|format_number_fr }}</td>
-              <td class="text-end cpd-mono" style="font-weight:700;">{{ row.prix_total|format_number_fr }}</td>
-              <td class="text-end cpd-mono">{{ row.affichage_unitaire|format_number_fr }}</td>
-              <td class="text-end cpd-mono" style="font-weight:700;">{{ row.affichage_total|format_number_fr }}</td>
-              <td class="text-end cpd-mono">{{ row.impression_unitaire|format_number_fr }}</td>
-              <td class="text-end cpd-mono" style="font-weight:700;">{{ row.impression_total|format_number_fr }}</td>
-              <td class="text-end cpd-mono cpd-table-total">{{ row.total_support|format_number_fr }}</td>
+              {% if ed.campagne.tarification_ecran_forfait_ou_contrat %}
+                <td colspan="7" class="text-end cpd-muted">{% if ed.campagne.prix_global is not None %}Inclus dans le forfait global{% else %}Spots imputés au contrat{% endif %}</td>
+              {% else %}
+                <td class="text-end cpd-mono">{{ row.prix_unitaire|format_number_fr }}</td>
+                <td class="text-end cpd-mono" style="font-weight:700;">{{ row.prix_total|format_number_fr }}</td>
+                <td class="text-end cpd-mono">{{ row.affichage_unitaire|format_number_fr }}</td>
+                <td class="text-end cpd-mono" style="font-weight:700;">{{ row.affichage_total|format_number_fr }}</td>
+                <td class="text-end cpd-mono">{{ row.impression_unitaire|format_number_fr }}</td>
+                <td class="text-end cpd-mono" style="font-weight:700;">{{ row.impression_total|format_number_fr }}</td>
+                <td class="text-end cpd-mono cpd-table-total">{{ row.total_support|format_number_fr }}</td>
+              {% endif %}
             </tr>
             {% empty %}
-              {% if not ed.totaux.lignes_confreres %}<tr><td colspan="9" class="text-center cpd-muted py-3">Aucun support</td></tr>{% endif %}
+              {% if not ed.totaux.lignes_confreres %}<tr><td colspan="{% if ed.campagne.tarification_ecran_forfait_ou_contrat %}3{% else %}9{% endif %}" class="text-center cpd-muted py-3">Aucun support</td></tr>{% endif %}
             {% endfor %}
             {% include 'campaigns/includes/finance_confrere.html' with lignes=ed.totaux.lignes_confreres only %}
             {% include 'campaigns/includes/finance_impression.html' with lignes=ed.totaux.lignes_impression only %}
           </tbody>
+          {% if not ed.campagne.tarification_ecran_forfait_ou_contrat %}
           <tfoot>
             <tr>
               <td colspan="2" class="text-end">Sous-total</td>
@@ -911,6 +941,7 @@
               <td class="text-end cpd-mono cpd-table-total">{{ ed.totaux.total|format_number_fr }}</td>
             </tr>
           </tfoot>
+          {% endif %}
         </table>
       </div>
     </div>
@@ -931,13 +962,17 @@
             <tr>
               <th>Support</th>
               <th>{% if campagne.type_support == 'ecran' %}Spots{% elif campagne.type_support == 'marche' %}Emplacements{% else %}Faces{% endif %}</th>
-              <th class="text-end">{% if campagne.type_support == 'ecran' and not totaux_campagne.lignes_confreres %}Prix unit. / spot{% elif campagne.tarif_faces_par_periode %}Prix unitaire{% else %}PU. / mois{% endif %}</th>
-              <th class="text-end">Prix total</th>
-              <th class="text-end">Affich. unit. (1 fois)</th>
-              <th class="text-end">Affich. total (1 fois)</th>
-              <th class="text-end">Impr. unit. (1 fois)</th>
-              <th class="text-end">Impr. total (1 fois)</th>
-              <th class="text-end pe-3">Total</th>
+              {% if campagne.tarification_ecran_forfait_ou_contrat %}
+                <th colspan="7" class="text-end pe-3">Tarification</th>
+              {% else %}
+                <th class="text-end">{% if campagne.type_support == 'ecran' and not totaux_campagne.lignes_confreres %}Prix unit. / spot{% elif campagne.tarif_faces_par_periode %}Prix unitaire{% else %}PU. / mois{% endif %}</th>
+                <th class="text-end">Prix total</th>
+                <th class="text-end">Affich. unit. (1 fois)</th>
+                <th class="text-end">Affich. total (1 fois)</th>
+                <th class="text-end">Impr. unit. (1 fois)</th>
+                <th class="text-end">Impr. total (1 fois)</th>
+                <th class="text-end pe-3">Total</th>
+              {% endif %}
             </tr>
           </thead>
           <tbody>
@@ -963,20 +998,25 @@
                   {% endfor %}
                 {% endif %}
               </td>
-              <td class="text-end cpd-mono">{{ row.prix_unitaire|format_number_fr }}</td>
-              <td class="text-end cpd-mono" style="font-weight:700;">{{ row.prix_total|format_number_fr }}</td>
-              <td class="text-end cpd-mono">{{ row.affichage_unitaire|format_number_fr }}</td>
-              <td class="text-end cpd-mono" style="font-weight:700;">{{ row.affichage_total|format_number_fr }}</td>
-              <td class="text-end cpd-mono">{{ row.impression_unitaire|format_number_fr }}</td>
-              <td class="text-end cpd-mono" style="font-weight:700;">{{ row.impression_total|format_number_fr }}</td>
-              <td class="text-end cpd-mono cpd-table-total">{{ row.total_support|format_number_fr }}</td>
+              {% if campagne.tarification_ecran_forfait_ou_contrat %}
+                <td colspan="7" class="text-end cpd-muted">{% if campagne.prix_global is not None %}Inclus dans le forfait global{% else %}Spots imputés au contrat{% endif %}</td>
+              {% else %}
+                <td class="text-end cpd-mono">{{ row.prix_unitaire|format_number_fr }}</td>
+                <td class="text-end cpd-mono" style="font-weight:700;">{{ row.prix_total|format_number_fr }}</td>
+                <td class="text-end cpd-mono">{{ row.affichage_unitaire|format_number_fr }}</td>
+                <td class="text-end cpd-mono" style="font-weight:700;">{{ row.affichage_total|format_number_fr }}</td>
+                <td class="text-end cpd-mono">{{ row.impression_unitaire|format_number_fr }}</td>
+                <td class="text-end cpd-mono" style="font-weight:700;">{{ row.impression_total|format_number_fr }}</td>
+                <td class="text-end cpd-mono cpd-table-total">{{ row.total_support|format_number_fr }}</td>
+              {% endif %}
             </tr>
             {% empty %}
-              {% if not totaux_campagne.lignes_confreres %}<tr><td colspan="9" class="text-center cpd-muted py-4">Aucun support</td></tr>{% endif %}
+              {% if not totaux_campagne.lignes_confreres %}<tr><td colspan="{% if campagne.tarification_ecran_forfait_ou_contrat %}3{% else %}9{% endif %}" class="text-center cpd-muted py-4">Aucun support</td></tr>{% endif %}
             {% endfor %}
             {% include 'campaigns/includes/finance_confrere.html' with lignes=totaux_campagne.lignes_confreres only %}
             {% include 'campaigns/includes/finance_impression.html' with lignes=totaux_campagne.lignes_impression only %}
           </tbody>
+          {% if not campagne.tarification_ecran_forfait_ou_contrat %}
           <tfoot>
             <tr>
               <td colspan="2" class="text-end">TOTAUX</td>
@@ -989,6 +1029,7 @@
               <td class="text-end cpd-mono cpd-table-total">{{ totaux_campagne.total|format_number_fr }}</td>
             </tr>
           </tfoot>
+          {% endif %}
         </table>
       </div>
     </div>

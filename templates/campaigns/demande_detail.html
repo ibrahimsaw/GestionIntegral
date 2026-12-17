@@ -138,6 +138,29 @@
         </div>
       </section>
 
+      {% if demande.configuration_ecran %}
+      <section class="dr-panel">
+        <div class="dr-panel-head">
+          <div class="dr-panel-heading">
+            <span class="dr-panel-icon"><i class="bi bi-display"></i></span>
+            <div>
+              <h2 class="dr-panel-title">Configuration écran</h2>
+              <p class="dr-panel-caption">Paramètres repris dans la campagne</p>
+            </div>
+          </div>
+        </div>
+        <div class="dr-panel-body">
+          <div class="dr-line"><span>Durée du spot</span><strong>{{ demande.configuration_ecran.duree_passage }} s</strong></div>
+          <div class="dr-line"><span>Fréquence</span><strong>Toutes les {{ demande.configuration_ecran.frequence }} s</strong></div>
+          <div class="dr-line"><span>Nombre de visuels</span><strong>{{ demande.configuration_ecran.nombre_visuels }}</strong></div>
+          <div class="dr-line"><span>Tranches horaires</span><strong>{{ demande.configuration_ecran.tranches_horaires }}</strong></div>
+          {% if demande.configuration_ecran.jours_ajout %}
+          <div class="dr-line"><span>Bloc complémentaire</span><strong>{{ demande.configuration_ecran.jours_ajout }} jours · toutes les {{ demande.configuration_ecran.frequence_ajout }} s · {{ demande.configuration_ecran.tranches_ajout }}</strong></div>
+          {% endif %}
+        </div>
+      </section>
+      {% endif %}
+
       {% include "campaigns/includes/tarification_villes.html" %}
 
       {% if demande.message %}
@@ -173,12 +196,23 @@
       <section class="dr-action-card">
         <h2 class="dr-action-title">Traitement</h2>
         {% if demande.peut_etre_traitee %}
-          <p class="dr-action-copy">Validez la demande pour créer la réservation, ou refusez-la avec un motif.</p>
+          <p class="dr-action-copy">
+            {% if demande.configuration_ecran %}
+              Vérifiez les écrans et la diffusion, puis créez la campagne. Aucune pose ni impression n’est prévue.
+            {% else %}
+              Validez la demande pour créer la réservation, ou refusez-la avec un motif.
+            {% endif %}
+          </p>
           <div class="dr-actions-stack">
             <form method="post" action="{% url 'demande_valider' demande.uuid %}"
                   onsubmit="return confirm('Confirmer la création d’une réservation pour cette demande ?');">
               {% csrf_token %}
-              {% if statut_validation_confreres == 'attente' %}
+              {% if demande.configuration_ecran %}
+                <div class="dr-warn"><i class="bi bi-display"></i><span>La demande écran sera convertie en campagne avec les paramètres de simulation.</span></div>
+                <a href="{% url 'campagne_create' %}?demande={{ demande.uuid }}" class="dr-btn dr-btn-back">
+                  <i class="bi bi-megaphone"></i>Examiner et créer la campagne
+                </a>
+              {% elif statut_validation_confreres == 'attente' %}
                 <div class="dr-warn"><i class="bi bi-exclamation-triangle-fill"></i><span>En attente de la confirmation de tous les confrères.</span></div>
               {% elif statut_validation_confreres == 'refuse' %}
                 <div class="dr-warn"><i class="bi bi-exclamation-triangle-fill"></i><span>Un confrère a refusé la demande. Modifiez la sélection avant de continuer.</span></div>

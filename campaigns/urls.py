@@ -1,6 +1,6 @@
 from django.urls import include, path
 from . import views
-from .simulation_view import SimulationCampagneEcranView
+from .simulation_view import DemandeEcranDepuisSimulationView, SimulationCampagneEcranView
 
 
 urlpatterns = [
@@ -78,6 +78,11 @@ urlpatterns = [
     path('api/disponibilite/', views.ApiCheckDisponibiliteView.as_view(), name='api_disponibilite'),
     path('api/contrats-client/<int:client_id>/', views.GetClientContratsView.as_view(), name='get_client_contrats'),
     path('campagnes/simulation-ecran/', SimulationCampagneEcranView.as_view(), name='simulation_ecran'),
+    path(
+        'campagnes/simulation-ecran/demande/',
+        DemandeEcranDepuisSimulationView.as_view(),
+        name='demande_ecran_simulation',
+    ),
     
 
     # ── Dashboard staff ───────────────────────────────────────────────────────

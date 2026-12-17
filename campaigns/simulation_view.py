@@ -17,21 +17,27 @@ Champ nb_jours co-existe avec date_debut/date_fin :
 
 from __future__ import annotations
 
-from datetime import timedelta
-from decimal import Decimal
-from urllib.parse import urlencode
+import logging
+from datetime import datetime, timedelta
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from django import forms
-from django.contrib.auth.mixins import LoginRequiredMixin
-from django.shortcuts import render
+from django.contrib import messages
+from django.core import signing
+from django.core.exceptions import ValidationError
+from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
+from django.views import View
 from django.views.generic import FormView
 
 from inventory.models import Support
-from campaigns.models import DUREE_CHOICES, FREQUENCE_CHOICES, LigneCampagne
+from campaigns.models import Client, DUREE_CHOICES, FREQUENCE_CHOICES, LigneCampagne
 from campaigns import simulation_engine as eng
 from campaigns.simulation_engine import Bloc, TrancheError
+
+logger = logging.getLogger(__name__)
 
 # Fréquences disponibles (secondes) — multiples de 60 uniquement
 FREQUENCES_DISPONIBLES: list[int] = sorted({f for f, _ in FREQUENCE_CHOICES if f % 60 == 0})
@@ -152,13 +158,6 @@ class SimulationCampagneEcranForm(forms.Form):
         label="Objectif total de spots", required=False, min_value=1,
         widget=forms.NumberInput(attrs={"class": "form-control", "placeholder": "Ex : 4500"}),
         help_text="Nombre global pour tous les écrans sélectionnés.",
-    )
-
-    prix_spot = forms.DecimalField(
-        label="Prix unitaire par spot (optionnel)", required=False,
-        min_value=0, max_digits=12, decimal_places=2,
-        widget=forms.NumberInput(attrs={"class": "form-control", "step": "0.01", "placeholder": "Ex : 150"}),
-        help_text="Sert uniquement à estimer le budget (spots x prix), comme Campagne.montant_total().",
     )
 
     # ── Validation ───────────────────────────────────────────────────────────
@@ -294,6 +293,45 @@ def _supports_ecran_disponibles(date_debut, date_fin) -> list[Support]:
     return list(supports)
 
 
+def _verifier_capacite_ecrans(configuration, supports_valides):
+    support_par_id = {support.pk: support for support in supports_valides}
+    blocs = [{
+        "date_debut": datetime.strptime(configuration["date_debut"], "%Y-%m-%d").date(),
+        "date_fin": datetime.strptime(configuration["date_fin_principal"], "%Y-%m-%d").date(),
+        "frequence": configuration["frequence"],
+        "supports": configuration["supports"],
+    }]
+    if configuration["jours_ajout"]:
+        blocs.append({
+            "date_debut": blocs[0]["date_fin"] + timedelta(days=1),
+            "date_fin": datetime.strptime(configuration["date_fin"], "%Y-%m-%d").date(),
+            "frequence": configuration["frequence_ajout"],
+            "supports": configuration["supports_bloc2"],
+        })
+
+    duree_boucle = configuration["duree_passage"] * configuration["nombre_visuels"]
+    for bloc in blocs:
+        for support_id in bloc["supports"]:
+            support = support_par_id[support_id]
+            ecran = getattr(support, "ecran_info", None)
+            if not ecran:
+                continue
+            date_courante = bloc["date_debut"]
+            while date_courante <= bloc["date_fin"]:
+                disponible, motif = ecran.peut_accueillir_spot(
+                    duree_sec=duree_boucle,
+                    frequence_min=bloc["frequence"] / 60,
+                    date_debut=date_courante,
+                    date_fin=date_courante,
+                )
+                if not disponible:
+                    raise ValueError(
+                        f"L’écran {support.code} n’a pas assez de capacité le "
+                        f"{date_courante:%d/%m/%Y} : {motif}"
+                    )
+                date_courante += timedelta(days=1)
+
+
 def _construire_details_ecrans(
     ecrans_qs, frequence: int, minutes: int, nb_jours: int, nb_ecrans_bloc: int,
     duree_passage: int, date_debut, nombre_visuels: int, bloc_label: str = "principal",
@@ -349,7 +387,7 @@ def construire_resultats_mode_a(
     *, frequence: int, tranches: str, nb_jours: int, ecrans_qs, nb_ecrans: int,
     duree_passage: int, date_debut, nombre_visuels: int,
     jours_ajout: int = 0, frequence_ajout: int = 0, tranches_ajout: str | None = None,
-    ecrans_ajout_qs=None, nb_ecrans_ajout: int = 0, prix_spot: Decimal | None = None,
+    ecrans_ajout_qs=None, nb_ecrans_ajout: int = 0,
 ) -> dict:
     """Calcul direct : 1 bloc principal + 1 bloc additionnel optionnel."""
     visuels = max(nombre_visuels, 1)
@@ -429,9 +467,6 @@ def construire_resultats_mode_a(
             "nb_ecrans_ajout": nb_ecrans_ajout,
             "nb_ecrans_total": nb_ecrans_total,
         })
-    if prix_spot is not None:
-        resultats["prix_spot"] = prix_spot
-        resultats["montant_estime"] = int((prix_spot * Decimal(total)).quantize(Decimal("1")))
     return resultats
 
 
@@ -505,7 +540,7 @@ def _appliquer_objectif_et_suggestions(
 
 def _url_creation_campagne(
     *, duree_passage, frequence, nombre_visuels, tranches, ecrans_qs, date_debut, nb_jours,
-    resultats: dict, ecrans_ajout_qs, prix_spot,
+    resultats: dict, ecrans_ajout_qs,
 ) -> str:
     """
     Dates toujours renseignées (l'ancien code n'en passait aucune quand l'utilisateur
@@ -533,16 +568,127 @@ def _url_creation_campagne(
         })
     else:
         params["date_fin"] = fin_principal.isoformat()
-    if prix_spot is not None:
-        params["prix"] = str(prix_spot)
     return f"{reverse('campagne_create')}?{urlencode(params)}"
+
+
+def _valider_configuration_demande(config):
+    if not isinstance(config, dict):
+        raise ValueError("Configuration écran invalide.")
+
+    def valeur(cle, defaut=""):
+        valeur_config = config.get(cle, defaut)
+        if isinstance(valeur_config, list):
+            if len(valeur_config) != 1:
+                raise ValueError(f"Valeur invalide pour {cle}.")
+            return valeur_config[0]
+        return valeur_config
+
+    def entier(cle, defaut=None):
+        brut = valeur(cle, "" if defaut is None else str(defaut))
+        if not brut and defaut is None:
+            raise ValueError(f"Valeur manquante pour {cle}.")
+        try:
+            return int(brut)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"Valeur invalide pour {cle}.") from exc
+
+    def supports(cle, requis):
+        brut = config.get(cle, [])
+        if isinstance(brut, str):
+            valeurs_brutes = brut.split(",")
+        elif isinstance(brut, list):
+            valeurs_brutes = brut[0].split(",") if len(brut) == 1 and isinstance(brut[0], str) else brut
+        else:
+            raise ValueError(f"Liste d’écrans invalide pour {cle}.")
+        try:
+            ids = [int(pk) for pk in valeurs_brutes if pk != ""]
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"Liste d’écrans invalide pour {cle}.") from exc
+        if (requis and not ids) or len(ids) != len(set(ids)) or any(pk < 1 for pk in ids):
+            raise ValueError(f"Liste d’écrans invalide pour {cle}.")
+        return ids
+
+    try:
+        date_debut = datetime.strptime(valeur("date_debut"), "%Y-%m-%d").date()
+        date_fin = datetime.strptime(valeur("date_fin"), "%Y-%m-%d").date()
+        date_fin_principal = datetime.strptime(
+            valeur("date_fin_principal", valeur("date_fin")),
+            "%Y-%m-%d",
+        ).date()
+    except ValueError as exc:
+        raise ValueError("Période de diffusion invalide.") from exc
+    if date_fin < date_debut or date_fin_principal < date_debut or date_fin_principal > date_fin:
+        raise ValueError("Période de diffusion invalide.")
+
+    duree = entier("duree_passage")
+    frequence = entier("frequence")
+    visuels = entier("nombre_visuels", 1)
+    if duree not in {int(value) for value, _ in DUREE_CHOICES}:
+        raise ValueError("Durée de spot invalide.")
+    if frequence not in {int(value) for value, _ in FREQUENCE_CHOICES}:
+        raise ValueError("Fréquence de diffusion invalide.")
+    if not 1 <= visuels <= 20:
+        raise ValueError("Nombre de visuels invalide.")
+
+    tranches = valeur("tranches_horaires")
+    try:
+        tranches = eng.formater_tranches(eng.parser_tranches(tranches))
+    except TrancheError as exc:
+        raise ValueError("Tranches horaires invalides.") from exc
+
+    supports_principaux = supports("supports", requis=True)
+    jours_ajout = entier("jours_ajout", 0)
+    supports_ajout = supports("supports_bloc2", requis=False)
+    frequence_ajout = entier("frequence_ajout", 0)
+    tranches_ajout = valeur("tranches_ajout")
+    if jours_ajout:
+        if frequence_ajout not in {int(value) for value, _ in FREQUENCE_CHOICES} or not supports_ajout:
+            raise ValueError("Configuration du second bloc invalide.")
+        try:
+            tranches_ajout = eng.formater_tranches(eng.parser_tranches(tranches_ajout))
+        except TrancheError as exc:
+            raise ValueError("Tranches horaires du second bloc invalides.") from exc
+        if date_fin != date_fin_principal + timedelta(days=jours_ajout):
+            raise ValueError("La période du second bloc est incohérente.")
+    else:
+        date_fin_principal = date_fin
+        supports_ajout = []
+        frequence_ajout = 0
+        tranches_ajout = ""
+
+    support_ids = set(supports_principaux + supports_ajout)
+    supports_qs = Support.objects.filter(
+        pk__in=support_ids,
+        type_support=Support.TYPE_ECRAN,
+        actif=True,
+        etat__in=Support.ETATS_OPERATIONNELS,
+    )
+    supports_valides = list(supports_qs.order_by("code"))
+    if len(supports_valides) != len(support_ids):
+        raise ValueError("Un ou plusieurs écrans ne sont plus disponibles.")
+    configuration = {
+        "date_debut": date_debut.isoformat(),
+        "date_fin": date_fin.isoformat(),
+        "date_fin_principal": date_fin_principal.isoformat(),
+        "duree_passage": duree,
+        "frequence": frequence,
+        "nombre_visuels": visuels,
+        "tranches_horaires": tranches,
+        "supports": supports_principaux,
+        "jours_ajout": jours_ajout,
+        "frequence_ajout": frequence_ajout,
+        "tranches_ajout": tranches_ajout,
+        "supports_bloc2": supports_ajout,
+    }
+    _verifier_capacite_ecrans(configuration, supports_valides)
+    return configuration, date_debut, date_fin, supports_valides
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 #  VIEW
 # ─────────────────────────────────────────────────────────────────────────────
 
-class SimulationCampagneEcranView(LoginRequiredMixin, FormView):
+class SimulationCampagneEcranView(FormView):
     template_name = "campaigns/simulation_ecran.html"
     form_class = SimulationCampagneEcranForm
 
@@ -554,7 +700,9 @@ class SimulationCampagneEcranView(LoginRequiredMixin, FormView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context.update({"title": "Simulation de campagne écran", "resultats": None,
-                        "propositions": None, "erreur": None})
+                        "propositions": None, "erreur": None,
+                        "formulaire_demande": DemandeEcranContactForm(user=self.request.user),
+                        "simulation_url": self.request.get_full_path()})
 
         form = context["form"]
         if not self.request.GET or not form.is_valid():
@@ -573,8 +721,6 @@ class SimulationCampagneEcranView(LoginRequiredMixin, FormView):
 
         frequence = int(data["frequence"]) if data.get("frequence") else None
         tranches = data.get("tranches_horaires") or None
-        prix_spot = data.get("prix_spot")
-
         nb_spots_cible_par_ecran = data.get("nb_spots_cible")
         nb_spots_cible_total = data.get("nb_spots_cible_total")
         scenario_applique = self.request.GET.get("scenario_applique") == "1"
@@ -634,7 +780,7 @@ class SimulationCampagneEcranView(LoginRequiredMixin, FormView):
                 nb_ecrans=nb_ecrans, duree_passage=duree_passage, date_debut=date_debut,
                 nombre_visuels=nombre_visuels, jours_ajout=jours_ajout,
                 frequence_ajout=frequence_ajout, tranches_ajout=tranches_ajout,
-                ecrans_ajout_qs=ecrans_ajout_qs, nb_ecrans_ajout=nb_ecrans_ajout, prix_spot=prix_spot,
+                ecrans_ajout_qs=ecrans_ajout_qs, nb_ecrans_ajout=nb_ecrans_ajout,
             )
             if nb_spots_cible is not None:
                 _appliquer_objectif_et_suggestions(
@@ -647,7 +793,11 @@ class SimulationCampagneEcranView(LoginRequiredMixin, FormView):
             resultats["url_creer_campagne"] = _url_creation_campagne(
                 duree_passage=duree_passage, frequence=frequence, nombre_visuels=nombre_visuels,
                 tranches=tranches, ecrans_qs=ecrans_qs, date_debut=date_debut, nb_jours=nb_jours,
-                resultats=resultats, ecrans_ajout_qs=ecrans_ajout_qs, prix_spot=prix_spot,
+                resultats=resultats, ecrans_ajout_qs=ecrans_ajout_qs,
+            )
+            resultats["configuration_demande"] = signing.dumps(
+                dict(parse_qs(urlsplit(resultats["url_creer_campagne"]).query)),
+                salt="campaigns.demande_ecran_simulation",
             )
             context["resultats"] = resultats
 
@@ -705,15 +855,11 @@ class SimulationCampagneEcranView(LoginRequiredMixin, FormView):
                     "date_debut": p["date_debut"],
                     "nombre_visuels": nombre_visuels,
                 })
-                if prix_spot is not None:
-                    p["query"] += f"&prix_spot={prix_spot}"
                 if target_query:
                     p["query"] += f"&{target_query}"
                 if support_query:
                     p["query"] += f"&{support_query}"
                 p["query"] += "&scenario_applique=1"
-                if prix_spot is not None:
-                    p["montant_estime"] = int(prix_spot * p["spots_total"])
                 scenarios_valides.append(p)
 
             if not scenarios_valides:
@@ -774,3 +920,122 @@ class SimulationCampagneEcranView(LoginRequiredMixin, FormView):
 
     def get(self, request, *args, **kwargs):
         return render(request, self.template_name, self.get_context_data())
+
+
+class DemandeEcranDepuisSimulationView(View):
+    def post(self, request, *args, **kwargs):
+        form = DemandeEcranContactForm(request.POST, user=request.user)
+        retour = request.POST.get("retour", "")
+        if not url_has_allowed_host_and_scheme(
+            retour,
+            allowed_hosts={request.get_host()},
+            require_https=request.is_secure(),
+        ):
+            retour = reverse("simulation_ecran")
+
+        if not form.is_valid():
+            messages.error(request, "Vérifiez les coordonnées obligatoires avant d’envoyer la demande.")
+            return redirect(retour)
+
+        try:
+            config = signing.loads(
+                request.POST.get("configuration", ""),
+                salt="campaigns.demande_ecran_simulation",
+                max_age=86400,
+            )
+            configuration, date_debut, date_fin, supports = _valider_configuration_demande(config)
+        except signing.SignatureExpired:
+            logger.info("Configuration de demande écran expirée.")
+            messages.error(request, "La simulation a expiré. Relancez-la avant d’envoyer la demande.")
+            return redirect(retour)
+        except signing.BadSignature:
+            logger.warning("Signature invalide pour une demande de campagne écran.")
+            messages.error(request, "La configuration de la simulation est invalide. Relancez-la avant d’envoyer la demande.")
+            return redirect(retour)
+        except (KeyError, TypeError, ValueError, ValidationError) as exc:
+            logger.info("Configuration de demande écran rejetée : %s", exc)
+            messages.error(request, f"La configuration de la simulation n’est plus valide ({exc}). Relancez-la.")
+            return redirect(retour)
+
+        from campaigns.models import DemandeReservation
+
+        contact = form.cleaned_data
+        client = contact.get("client")
+        demande = DemandeReservation.objects.create(
+            client=client,
+            nom_contact=client.contact_nom or client.nom if client else contact["nom_contact"],
+            societe=client.nom if client else contact.get("societe", ""),
+            email=client.email if client else contact["email"],
+            telephone=client.telephone if client else contact["telephone"],
+            accepte_contact=True,
+            date_debut_souhaitee=date_debut,
+            date_fin_souhaitee=date_fin,
+            nom_campagne=contact.get("nom_campagne", "") or "Campagne écran simulée",
+            message=contact.get("message", ""),
+            statut=DemandeReservation.STATUT_NOUVELLE,
+            configuration_ecran=configuration,
+        )
+        demande.supports_souhaites.set(supports)
+
+        from portail.views import ReserverEtape3View
+
+        ReserverEtape3View()._send_emails(
+            demande,
+            [],
+            supports,
+            {"nom_campagne": demande.nom_campagne, "message": demande.message},
+        )
+        messages.success(request, f"Votre demande écran {demande.reference} a bien été envoyée.")
+        return redirect("portail:confirmation", uuid=demande.uuid)
+
+
+class DemandeEcranContactForm(forms.Form):
+    client = forms.ModelChoiceField(
+        queryset=Client.objects.none(),
+        label="Client existant",
+        empty_label="— Sélectionner un client —",
+        widget=forms.Select(attrs={"class": "form-select"}),
+    )
+    nom_contact = forms.CharField(
+        label="Nom complet",
+        max_length=200,
+        widget=forms.TextInput(attrs={"class": "form-control", "autocomplete": "name"}),
+    )
+    societe = forms.CharField(
+        label="Société",
+        max_length=200,
+        required=False,
+        widget=forms.TextInput(attrs={"class": "form-control", "autocomplete": "organization"}),
+    )
+    email = forms.EmailField(
+        label="Adresse e-mail",
+        widget=forms.EmailInput(attrs={"class": "form-control", "autocomplete": "email"}),
+    )
+    telephone = forms.CharField(
+        label="Téléphone",
+        max_length=30,
+        widget=forms.TextInput(attrs={"class": "form-control", "autocomplete": "tel"}),
+    )
+    nom_campagne = forms.CharField(
+        label="Nom du projet",
+        max_length=200,
+        required=False,
+        widget=forms.TextInput(attrs={"class": "form-control"}),
+    )
+    message = forms.CharField(
+        label="Message",
+        required=False,
+        widget=forms.Textarea(attrs={"class": "form-control", "rows": 3}),
+    )
+
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.selection_client = bool(
+            user and user.is_authenticated and getattr(user, "is_staff_regie_role", False)
+        )
+        if self.selection_client:
+            self.fields["client"].queryset = Client.objects.filter(actif=True).order_by("nom")
+            for name in ("nom_contact", "societe", "email", "telephone"):
+                self.fields.pop(name)
+        else:
+            self.fields.pop("client")

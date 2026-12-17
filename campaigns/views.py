@@ -5350,6 +5350,8 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
             if plages:
                 initial['date_debut'], initial['date_fin'] = plages[0]
         if demande:
+            configuration_ecran = demande.configuration_ecran or {}
+            demande_ecran = bool(configuration_ecran)
             client = demande.client or (
                 Client.objects.filter(
                     email__iexact=demande.email or '\0',
@@ -5365,16 +5367,32 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
                 'nom': demande.nom_campagne or f"Campagne {demande.reference}",
                 'date_debut': demande.date_debut_souhaitee,
                 'date_fin': demande.date_fin_souhaitee,
-                'reservation_reference': demande.reference,
-                'type_support': 'panneau',
+                'reservation_reference': '' if demande_ecran else demande.reference,
+                'type_support': 'ecran' if demande_ecran else 'panneau',
                 **self.tarification_demande['initial'],
             })
-            plages = plages_campagne_disponibles(
-                demande.date_debut_souhaitee, demande.date_fin_souhaitee, demande.exploitation.campagnes.all(),
-            )
-            self.plages_disponibles = plages
-            if plages:
-                initial['date_debut'], initial['date_fin'] = plages[0]
+            if demande_ecran:
+                initial.update({
+                    'date_debut': datetime.strptime(configuration_ecran['date_debut'], '%Y-%m-%d').date(),
+                    'date_fin': datetime.strptime(configuration_ecran['date_fin'], '%Y-%m-%d').date(),
+                    'duree_passage': configuration_ecran['duree_passage'],
+                    'frequence': configuration_ecran['frequence'],
+                    'nombre_visuels': configuration_ecran['nombre_visuels'],
+                    'tranches_horaires': configuration_ecran['tranches_horaires'],
+                    'prix': 0,
+                    'prix_affichage': 0,
+                    'prix_impression': 0,
+                })
+                self.plages_disponibles = [(initial['date_debut'], initial['date_fin'])]
+            elif getattr(demande, 'exploitation', None):
+                plages = plages_campagne_disponibles(
+                    demande.date_debut_souhaitee,
+                    demande.date_fin_souhaitee,
+                    demande.exploitation.campagnes.all(),
+                )
+                self.plages_disponibles = plages
+                if plages:
+                    initial['date_debut'], initial['date_fin'] = plages[0]
         # Utilisation de .get() pour éviter les erreurs si la clé n'existe pas
         if client_id := self.request.GET.get('client'):
             if not demande:
@@ -5415,15 +5433,26 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
             if demande:
                 demande = demande_verrouillee
         if demande:
-            if not (demande.peut_etre_traitee or demande.est_validee) or (
-                demande.panneau_confrere and statut_validation_confreres(demande) != 'confirme'
-            ) or (
-                demande.reservation_id and (
-                    demande.reservation.statut != STATUT_EN_ATTENTE or not demande.panneau_confrere
+            demande_ecran = bool(demande.configuration_ecran)
+            demande_inutilisable = not (demande.peut_etre_traitee or demande.est_validee)
+            if is_create and demande.campagne_id:
+                demande_inutilisable = True
+            if not demande_ecran:
+                demande_inutilisable = demande_inutilisable or bool(
+                    demande.panneau_confrere
+                    and statut_validation_confreres(demande) != 'confirme'
+                ) or bool(
+                    demande.reservation_id
+                    and (
+                        demande.reservation.statut != STATUT_EN_ATTENTE
+                        or not demande.panneau_confrere
+                    )
+                ) or bool(
+                    not demande.reservation_id
+                    and dossier
+                    and dossier.reservations.exclude(statut=STATUT_ANNULEE).exists()
                 )
-            ) or (
-                not demande.reservation_id and dossier.reservations.exclude(statut=STATUT_ANNULEE).exists()
-            ):
+            if demande_inutilisable:
                 form.add_error(None, 'Cette demande ne peut plus être utilisée pour créer la campagne.')
                 return self.form_invalid(form)
         if reservation:
@@ -5497,6 +5526,51 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
                     "Le nombre de faces disponibles a changé. Réduisez le nombre demandé ou modifiez les critères.",
                 )
                 return self.form_invalid(form)
+
+        if is_create and form.cleaned_data.get('type_support') == 'ecran':
+            configuration_ecran = demande.configuration_ecran if demande and demande.configuration_ecran else {}
+            if configuration_ecran:
+                from .simulation_view import _valider_configuration_demande
+
+                try:
+                    _valider_configuration_demande(configuration_ecran)
+                except (KeyError, TypeError, ValueError, ValidationError) as exc:
+                    form.add_error(
+                        None,
+                        f"Configuration écran non valide : {exc}",
+                    )
+                    return self.form_invalid(form)
+            else:
+                supports_principaux = [
+                    int(value)
+                    for value in self.request.GET.get('supports', '').split(',')
+                    if value.isdigit()
+                ]
+                supports_bloc2 = [
+                    int(value)
+                    for value in self.request.GET.get('supports_bloc2', '').split(',')
+                    if value.isdigit()
+                ]
+                ids_ecrans = set(supports_principaux) | set(supports_bloc2)
+                if ids_ecrans:
+                    supports_actifs = Support.objects.filter(
+                        pk__in=ids_ecrans,
+                        type_support=Support.TYPE_ECRAN,
+                        actif=True,
+                    )
+                    from .simulation_view import _supports_ecran_disponibles
+
+                    disponibles = _supports_ecran_disponibles(
+                        form.cleaned_data['date_debut'],
+                        form.cleaned_data['date_fin'],
+                    )
+                    ids_disponibles = {support.pk for support in disponibles}
+                    if supports_actifs.count() != len(ids_ecrans) or not ids_ecrans.issubset(ids_disponibles):
+                        form.add_error(
+                            None,
+                            "Un ou plusieurs écrans sélectionnés ne sont plus disponibles sur cette période. Relancez la simulation.",
+                        )
+                        return self.form_invalid(form)
         
         if is_create:
             form.instance.created_by = self.request.user
@@ -5587,16 +5661,20 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
 
         # Lorsqu'une campagne vient du simulateur, reprendre les écrans choisis.
         if is_create and self.object.type_support == 'ecran':
-            support_ids = {
+            configuration_ecran = demande.configuration_ecran if demande and demande.configuration_ecran else {}
+            support_ids = set(configuration_ecran.get('supports', [])) or {
                 int(value)
                 for value in self.request.GET.get('supports', '').split(',')
                 if value.isdigit()
             }
-            support_ids_bloc2 = {
+            support_ids_bloc2 = set(configuration_ecran.get('supports_bloc2', [])) or {
                 int(value)
                 for value in self.request.GET.get('supports_bloc2', '').split(',')
                 if value.isdigit()
             }
+            date_fin_principal_config = configuration_ecran.get('date_fin_principal')
+            date_fin_principal_get = self.request.GET.get('date_fin_principal')
+            date_fin_principal = date_fin_principal_config or date_fin_principal_get
             supports = Support.objects.filter(
                 pk__in=support_ids,
                 type_support='ecran',
@@ -5608,8 +5686,8 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
                     support=support,
                     date_debut=self.object.date_debut,
                     date_fin=(
-                        datetime.strptime(self.request.GET['date_fin_principal'], '%Y-%m-%d').date()
-                        if self.request.GET.get('date_fin_principal') else self.object.date_fin
+                        datetime.strptime(date_fin_principal, '%Y-%m-%d').date()
+                        if date_fin_principal else self.object.date_fin
                     ),
                     duree_passage=self.object.duree_passage,
                     frequence=self.object.frequence,
@@ -5619,13 +5697,25 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
             ]
             LigneCampagne.objects.bulk_create(lignes_principal)
 
-            jours_ajout = int(self.request.GET.get('jours_ajout') or 0)
-            frequence_ajout = self.request.GET.get('frequence_ajout')
-            tranches_ajout = self.request.GET.get('tranches_ajout')
+            jours_ajout = int(
+                configuration_ecran.get('jours_ajout')
+                if configuration_ecran
+                else self.request.GET.get('jours_ajout') or 0
+            )
+            frequence_ajout = (
+                configuration_ecran.get('frequence_ajout')
+                if configuration_ecran
+                else self.request.GET.get('frequence_ajout')
+            )
+            tranches_ajout = (
+                configuration_ecran.get('tranches_ajout')
+                if configuration_ecran
+                else self.request.GET.get('tranches_ajout')
+            )
             if jours_ajout and frequence_ajout and tranches_ajout and support_ids_bloc2:
                 date_fin_principal = (
-                    datetime.strptime(self.request.GET['date_fin_principal'], '%Y-%m-%d').date()
-                    if self.request.GET.get('date_fin_principal') else self.object.date_fin - timedelta(days=jours_ajout)
+                    datetime.strptime(date_fin_principal, '%Y-%m-%d').date()
+                    if date_fin_principal else self.object.date_fin - timedelta(days=jours_ajout)
                 )
                 date_debut_bloc2 = date_fin_principal + timedelta(days=1)
                 supports_bloc2 = Support.objects.filter(

@@ -772,13 +772,6 @@
               {{ form.nb_spots_cible_total }}
               {% if form.nb_spots_cible_total.errors %}<div class="text-danger small mt-1">{{ form.nb_spots_cible_total.errors.0 }}</div>{% endif %}
             </div>
-            <div class="col-12">
-              <label class="form-label small mb-1 fw-semibold text-dark">
-                <i class="bi bi-cash-coin me-1 text-warning"></i>Prix par spot <span class="text-muted fw-normal">(budget estimé, optionnel)</span>
-              </label>
-              {{ form.prix_spot }}
-              {% if form.prix_spot.errors %}<div class="text-danger small mt-1">{{ form.prix_spot.errors.0 }}</div>{% endif %}
-            </div>
             <div class="col-12 form-text" style="font-size:0.7rem;">Renseignez un seul des deux objectifs. L’objectif total n’est pas multiplié par le nombre d’écrans.</div>
           </div>
 
@@ -883,16 +876,60 @@
         </div>
         
         <div class="result-sub">
-          <strong>spots prévus</strong> · <strong>{{ resultats.nb_ecrans }}</strong> écran{{ resultats.nb_ecrans|pluralize }} · <strong>{{ resultats.nb_jours_total|default:resultats.nb_jours }}</strong> jour{{ resultats.nb_jours_total|default:resultats.nb_jours|pluralize }}{% if resultats.montant_estime %} · budget estimé <strong>{{ resultats.montant_estime|format_number_fr }}</strong>{% endif %}
+          <strong>spots prévus</strong> · <strong>{{ resultats.nb_ecrans }}</strong> écran{{ resultats.nb_ecrans|pluralize }} · <strong>{{ resultats.nb_jours_total|default:resultats.nb_jours }}</strong> jour{{ resultats.nb_jours_total|default:resultats.nb_jours|pluralize }}
         </div>
       </div>
-      {% if resultats.url_creer_campagne %}
-      <a href="{{ resultats.url_creer_campagne }}" class="btn-creer">
-        <i class="bi bi-arrow-right-circle"></i>
-        <span>Appliquer en campagne</span>
-      </a>
-      {% endif %}
     </div>
+
+    <form method="post" action="{% url 'demande_ecran_simulation' %}" class="sim-card p-3 mt-3">
+      {% csrf_token %}
+      <input type="hidden" name="configuration" value="{{ resultats.configuration_demande }}">
+      <input type="hidden" name="retour" value="{{ simulation_url }}">
+      <div class="d-flex align-items-center gap-2 mb-3">
+        <div class="panel-icon"><i class="bi bi-send"></i></div>
+        <div>
+          <h3 class="h6 fw-bold mb-0">Envoyer une demande de campagne écran</h3>
+          <p class="text-muted small mb-0">L’équipe vérifiera les écrans et préparera la campagne.</p>
+        </div>
+      </div>
+      <div class="row g-3">
+        {% if formulaire_demande.selection_client %}
+        <div class="col-12">
+          <label class="form-label" for="{{ formulaire_demande.client.id_for_label }}">{{ formulaire_demande.client.label }}</label>
+          {{ formulaire_demande.client }}
+          <div class="form-text">Les coordonnées seront reprises de la fiche du client sélectionné.</div>
+        </div>
+        {% else %}
+        <div class="col-md-6">
+          <label class="form-label" for="{{ formulaire_demande.nom_contact.id_for_label }}">{{ formulaire_demande.nom_contact.label }}</label>
+          {{ formulaire_demande.nom_contact }}
+        </div>
+        <div class="col-md-6">
+          <label class="form-label" for="{{ formulaire_demande.societe.id_for_label }}">{{ formulaire_demande.societe.label }}</label>
+          {{ formulaire_demande.societe }}
+        </div>
+        <div class="col-md-6">
+          <label class="form-label" for="{{ formulaire_demande.email.id_for_label }}">{{ formulaire_demande.email.label }}</label>
+          {{ formulaire_demande.email }}
+        </div>
+        <div class="col-md-6">
+          <label class="form-label" for="{{ formulaire_demande.telephone.id_for_label }}">{{ formulaire_demande.telephone.label }}</label>
+          {{ formulaire_demande.telephone }}
+        </div>
+        {% endif %}
+        <div class="col-md-6">
+          <label class="form-label" for="{{ formulaire_demande.nom_campagne.id_for_label }}">{{ formulaire_demande.nom_campagne.label }}</label>
+          {{ formulaire_demande.nom_campagne }}
+        </div>
+        <div class="col-12">
+          <label class="form-label" for="{{ formulaire_demande.message.id_for_label }}">{{ formulaire_demande.message.label }}</label>
+          {{ formulaire_demande.message }}
+        </div>
+      </div>
+      <button type="submit" class="btn-creer mt-3">
+        <i class="bi bi-send"></i><span>Envoyer la demande</span>
+      </button>
+    </form>
 
     {# 1bis. Alerte de boucle : visuels x durée vs fréquence #}
     {% if resultats.boucle.message %}

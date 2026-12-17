@@ -92,9 +92,19 @@
     {% if demande_source %}
       <input type="hidden" name="demande_uuid" value="{{ demande_source.uuid }}">
       <div class="alert alert-info">
-        <strong>Campagne issue de la demande {{ demande_source.reference }}</strong>
+        <strong>
+          {% if demande_source.configuration_ecran %}
+            Campagne écran issue de la demande {{ demande_source.reference }}
+          {% else %}
+            Campagne issue de la demande {{ demande_source.reference }}
+          {% endif %}
+        </strong>
         <p class="mb-0">
-          Le client, la période et les faces sont repris de la demande.
+          {% if demande_source.configuration_ecran %}
+            Les écrans et paramètres de diffusion sont repris de la simulation. Choisissez un forfait global ou un contrat.
+          {% else %}
+            Le client, la période et les faces sont repris de la demande.
+          {% endif %}
         </p>
       </div>
     {% endif %}
@@ -296,7 +306,7 @@
           <!-- ══════════════════════════════════════════════════════════
                CARTE 2 : TARIFICATION & PRIX (OPTIONNEL)
                ══════════════════════════════════════════════════════════ -->
-          <div class="dr-panel">
+          <div class="dr-panel panneau-pricing-fields">
             <div class="dr-panel-head">
               <div class="dr-panel-heading">
                 <span class="dr-panel-icon"><i class="bi bi-cash-stack" aria-hidden="true"></i></span>
@@ -355,10 +365,12 @@
               </div>
             </div>
           </div>
+          {% endif %}
 
           <!-- ══════════════════════════════════════════════════════════
                CARTE 3 : PARAMÈTRES SPÉCIFIQUES ÉCRAN NUMÉRIQUE LED
                ══════════════════════════════════════════════════════════ -->
+          {% if not form.formulaire_simplifie or demande_source.configuration_ecran %}
           <div class="dr-panel ecran-fields d-none">
             <div class="dr-panel-head">
               <div class="dr-panel-heading">
@@ -370,8 +382,20 @@
             <div class="dr-panel-body">
               <div class="row g-3">
                 
+                <div class="col-md-6">
+                  <label class="form-label" for="{{ form.prix_global.id_for_label }}">
+                    Forfait global de la campagne
+                  </label>
+                  <div class="input-group">
+                    <span class="input-group-text"><i class="bi bi-cash-stack"></i></span>
+                    {{ form.prix_global }}
+                  </div>
+                  <div class="form-text small text-muted">Montant unique pour tous les écrans et toute la période. À utiliser à la place du contrat.</div>
+                  {% if form.prix_global.errors %}<div class="text-danger small mt-1 fw-semibold">{{ form.prix_global.errors }}</div>{% endif %}
+                </div>
+
                 <!-- Contrat -->
-                <div class="col-12">
+                <div class="col-md-6">
                   <label class="form-label" for="id_contrat">
                     Contrat associé
                   </label>
@@ -381,7 +405,7 @@
                     </span>
                     {{ form.contrat }}
                   </div>
-                  <div class="form-text small text-muted">Seuls les documents actifs du client sont affichés. Laissez vide si aucun document n’est encore associé.</div>
+                  <div class="form-text small text-muted">À utiliser à la place du forfait global. Les spots de la campagne seront déduits du quota de ce contrat.</div>
                   {% if form.contrat.errors %}<div class="text-danger small mt-1 fw-semibold">{{ form.contrat.errors }}</div>{% endif %}
                   <div class="form-check mt-2">
                     {{ form.bon_commande_en_attente }}
@@ -599,6 +623,7 @@ document.addEventListener('DOMContentLoaded', function () {
     });
     const contratSelect = document.getElementById('id_contrat');
     const ecranFields = document.querySelectorAll('.ecran-fields');
+    const panneauPricingFields = document.querySelectorAll('.panneau-pricing-fields');
     const autoFaceCountGroup = document.getElementById('auto-face-count-group');
 
     function updateAutoFaceCountVisibility() {
@@ -756,14 +781,23 @@ document.addEventListener('DOMContentLoaded', function () {
        TOGGLE CHAMPS ECRAN
     ========================= */
     function toggleFields() {
-        const isEcran = typeSupport && typeSupport.value === 'ecran';
+        const isEcran = (typeSupport && typeSupport.value === 'ecran')
+            || {% if demande_source.configuration_ecran %}true{% else %}false{% endif %};
         ecranFields.forEach(el => {
             el.classList.toggle('d-none', !isEcran);
             el.querySelectorAll('input, select, textarea').forEach(input => {
-                if (isEcran) input.setAttribute('required', 'required');
-                else input.removeAttribute('required');
+                if (['id_duree_passage', 'id_frequence', 'id_tranches_horaires'].includes(input.id) && isEcran) {
+                    input.setAttribute('required', 'required');
+                } else {
+                    input.removeAttribute('required');
+                }
             });
         });
+        panneauPricingFields.forEach(el => el.classList.toggle('d-none', isEcran));
+        if (typeSupport && typeSupport.value === 'panneau') {
+            const prixGlobal = document.getElementById('id_prix_global');
+            if (prixGlobal) prixGlobal.value = '';
+        }
     }
 
     if (typeSupport) {

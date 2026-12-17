@@ -294,7 +294,9 @@ class Contrat(models.Model):
         return 0
 
     def spots_utilises(self):
-        return sum(c.calculer_nombre_spots() for c in self.campagnes.filter(statut__in=['en_cours', 'terminee']))
+        return sum(c.calculer_nombre_spots() for c in self.campagnes.filter(
+            statut__in=['a_venir', 'en_cours', 'terminee'],
+        ))
     
     def spots_restants(self):
         return max(self.nb_spots - self.spots_utilises(), 0)
@@ -954,6 +956,11 @@ class DemandeReservation(models.Model):
         related_name='demandes_reservation',
         verbose_name="Supports souhaités (écrans)",
     )
+    configuration_ecran = models.JSONField(
+        default=dict,
+        blank=True,
+        verbose_name="Configuration de simulation écran",
+    )
 
     # ── Période et projet ─────────────────────────────────────────────────────
     date_debut_souhaitee = models.DateField(
@@ -1469,6 +1476,14 @@ class Campagne(models.Model):
     prix         = models.DecimalField(max_digits=14, decimal_places=2, default=0, verbose_name="Prix unitaire face",blank=True)
     prix_affichage = models.DecimalField(max_digits=14, decimal_places=2, default=0, verbose_name="Prix unitaire affichage",blank=True)
     prix_impression = models.DecimalField(max_digits=14, decimal_places=2, default=0, verbose_name="Prix unitaire impression",blank=True)
+    prix_global = models.DecimalField(
+        max_digits=14,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        verbose_name="Forfait global écran",
+        help_text="Prix unique pour tous les écrans et toute la période.",
+    )
     frais_faces_par_format = models.JSONField(default=dict, blank=True)
     prix_faces_par_format = models.JSONField(
         default=dict,
@@ -1565,6 +1580,18 @@ class Campagne(models.Model):
             return 0
         return self.lignes.filter(support__isnull=False).values('support').distinct().count()
 
+    @property
+    def tarification_ecran_forfait_ou_contrat(self):
+        return self.type_support == 'ecran' and (
+            self.prix_global is not None
+            or (
+                self.contrat_id
+                and not self.prix
+                and not self.prix_affichage
+                and not self.prix_impression
+            )
+        )
+
     def nombre_faces(self):
         if not self.pk:
             return 0
@@ -1602,6 +1629,8 @@ class Campagne(models.Model):
             Decimal('0.00'),
         )
         if self.type_support == 'ecran':
+            if self.prix_global is not None:
+                return self.prix_global.quantize(Decimal('0.01'))
             prix = self.prix or Decimal('0.00')
             spots = self.calculer_nombre_spots()
             return (prix * Decimal(str(spots)) + total_confreres).quantize(Decimal('0.01'))

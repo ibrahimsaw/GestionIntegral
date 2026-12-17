@@ -56,17 +56,42 @@ def candidates(tiers, clients):
     return matches
 
 
+def import_contact_data(tiers):
+    values = {}
+    omitted = []
+    for field, label in (("telephone", "téléphone"), ("email", "e-mail")):
+        value = (getattr(tiers, field) or "").strip()
+        if not value:
+            values[field] = ""
+            omitted.append(f"{label} absent")
+            continue
+        try:
+            values[field] = Client._meta.get_field(field).clean(value, None)
+        except ValidationError:
+            values[field] = ""
+            omitted.append(f"{label} invalide")
+    return values, omitted
+
+
 def import_values(tiers, type_entite):
     if not tiers.actif:
         raise DolibarrError("Import bloqué : le tiers doit être actif dans Dolibarr.")
     if type_entite not in dict(Client.TYPE_ENTITE_CHOICES):
         raise DolibarrError("Choisissez le type de compte (client ou agence).")
-    client = Client(nom=tiers.nom, email=tiers.email, telephone=tiers.telephone,
-                    adresse=tiers.adresse, type_entite=type_entite, actif=True)
+    contacts, _ = import_contact_data(tiers)
+    optional_fields = [field for field, value in contacts.items() if not value]
+    client = Client(
+        nom=tiers.nom,
+        email=contacts["email"],
+        telephone=contacts["telephone"],
+        adresse=tiers.adresse,
+        type_entite=type_entite,
+        actif=True,
+    )
     try:
-        client.full_clean(exclude=["reference"])
+        client.full_clean(exclude=["reference", *optional_fields])
     except ValidationError:
-        raise DolibarrError("Nom, téléphone ou e-mail manquant/invalide. Complétez la fiche dans Dolibarr ou créez le compte manuellement puis liez-le.") from None
+        raise DolibarrError("Le nom du tiers Dolibarr est invalide pour la création du compte.") from None
     return client
 
 

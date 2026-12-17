@@ -1,24 +1,115 @@
-{% if fiche %}
-  <a class="dolibarr-supplier-link" href="{% url 'exploitation_prestataire_detail' fiche.pk %}">
-    <span class="dolibarr-supplier-link-icon"><i class="bi bi-truck" aria-hidden="true"></i></span>
-    <span><small>Fournisseur local associé</small><strong>{{ fiche.nom }}</strong></span>
-    <i class="bi bi-arrow-up-right ms-auto" aria-hidden="true"></i>
-  </a>
-{% elif t.actif %}
-  <details class="dolibarr-supplier-association">
-    <summary><i class="bi bi-link-45deg" aria-hidden="true"></i>Associer à un {{ titre }}</summary>
-    <form method="post" class="dolibarr-supplier-form">
-      {% csrf_token %}
-      <input type="hidden" name="tiers" value="{{ t.pk }}">
-      <input type="hidden" name="version" value="{{ t.synchronise_le.isoformat }}">
-      <label class="form-label" for="fournisseur-{{ t.pk }}">Choisir la fiche locale</label>
-      <select class="form-select" name="choix" id="fournisseur-{{ t.pk }}" required aria-label="Choisir un {{ titre }}">
-        <option value="">Sélectionner un {{ titre }}…</option>
-        {% for c in liste %}<option value="{{ c.pk }}">{{ c.nom }}</option>{% endfor %}
-        <option value="nouveau">Créer un nouveau {{ titre }}</option>
-      </select>
-      <p>Les coordonnées, la ville, le RCCM et l’IFU de Dolibarr seront repris dans la fiche locale.</p>
-      <button class="btn btn-outline-primary btn-sm" type="submit"><i class="bi bi-link-45deg me-1" aria-hidden="true"></i>Lier et mettre à jour</button>
-    </form>
-  </details>
-{% endif %}
+{% extends "base.html" %}
+{% load static sort_tags %}
+{% block title %}Fournisseurs Dolibarr — Integral{% endblock %}
+{% block topbar_title %}Fournisseurs Dolibarr{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/gestion-listes.css' %}?v=20261202-demandes">
+<link rel="stylesheet" href="{% static 'css/integrations.css' %}?v=dolibarr-20261217-7">
+{% endblock %}
+{% block content %}
+<main class="dolibarr-page dolibarr-fournisseurs dl">
+  <header class="dolibarr-page-hero dl-intro">
+    <div>
+      <div class="dolibarr-page-title dl-intro-main">
+        <span class="dolibarr-clients-title-icon dl-intro-icon" aria-hidden="true"><i class="bi bi-truck"></i></span>
+        <div>
+          <span class="dolibarr-eyebrow">Tiers synchronisés</span>
+          <h1>Fournisseurs Dolibarr</h1>
+          <p>Consultez les tiers fournisseurs et associez-les à vos fiches locales.</p>
+        </div>
+      </div>
+    </div>
+    <div class="dolibarr-page-links">
+      <a class="btn btn-outline-primary" href="{% url 'dolibarr:clients' %}"><i class="bi bi-people me-2" aria-hidden="true"></i>Clients</a>
+      <form method="post" action="{% url 'dolibarr:fournisseurs' %}">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="sync">
+        <button class="btn btn-primary" type="submit"><i class="bi bi-arrow-repeat me-2" aria-hidden="true"></i>Synchroniser Dolibarr</button>
+      </form>
+    </div>
+    <span class="dolibarr-hero-mark" aria-hidden="true"><i class="bi bi-truck"></i></span>
+  </header>
+
+  <section class="dolibarr-notice" aria-label="Mise à jour des fournisseurs">
+    <span class="dolibarr-message-icon" aria-hidden="true"><i class="bi bi-info-circle"></i></span>
+    <p>Cette liste affiche les fournisseurs synchronisés depuis Dolibarr. La synchronisation actualise les tiers et les coordonnées des fiches locales déjà associées, sans modifier Dolibarr.</p>
+  </section>
+
+  <section class="dolibarr-panel dolibarr-table-panel dl-card" aria-labelledby="dolibarr-fournisseurs-title">
+    <div class="dolibarr-panel-heading dl-card-head">
+      <div><h2 id="dolibarr-fournisseurs-title">Répertoire des fournisseurs</h2><p>Associations avec les fiches fournisseurs de GestionIntegral</p></div>
+      <span class="dolibarr-count-chip dl-count"><i class="bi bi-truck" aria-hidden="true"></i>{{ page|length }} affiché{{ page|length|pluralize }}</span>
+    </div>
+    <div class="demandes-tools" aria-label="Recherche des fournisseurs">
+      <form method="get" class="dolibarr-filter-form">
+        <label class="visually-hidden" for="fournisseur-search">Rechercher un fournisseur</label>
+        <div class="input-group input-group-sm demandes-search">
+          <span class="input-group-text"><i class="bi bi-search" aria-hidden="true"></i></span>
+          <input class="form-control" id="fournisseur-search" type="search" name="q" value="{{ q }}" placeholder="Nom, code, e-mail, téléphone ou ville">
+        </div>
+        <button class="btn btn-sm btn-outline-primary" type="submit"><i class="bi bi-funnel me-1" aria-hidden="true"></i>Rechercher</button>
+        {% if q %}<a class="dolibarr-clear-filter" href="{% url 'dolibarr:fournisseurs' %}">Effacer</a>{% endif %}
+      </form>
+      <span class="dolibarr-results-count">{{ page.paginator.count }} fournisseur{{ page.paginator.count|pluralize }}</span>
+    </div>
+    <div class="table-responsive">
+      <table class="table dolibarr-data-table dl-table align-middle mb-0">
+        <thead>
+          <tr>
+            <th scope="col">{% sortable_th sort_links sort_key sort_dir 'id' 'Tiers Dolibarr' %}</th>
+            <th scope="col">{% sortable_th sort_links sort_key sort_dir 'nom' 'Fournisseur' %}</th>
+            {% comment %} <th scope="col">{% sortable_th sort_links sort_key sort_dir 'telephone' 'Coordonnées' %}</th>
+            <th scope="col">{% sortable_th sort_links sort_key sort_dir 'rccm' 'Identifiants légaux' %}</th> {% endcomment %}
+            <th scope="col">{% sortable_th sort_links sort_key sort_dir 'actif' 'Statut' %}</th>
+            <th scope="col">{% sortable_th sort_links sort_key sort_dir 'association' 'Association' %}</th>
+            <th scope="col"><span class="visually-hidden">Action</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for t in page %}
+            <tr class="dl-row{% if t.actif %} dl-row-active{% else %} dl-row-inactive{% endif %}">
+              <td>
+                <span class="dolibarr-tier-id">#{{ t.dolibarr_id }}</span>
+                <span class="dolibarr-tier-code">{{ t.code_fournisseur|default:"Code non renseigné" }}</span>
+              </td>
+              <td>
+                <strong class="dolibarr-table-primary">{{ t.nom }}</strong>
+              </td>
+              {% comment %} <td>
+                <div class="dolibarr-contact"><i class="bi bi-telephone" aria-hidden="true"></i><span>{{ t.telephone|default:"Non renseigné" }}</span></div>
+                <div class="dolibarr-contact dolibarr-contact-muted mt-1"><i class="bi bi-envelope" aria-hidden="true"></i><span class="text-break">{{ t.email|default:"Non renseigné" }}</span></div>
+                <div class="dolibarr-contact dolibarr-contact-muted mt-1"><i class="bi bi-geo-alt" aria-hidden="true"></i><span>{{ t.adresse|default:"" }}{% if t.adresse and t.ville %} · {% endif %}{{ t.ville|default:"Adresse non renseignée" }}</span></div>
+              </td>
+              <td>
+                <span class="dolibarr-table-secondary">RCCM</span><strong class="dolibarr-table-primary">{{ t.rccm|default:"—" }}</strong>
+                <span class="dolibarr-table-secondary mt-2">IFU</span><strong class="dolibarr-table-primary">{{ t.ifu|default:"—" }}</strong>
+              </td> {% endcomment %}
+              <td>
+                {% if t.actif %}<span class="dolibarr-status is-active"><span aria-hidden="true"></span>Actif</span>
+                {% else %}<span class="dolibarr-status is-inactive"><span aria-hidden="true"></span>Inactif</span>{% endif %}
+                <span class="dolibarr-table-secondary">{{ t.synchronise_le|date:"d/m/Y à H:i" }}</span>
+              </td>
+              <td class="dolibarr-local-link-cell">
+                {% if t.fournisseur %}
+                  {% include "integrations/fournisseur_association.html" with fiche=t.fournisseur %}
+                {% else %}
+                  <span class="dolibarr-table-secondary">{% if t.actif %}À examiner{% else %}Inactif — association indisponible{% endif %}</span>
+                {% endif %}
+              </td>
+              <td class="dolibarr-action-cell">
+                <a class="dolibarr-examine-button" href="{% url 'dolibarr:fournisseur_detail' t.pk %}">
+                  <span>Examiner</span>
+                  <i class="bi bi-arrow-up-right" aria-hidden="true"></i>
+                </a>
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="6"><div class="dolibarr-empty-state"><span aria-hidden="true"><i class="bi bi-truck"></i></span><strong>Aucun fournisseur trouvé</strong><p>{% if q %}Essayez une autre recherche.{% else %}Synchronisez l’annuaire pour charger les fournisseurs Dolibarr.{% endif %}</p></div></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="demandes-pagination">{% pagination_nav %}</div>
+  </section>
+</main>
+{% endblock %}

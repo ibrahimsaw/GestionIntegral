@@ -1,23 +1,20 @@
 {% extends "base.html" %}
-{% load static %}
+{% load static sort_tags %}
 
 {% block title %}Clients Dolibarr — Integral{% endblock %}
 {% block topbar_title %}Clients Dolibarr{% endblock %}
 
 {% block extra_head %}
-<link rel="stylesheet" href="{% static 'css/integrations.css' %}?v=clients-20261217">
+<link rel="stylesheet" href="{% static 'css/gestion-listes.css' %}?v=20261202-demandes">
+<link rel="stylesheet" href="{% static 'css/integrations.css' %}?v=dolibarr-20261217-8">
 {% endblock %}
 
 {% block content %}
-<main class="dolibarr-clients">
-  <header class="dolibarr-clients-hero">
-    <div class="dolibarr-clients-hero-main">
-      <a href="{% url 'dolibarr:dashboard' %}" class="dolibarr-back-link">
-        <i class="bi bi-arrow-left" aria-hidden="true"></i>
-        <span>Intégration Dolibarr</span>
-      </a>
+<main class="dolibarr-clients dl">
+  <header class="dolibarr-clients-hero dl-intro">
+    <div class="dolibarr-clients-hero-main dl-intro-main">
       <div class="dolibarr-clients-title">
-        <span class="dolibarr-clients-title-icon" aria-hidden="true">
+        <span class="dolibarr-clients-title-icon dl-intro-icon" aria-hidden="true">
           <i class="bi bi-buildings"></i>
         </span>
         <div>
@@ -27,10 +24,10 @@
         </div>
       </div>
     </div>
-    <div class="dolibarr-live-indicator">
-      <span class="dolibarr-live-dot" aria-hidden="true"></span>
-      Lecture en direct
-    </div>
+    <nav class="dolibarr-page-links" aria-label="Navigation Dolibarr">
+      <a class="btn btn-outline-primary" href="{% url 'dolibarr:fournisseurs' %}"><i class="bi bi-truck me-2" aria-hidden="true"></i>Fournisseurs synchronisés</a>
+    </nav>
+    <span class="dolibarr-hero-mark" aria-hidden="true"><i class="bi bi-buildings"></i></span>
   </header>
 
   {% if error %}
@@ -48,33 +45,33 @@
       <span class="dolibarr-page-chip">Page {{ page }}</span>
     </section>
 
-    <section class="dolibarr-directory-card" aria-labelledby="dolibarr-directory-title">
-      <div class="dolibarr-directory-head">
+    <section class="dolibarr-directory-card dl-card" aria-labelledby="dolibarr-directory-title">
+      <div class="dolibarr-directory-head dl-card-head">
         <div>
           <h2 id="dolibarr-directory-title">Répertoire des clients</h2>
           <p>Clients et statuts de rapprochement</p>
         </div>
-        <span class="dolibarr-count-chip">
+        <span class="dolibarr-count-chip dl-count">
           <i class="bi bi-people" aria-hidden="true"></i>
           {{ rows|length }} résultat{{ rows|length|pluralize }} sur cette page
         </span>
       </div>
 
       <div class="table-responsive">
-        <table class="table dolibarr-clients-table align-middle mb-0">
+        <table class="table dolibarr-clients-table dl-table align-middle mb-0">
           <thead>
             <tr>
-              <th scope="col">Tiers Dolibarr</th>
-              <th scope="col">Raison sociale</th>
+              <th scope="col">{% sortable_th client_sort_links client_sort_key client_sort_dir 'id' 'Tiers Dolibarr' %}</th>
+              <th scope="col">{% sortable_th client_sort_links client_sort_key client_sort_dir 'nom' 'Raison sociale' %}</th>
               <th scope="col">Coordonnées</th>
               <th scope="col">Statut</th>
-              <th scope="col">Rapprochement</th>
+              <th scope="col">{% sortable_th client_sort_links client_sort_key client_sort_dir 'rapprochement' 'Rapprochement' %}</th>
               <th scope="col"><span class="visually-hidden">Action</span></th>
             </tr>
           </thead>
           <tbody>
             {% for row in rows %}
-              <tr>
+              <tr class="dl-row dl-row-{{ row.status_key }}">
                 <td>
                   <span class="dolibarr-tier-id">#{{ row.tiers.id }}</span>
                   <span class="dolibarr-tier-code">{{ row.tiers.code|default:"Code non renseigné" }}</span>
@@ -133,25 +130,43 @@
         </table>
       </div>
 
-      <nav class="dolibarr-pagination" aria-label="Pagination des clients Dolibarr">
+      <div class="demandes-pagination">
+      <nav aria-label="Pagination des clients Dolibarr" class="d-flex justify-content-center align-items-center">
+        <ul class="pagination align-items-center mb-0 gap-2" style="list-style: none; padding-left: 0;">
         {% if page > 1 %}
-          <a class="dolibarr-page-button" href="?page={{ previous }}">
-            <i class="bi bi-arrow-left" aria-hidden="true"></i>
-            Précédent
-          </a>
+          <li class="page-item">
+            <a class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-1 shadow-sm" href="?{{ previous_url }}" style="border-radius: 8px !important; font-weight: 600; font-size: 0.82rem; padding: 0.38rem 0.85rem;">
+              <i class="bi bi-chevron-left" aria-hidden="true"></i> Précédent
+            </a>
+          </li>
         {% else %}
-          <span class="dolibarr-pagination-hint">Début de la liste</span>
+          <li class="page-item disabled">
+            <span class="btn btn-sm btn-outline-secondary disabled d-inline-flex align-items-center gap-1 opacity-50" style="border-radius: 8px !important; font-weight: 600; font-size: 0.82rem; padding: 0.38rem 0.85rem; pointer-events: none; border-color: #cbd5e1; color: #94a3b8;">
+              <i class="bi bi-chevron-left" aria-hidden="true"></i> Précédent
+            </span>
+          </li>
         {% endif %}
-        <span class="dolibarr-page-current">Page <strong>{{ page }}</strong></span>
+        <li class="page-item">
+          <span class="btn btn-sm text-white px-3 py-1 shadow-sm d-inline-flex align-items-center" style="background-color: var(--color-primary, #932e2b); border: 1px solid var(--color-primary, #932e2b); border-radius: 8px !important; font-weight: 700; font-size: 0.82rem; pointer-events: none; font-family: var(--mono, monospace);">
+            Page {{ page }}
+          </span>
+        </li>
         {% if more %}
-          <a class="dolibarr-page-button is-next" href="?page={{ next }}">
-            Suivant
-            <i class="bi bi-arrow-right" aria-hidden="true"></i>
-          </a>
+          <li class="page-item">
+            <a class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-1 shadow-sm" href="?{{ next_url }}" style="border-radius: 8px !important; font-weight: 600; font-size: 0.82rem; padding: 0.38rem 0.85rem;">
+              Suivant <i class="bi bi-chevron-right" aria-hidden="true"></i>
+            </a>
+          </li>
         {% else %}
-          <span class="dolibarr-pagination-hint">Fin de la liste</span>
+          <li class="page-item disabled">
+            <span class="btn btn-sm btn-outline-secondary disabled d-inline-flex align-items-center gap-1 opacity-50" style="border-radius: 8px !important; font-weight: 600; font-size: 0.82rem; padding: 0.38rem 0.85rem; pointer-events: none; border-color: #cbd5e1; color: #94a3b8;">
+              Suivant <i class="bi bi-chevron-right" aria-hidden="true"></i>
+            </span>
+          </li>
         {% endif %}
+        </ul>
       </nav>
+      </div>
     </section>
   {% endif %}
 </main>

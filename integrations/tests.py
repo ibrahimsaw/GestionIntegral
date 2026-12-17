@@ -46,6 +46,18 @@ class APITests(SimpleTestCase):
         self.assertTrue(kwargs["verify"])
 
     @patch("integrations.api.requests.get")
+    def test_api_clients_sorting(self, get):
+        get.return_value = Mock(status_code=200)
+        get.return_value.json.return_value = [RAW]
+        self.assertEqual(DolibarrAPI(CFG).clients(1, "nom", "desc"), [TIERS])
+        self.assertEqual(get.call_args.kwargs["params"], {
+            "mode": 1, "limit": 50, "page": 1,
+            "sortfield": "t.nom", "sortorder": "DESC",
+        })
+        with self.assertRaises(DolibarrError):
+            DolibarrAPI(CFG).clients(1, "nom); DROP TABLE", "desc")
+
+    @patch("integrations.api.requests.get")
     def test_failure_no_key_or_body(self, get):
         get.return_value = Mock(status_code=403, text=CFG.key)
         with self.assertRaises(DolibarrError) as error:
@@ -105,14 +117,24 @@ class ServiceTests(TestCase):
         with self.assertRaises(DolibarrError):
             apply(CFG, replace(TIERS, id=44), self.admin, "import", type_entite="client")
 
-    def test_invalid_email_inactive_and_internal(self):
-        with self.assertRaises(DolibarrError):
-            apply(CFG, replace(TIERS, email=""), self.admin, "import", type_entite="client")
+    def test_missing_contact_fields_inactive_and_internal(self):
+        imported = apply(
+            CFG, replace(TIERS, email="", telephone=""), self.admin, "import",
+            type_entite="client",
+        )
+        self.assertEqual((imported.email, imported.telephone), ("", ""))
         with self.assertRaises(DolibarrError):
             apply(CFG, replace(TIERS, statut="0"), self.admin, "import", type_entite="client")
         client = Client.get_client_interne()
         with self.assertRaises(DolibarrError):
-            apply(CFG, TIERS, self.admin, "link", local_id=client.pk)
+            apply(CFG, replace(TIERS, id=43), self.admin, "link", local_id=client.pk)
+
+    def test_invalid_optional_contact_fields_are_omitted(self):
+        imported = apply(
+            CFG, replace(TIERS, email="not-an-email", telephone="1" * 31),
+            self.admin, "import", type_entite="client",
+        )
+        self.assertEqual((imported.email, imported.telephone), ("", ""))
 
     def test_refresh_preserves_missing_fields_and_portal(self):
         client = Client.objects.create(nom="Existing", email="other@example.com", telephone="11111111")
@@ -156,6 +178,65 @@ class ViewTests(TestCase):
     def test_list_template(self, clients):
         self.client.force_login(self.admin)
         self.assertContains(self.client.get(reverse("dolibarr:clients")), TIERS.nom)
+        self.assertContains(
+            self.client.get(reverse("dolibarr:clients")),
+            "?sort=rapprochement&amp;dir=asc",
+        )
+
+    @patch("integrations.views.DolibarrAPI.clients")
+    def test_sort_by_reconciliation_across_remote_pages(self, clients):
+        self.client.force_login(self.admin)
+        local = Client.objects.create(
+            nom=TIERS.nom,
+            email=TIERS.email,
+            telephone=TIERS.telephone,
+        )
+        ClientDolibarr.objects.create(client=local, source=CFG.source, dolibarr_id=TIERS.id)
+        linked, candidate, new = (
+            TIERS,
+            replace(TIERS, id=43),
+            replace(TIERS, id=44, nom="Sans correspondance", email="", telephone=""),
+        )
+        clients.side_effect = [[linked, candidate], [new]]
+
+        with patch("integrations.views.DolibarrAPI.PAGE_SIZE", 2):
+            ascending = self.client.get(
+                reverse("dolibarr:clients"),
+                {"sort": "rapprochement", "dir": "asc"},
+            )
+        self.assertEqual(
+            [row["status_key"] for row in ascending.context["rows"]],
+            ["linked", "review"],
+        )
+        self.assertContains(ascending, 'class="dl-row dl-row-linked"')
+        self.assertContains(ascending, 'class="dl-row dl-row-review"')
+        self.assertEqual(clients.call_count, 2)
+
+        clients.reset_mock()
+        clients.side_effect = [[linked, candidate], [new]]
+        with patch("integrations.views.DolibarrAPI.PAGE_SIZE", 2):
+            ascending_next = self.client.get(
+                reverse("dolibarr:clients"),
+                {"sort": "rapprochement", "dir": "asc", "page": 2},
+            )
+        self.assertEqual(
+            [row["status_key"] for row in ascending_next.context["rows"]],
+            ["new"],
+        )
+        self.assertContains(ascending_next, 'class="dl-row dl-row-new"')
+
+        clients.reset_mock()
+        clients.side_effect = [[linked, candidate], [new]]
+        with patch("integrations.views.DolibarrAPI.PAGE_SIZE", 2):
+            descending = self.client.get(
+                reverse("dolibarr:clients"),
+                {"sort": "rapprochement", "dir": "desc"},
+            )
+        self.assertEqual(
+            [row["status_key"] for row in descending.context["rows"]],
+            ["new", "review"],
+        )
+        self.assertEqual(clients.call_count, 2)
 
     @patch("integrations.views.DolibarrAPI.client", return_value=TIERS)
     def test_detail_post_signature_and_import(self, remote):
@@ -170,6 +251,28 @@ class ViewTests(TestCase):
         self.assertEqual(ClientDolibarr.objects.count(), 1)
         self.assertTrue(JournalDolibarr.objects.filter(succes=True, action="import").exists())
         self.assertContains(self.client.get(reverse("dolibarr:detail", args=[42])), "Déjà lié")
+
+    @patch("integrations.views.DolibarrAPI.client")
+    def test_import_missing_coordinates_needs_only_create_button(self, remote):
+        remote.return_value = replace(TIERS, telephone="", email="")
+        self.client.force_login(self.admin)
+        detail = self.client.get(reverse("dolibarr:detail", args=[42]))
+        self.assertContains(detail, "téléphone absent, e-mail absent")
+        self.assertContains(detail, "Créer et lier le compte")
+        self.assertNotContains(detail, 'name="telephone"')
+        self.assertNotContains(detail, 'name="email"')
+        url = reverse("dolibarr:apply", args=[42])
+        post_data = {
+            "action": "import",
+            "type_entite": "client",
+            "confirm": "1",
+            "token": detail.context["token"],
+        }
+        response = self.client.post(url, post_data)
+        self.assertEqual(response.status_code, 302)
+        imported = ClientDolibarr.objects.get(source=CFG.source, dolibarr_id=TIERS.id).client
+        self.assertEqual(imported.type_entite, Client.TYPE_CLIENT)
+        self.assertEqual((imported.telephone, imported.email), ("", ""))
 
     def test_csrf(self):
         browser = Browser(enforce_csrf_checks=True)

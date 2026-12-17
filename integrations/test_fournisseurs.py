@@ -2,7 +2,7 @@ import hashlib
 import hmac
 import time
 from datetime import date
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
@@ -11,15 +11,15 @@ from django.urls import reverse
 from campaigns.models import Client, DemandeReservation
 from campaigns.exploitation_models import Prestataire
 from inventory.models import Confrere
-from .annuaire import synchroniser, rapprocher
+from .fournisseurs import synchroniser, rapprocher
 from .api import DolibarrError
 from .models import TiersSynchronise, ClientDolibarr
-from .tests import CFG, RAW
+from .tests import CFG, RAW, TIERS
 
 
 @override_settings(DOLIBARR_ENABLED=True, DOLIBARR_URL=CFG.base_url, DOLIBARR_INSTANCE=CFG.instance,
                    GI_DEMANDES_SECRET="x"*40, GI_TVA="18", DOLIBARR_API_KEY="test")
-class AnnuaireTests(TestCase):
+class FournisseurIntegrationTests(TestCase):
     def setUp(self):
         self.api = Mock(config=CFG, PAGE_SIZE=50)
         self.api._get.return_value = [dict(RAW, fournisseur="1", code_fournisseur="FO-1")]
@@ -45,9 +45,10 @@ class AnnuaireTests(TestCase):
         synchroniser(self.api)
         self.tiers.refresh_from_db()
         self.client.force_login(get_user_model().objects.create_user("gestion", role="admin"))
-        url = reverse("dolibarr:annuaire")
-        self.assertContains(self.client.get(url), self.tiers.synchronise_le.isoformat())
+        url = reverse("dolibarr:fournisseurs")
         self.client.post(url, {"choix": p.pk, "tiers": self.tiers.pk,
+                               "action": "associate",
+                               "confirm": "1",
                                "version": self.tiers.synchronise_le.isoformat()})
         for obj in (p, c):
             obj.refresh_from_db()
@@ -109,5 +110,89 @@ class AnnuaireTests(TestCase):
     def test_pages(self):
         d = self.demande()
         self.client.force_login(get_user_model().objects.create_user("gi-admin", role="admin"))
-        self.assertContains(self.client.get(reverse("dolibarr:annuaire")), "FO-1")
         self.assertContains(self.client.get(reverse("dolibarr:dashboard"), {"demande": d.reference}), "5660.00")
+        with patch("integrations.fournisseurs.DolibarrAPI", return_value=self.api):
+            response = self.client.get(reverse("dolibarr:fournisseurs"), {
+                "q": "FO-1", "sort": "telephone", "dir": "desc",
+            })
+        self.assertContains(response, "Fournisseurs Dolibarr")
+        self.assertContains(response, "FO-1")
+        self.assertContains(response, "bi-arrow-down-up sort-icon-idle")
+        self.assertContains(response, "?q=FO-1&amp;sort=nom&amp;dir=asc")
+        self.assertContains(response, "Synchroniser Dolibarr")
+        self.assertContains(response, "Examiner")
+        self.assertContains(response, reverse("dolibarr:fournisseur_detail", args=[self.tiers.pk]))
+        self.assertNotContains(response, 'name="choix"')
+        self.assertNotContains(response, "Aucun fournisseur trouvé")
+        self.api.clients.return_value = [TIERS]
+        with patch("integrations.views.DolibarrAPI", return_value=self.api):
+            clients = self.client.get(reverse("dolibarr:clients"), {
+                "sort": "id", "dir": "desc", "page": 2,
+            })
+        self.api.clients.assert_called_once_with(1, "id", "desc")
+        self.assertContains(clients, "bi-arrow-down-up sort-icon-idle")
+        self.assertContains(clients, "?sort=id&amp;dir=desc&amp;page=1")
+        with patch("integrations.fournisseurs.DolibarrAPI", return_value=self.api):
+            detail = self.client.get(reverse("dolibarr:fournisseur_detail", args=[self.tiers.pk]))
+        self.assertContains(detail, "Examiner")
+        self.assertContains(detail, "Rapprochement sécurisé")
+        self.assertContains(detail, "Associer un fournisseur local")
+        self.assertContains(detail, "Aucune correspondance détectée")
+        self.assertContains(detail, "Rechercher un fournisseur local")
+        self.assertContains(detail, 'name="choix"')
+        self.assertContains(detail, "Créer un nouveau fournisseur")
+        self.assertNotContains(detail, "<details")
+
+    def test_fournisseur_candidats_et_recherche_manuelle(self):
+        local = Prestataire.objects.create(
+            nom=RAW["name"],
+            telephone=RAW["phone"],
+            email=RAW["email"],
+        )
+        self.client.force_login(get_user_model().objects.create_user("supplier-admin", role="admin"))
+        with patch("integrations.fournisseurs.DolibarrAPI", return_value=self.api):
+            detail = self.client.get(reverse("dolibarr:fournisseur_detail", args=[self.tiers.pk]))
+            search = self.client.get(
+                reverse("dolibarr:fournisseur_detail", args=[self.tiers.pk]),
+                {"q": "Société"},
+            )
+        self.assertContains(detail, "Correspondances détectées")
+        self.assertContains(detail, "Nom, E-mail, Téléphone")
+        self.assertContains(detail, f'name="choix" value="{local.pk}"')
+        self.assertContains(detail, "Création bloquée")
+        self.assertContains(search, "Résultats de recherche")
+        self.assertContains(search, "Recherche manuelle")
+
+    def test_creation_fournisseur_exige_confirmation(self):
+        self.client.force_login(get_user_model().objects.create_user("create-admin", role="admin"))
+        url = reverse("dolibarr:fournisseurs")
+        payload = {
+            "action": "associate",
+            "tiers": self.tiers.pk,
+            "version": self.tiers.synchronise_le.isoformat(),
+            "choix": "nouveau",
+        }
+        with patch("integrations.fournisseurs.DolibarrAPI", return_value=self.api):
+            rejected = self.client.post(url, payload)
+            self.assertRedirects(
+                rejected,
+                reverse("dolibarr:fournisseur_detail", args=[self.tiers.pk]),
+                fetch_redirect_response=False,
+            )
+            self.assertFalse(Prestataire.objects.filter(nom=RAW["name"]).exists())
+            payload["confirm"] = "1"
+            response = self.client.post(url, payload)
+        self.assertRedirects(
+            response,
+            reverse("dolibarr:fournisseur_detail", args=[self.tiers.pk]),
+            fetch_redirect_response=False,
+        )
+        self.tiers.refresh_from_db()
+        self.assertEqual(self.tiers.fournisseur.nom, RAW["name"])
+
+    def test_synchroniser_depuis_page_fournisseurs(self):
+        self.client.force_login(get_user_model().objects.create_user("sync-admin", role="admin"))
+        with patch("integrations.fournisseurs.DolibarrAPI", return_value=self.api):
+            response = self.client.post(reverse("dolibarr:fournisseurs"), {"action": "sync"})
+        self.assertRedirects(response, reverse("dolibarr:fournisseurs"), fetch_redirect_response=False)
+        self.assertContains(self.client.get(reverse("dolibarr:fournisseurs")), "FO-1")

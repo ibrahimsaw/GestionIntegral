@@ -3,17 +3,15 @@
 {% block title %}Rapprochement Dolibarr — Integral{% endblock %}
 {% block topbar_title %}Rapprochement Dolibarr{% endblock %}
 {% block extra_head %}
-<link rel="stylesheet" href="{% static 'css/integrations.css' %}?v=clients-20261217">
+<link rel="stylesheet" href="{% static 'css/gestion-listes.css' %}?v=20261202-demandes">
+<link rel="stylesheet" href="{% static 'css/integrations.css' %}?v=dolibarr-20261217-7">
 {% endblock %}
 {% block content %}
-<main class="dolibarr-page dolibarr-reconcile">
-  <header class="dolibarr-page-hero">
+<main class="dolibarr-page dolibarr-reconcile dl">
+  <header class="dolibarr-page-hero dl-intro">
     <div>
-      <a class="dolibarr-back-link" href="{% url 'dolibarr:clients' %}">
-        <i class="bi bi-arrow-left" aria-hidden="true"></i>Clients Dolibarr
-      </a>
-      <div class="dolibarr-page-title">
-        <span class="dolibarr-clients-title-icon" aria-hidden="true"><i class="bi bi-person-vcard"></i></span>
+      <div class="dolibarr-page-title dl-intro-main">
+        <span class="dolibarr-clients-title-icon dl-intro-icon" aria-hidden="true"><i class="bi bi-person-vcard"></i></span>
         <div>
           <span class="dolibarr-eyebrow">Vérification du tiers #{{ tiers.id }}</span>
           <h1>{{ tiers.nom }}</h1>
@@ -22,6 +20,7 @@
       </div>
     </div>
     {% if tiers.actif %}<span class="dolibarr-status is-active"><span aria-hidden="true"></span>Tiers actif</span>{% else %}<span class="dolibarr-status is-inactive"><span aria-hidden="true"></span>Inactif ou inconnu</span>{% endif %}
+    <span class="dolibarr-hero-mark" aria-hidden="true"><i class="bi bi-person-vcard"></i></span>
   </header>
 
   <div class="dolibarr-detail-grid">
@@ -117,22 +116,25 @@
           <p>Importez ce tiers uniquement après avoir vérifié qu’aucune fiche locale équivalente n’existe.</p>
           {% if matches %}
             <div class="dolibarr-inline-alert is-warning" role="status"><i class="bi bi-shield-exclamation" aria-hidden="true"></i><span>Import bloqué : des comptes similaires existent. Vérifiez et rapprochez un compte existant.</span></div>
-          {% elif import_error %}
-            <div class="dolibarr-inline-alert is-warning" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i><span>{{ import_error }}</span></div>
           {% else %}
+            {% if import_error %}
+              <div class="dolibarr-inline-alert is-warning" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i><span>{{ import_error }}</span></div>
+            {% endif %}
+            {% if import_warnings %}
+              <div class="dolibarr-inline-alert is-warning" role="status">
+                <i class="bi bi-info-circle" aria-hidden="true"></i>
+                <span>{{ import_warnings|join:", " }} : ces coordonnées resteront vides dans GestionIntegral et pourront être complétées plus tard.</span>
+              </div>
+            {% endif %}
+            <p>Le compte sera créé dans GestionIntegral comme client et lié à ce tiers Dolibarr.</p>
             <form method="post" action="{% url 'dolibarr:apply' tiers.id %}">
               {% csrf_token %}
               <input type="hidden" name="action" value="import">
               <input type="hidden" name="token" value="{{ token }}">
-              <label for="type-entite" class="form-label">Type de compte local</label>
-              <select class="form-select dolibarr-import-select" name="type_entite" id="type-entite" required>
-                <option value="">Choisir un type…</option>
-                <option value="client">Client</option>
-                <option value="agence">Agence</option>
-              </select>
-              <label class="form-check dolibarr-confirm-check"><input class="form-check-input" type="checkbox" name="confirm" value="1" required><span>J’ai vérifié qu’il n’existe aucun compte équivalent.</span></label>
+              <input type="hidden" name="type_entite" value="client">
+              <input type="hidden" name="confirm" value="1">
               <button class="btn btn-primary" type="submit"><i class="bi bi-person-plus me-2" aria-hidden="true"></i>Créer et lier le compte</button>
-              <p class="dolibarr-form-hint"><i class="bi bi-info-circle" aria-hidden="true"></i>Un code CLI ou AGE sera généré par GestionIntegral.</p>
+              <p class="dolibarr-form-hint"><i class="bi bi-info-circle" aria-hidden="true"></i>Un code CLI sera généré par GestionIntegral.</p>
             </form>
           {% endif %}
         </div>

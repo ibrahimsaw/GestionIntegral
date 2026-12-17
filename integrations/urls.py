@@ -1,10 +1,11 @@
 from django.urls import path
-from . import views, annuaire, demandes
+from . import views, fournisseurs, demandes
 
 app_name = "dolibarr"
 urlpatterns = [
     path("demandes/<slug:reference>/", demandes.demande_api, name="demande_api"),
-    path("annuaire/", annuaire.annuaire, name="annuaire"),
+    path("fournisseurs/", fournisseurs.fournisseur_list, name="fournisseurs"),
+    path("fournisseurs/<int:tiers_id>/", fournisseurs.fournisseur_detail, name="fournisseur_detail"),
     path("", views.dashboard, name="dashboard"),
     path("test/", views.test_connection, name="test"),
     path("clients/", views.client_list, name="clients"),

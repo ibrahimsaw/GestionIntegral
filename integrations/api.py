@@ -127,10 +127,17 @@ class DolibarrAPI:
         except ValueError:
             raise DolibarrError("Réponse Dolibarr non JSON.") from None
 
-    def clients(self, page=0):
-        data = self._get("thirdparties", params={
+    def clients(self, page=0, sort=None, direction=None):
+        params = {
             "mode": 1, "limit": self.PAGE_SIZE, "page": page,
-        }, empty_list=True)
+        }
+        sort_fields = {"id": "t.rowid", "nom": "t.nom"}
+        if sort is not None:
+            if sort not in sort_fields or direction not in ("asc", "desc"):
+                raise DolibarrError("Critère de tri des clients invalide.")
+            params["sortfield"] = sort_fields[sort]
+            params["sortorder"] = direction.upper()
+        data = self._get("thirdparties", params=params, empty_list=True)
         if not isinstance(data, list) or len(data) > self.PAGE_SIZE:
             raise DolibarrError("Format de liste Dolibarr inattendu.")
         clients = [Tiers.from_json(obj) for obj in data]

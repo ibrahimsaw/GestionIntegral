@@ -1,0 +1,54 @@
+{% load duree_filters %}
+<section class="dr-panel" id="tarification-ecran">
+  <div class="dr-panel-head">
+    <div class="dr-panel-heading">
+      <span class="dr-panel-icon"><i class="bi bi-cash-coin"></i></span>
+      <div>
+        <h2 class="dr-panel-title">Tarification de la campagne écran</h2>
+        <p class="dr-panel-caption">Chiffre d’affaires cible, prix unitaire et estimation de la campagne</p>
+      </div>
+    </div>
+  </div>
+  <div class="dr-panel-body">
+    {% if demande.campagne_id and demande.campagne.contrat_id %}
+      <div class="dr-line"><span>Mode de tarification</span><strong>Contrat · {{ demande.campagne.contrat.nom }}</strong></div>
+    {% elif contrat_selectionne %}
+      <div class="dr-line"><span>Contrat sélectionné</span><strong>{{ contrat_selectionne.reference }} — {{ contrat_selectionne.nom|default:contrat_selectionne.get_type_document_display }}</strong></div>
+    {% elif demande.campagne_id and demande.campagne.prix_global is not None %}
+      <div class="dr-line"><span>Chiffre d’affaires global</span><strong>{{ demande.campagne.prix_global|format_number_fr }} FCFA</strong></div>
+    {% elif demande.campagne_id and demande.campagne.prix %}
+      {% if demande.configuration_ecran.chiffre_affaires_cible %}
+        <div class="dr-line"><span>Chiffre d’affaires cible</span><strong>{{ demande.configuration_ecran.chiffre_affaires_cible|format_number_fr }} FCFA</strong></div>
+      {% endif %}
+      <div class="dr-line"><span>Prix unitaire par spot</span><strong>{{ demande.campagne.prix|format_number_fr }} FCFA</strong></div>
+      {% if demande.configuration_ecran.objectif_total_spots %}
+        <div class="dr-line"><span>Objectif total</span><strong>{{ demande.configuration_ecran.objectif_total_spots|format_number_fr }} spots</strong></div>
+      {% endif %}
+      <div class="dr-line"><span>Chiffre d’affaires estimé</span><strong>{{ demande.campagne.montant_total|format_number_fr }} FCFA</strong></div>
+    {% elif demande.configuration_ecran.prix_global %}
+      <div class="dr-line"><span>Chiffre d’affaires global</span><strong>{{ demande.configuration_ecran.prix_global|format_number_fr }} FCFA</strong></div>
+    {% elif demande.configuration_ecran.prix_unitaire_spot or demande.configuration_ecran.chiffre_affaires_cible %}
+      {% if demande.configuration_ecran.chiffre_affaires_cible %}
+        <div class="dr-line"><span>Chiffre d’affaires cible</span><strong>{{ demande.configuration_ecran.chiffre_affaires_cible|format_number_fr }} FCFA</strong></div>
+      {% endif %}
+      {% if demande.configuration_ecran.prix_unitaire_spot %}
+        <div class="dr-line"><span>Prix unitaire par spot</span><strong>{{ demande.configuration_ecran.prix_unitaire_spot|format_number_fr }} FCFA</strong></div>
+      {% endif %}
+      {% if demande.configuration_ecran.objectif_total_spots %}
+        <div class="dr-line"><span>Objectif total</span><strong>{{ demande.configuration_ecran.objectif_total_spots|format_number_fr }} spots</strong></div>
+      {% endif %}
+      {% if demande.configuration_ecran.chiffre_affaires_estime %}
+        <div class="dr-line"><span>Chiffre d’affaires estimé</span><strong>{{ demande.configuration_ecran.chiffre_affaires_estime|format_number_fr }} FCFA</strong></div>
+      {% endif %}
+    {% else %}
+      <p class="dr-text mb-0">Aucun tarif n’a été saisi dans la simulation.</p>
+    {% endif %}
+    {% if user.is_staff_regie_role and demande.peut_modifier_emplacements %}
+    <div class="mt-3">
+      <a class="btn btn-sm btn-outline-primary" href="{% url 'demande_modifier' demande.uuid %}">
+        <i class="bi bi-pencil-square me-1" aria-hidden="true"></i>Modifier la demande
+      </a>
+    </div>
+    {% endif %}
+  </div>
+</section>

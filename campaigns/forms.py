@@ -400,7 +400,7 @@ class CampagneForm(forms.ModelForm):
         if self.formulaire_simplifie:
             champs_modifiables = {'nom', 'date_debut', 'date_fin', 'visuels_multiples'}
             if self.demande_source and self.demande_source.configuration_ecran:
-                champs_modifiables.update({'prix_global', 'contrat'})
+                champs_modifiables.update({'prix', 'prix_global', 'contrat'})
                 champs_modifiables.discard('date_debut')
                 champs_modifiables.discard('date_fin')
             for nom, champ in self.fields.items():
@@ -686,18 +686,29 @@ class CampagneForm(forms.ModelForm):
         # 2. Validation spécifique au support écran
         if type_support == 'ecran':
             prix_global = cleaned.get('prix_global')
+            prix_unitaire_spot = cleaned.get('prix')
+            tarif_unitaire_renseigne = (
+                prix_unitaire_spot is not None and prix_unitaire_spot > 0
+            )
             campagne_ecran_nouvelle = (
                 demande_ecran
                 or prix_global is not None
+                or tarif_unitaire_renseigne
                 or self.instance.prix_global is not None
             )
-            if campagne_ecran_nouvelle and bool(contrat) == (prix_global is not None):
+            nombre_tarifs = (
+                int(bool(contrat))
+                + int(prix_global is not None)
+                + int(tarif_unitaire_renseigne)
+            )
+            if campagne_ecran_nouvelle and nombre_tarifs != 1:
                 self.add_error(
                     'prix_global',
-                    "Choisissez soit un forfait global, soit un contrat associé, mais pas les deux.",
+                    "Choisissez soit un forfait global, soit un prix unitaire par spot, soit un contrat associé.",
                 )
-            if demande_ecran or prix_global is not None or self.instance.prix_global is not None:
+            if prix_global is not None or contrat or not tarif_unitaire_renseigne:
                 cleaned['prix'] = Decimal('0')
+            if campagne_ecran_nouvelle:
                 cleaned['prix_affichage'] = Decimal('0')
                 cleaned['prix_impression'] = Decimal('0')
             if d1 and d2 and contrat:

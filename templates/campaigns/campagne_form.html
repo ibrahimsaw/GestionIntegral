@@ -381,16 +381,28 @@
 
             <div class="dr-panel-body">
               <div class="row g-3">
-                
+
+                <div class="col-md-6">
+                  <label class="form-label" for="{{ form.prix.id_for_label }}">
+                    Prix unitaire par spot (FCFA)
+                  </label>
+                  <div class="input-group">
+                    <span class="input-group-text"><i class="bi bi-tag"></i></span>
+                    {{ form.prix }}
+                  </div>
+                  <div class="form-text small text-muted">Le chiffre d’affaires est calculé avec le nombre total de spots diffusés.</div>
+                  {% if form.prix.errors %}<div class="text-danger small mt-1 fw-semibold">{{ form.prix.errors }}</div>{% endif %}
+                </div>
+
                 <div class="col-md-6">
                   <label class="form-label" for="{{ form.prix_global.id_for_label }}">
-                    Forfait global de la campagne
+                    Chiffre d’affaires global (FCFA)
                   </label>
                   <div class="input-group">
                     <span class="input-group-text"><i class="bi bi-cash-stack"></i></span>
                     {{ form.prix_global }}
                   </div>
-                  <div class="form-text small text-muted">Montant unique pour tous les écrans et toute la période. À utiliser à la place du contrat.</div>
+                  <div class="form-text small text-muted">Montant unique pour tous les écrans et toute la période. À utiliser à la place du prix par spot ou du contrat.</div>
                   {% if form.prix_global.errors %}<div class="text-danger small mt-1 fw-semibold">{{ form.prix_global.errors }}</div>{% endif %}
                 </div>
 
@@ -405,7 +417,7 @@
                     </span>
                     {{ form.contrat }}
                   </div>
-                  <div class="form-text small text-muted">À utiliser à la place du forfait global. Les spots de la campagne seront déduits du quota de ce contrat.</div>
+                  <div class="form-text small text-muted">À utiliser à la place du prix global ou du prix par spot. Les spots de la campagne seront déduits du quota de ce contrat.</div>
                   {% if form.contrat.errors %}<div class="text-danger small mt-1 fw-semibold">{{ form.contrat.errors }}</div>{% endif %}
                   <div class="form-check mt-2">
                     {{ form.bon_commande_en_attente }}
@@ -622,6 +634,23 @@ document.addEventListener('DOMContentLoaded', function () {
         input.addEventListener('input', () => formatCurrencyInput(input, true));
     });
     const contratSelect = document.getElementById('id_contrat');
+    const prixSpotInput = document.getElementById('id_prix');
+    const prixGlobalInput = document.getElementById('id_prix_global');
+    if (contratSelect) {
+        contratSelect.addEventListener('change', function () {
+            if (typeSupport && typeSupport.value === 'ecran' && this.value) {
+                if (prixSpotInput) prixSpotInput.value = '';
+                if (prixGlobalInput) prixGlobalInput.value = '';
+            }
+        });
+        [prixSpotInput, prixGlobalInput].filter(Boolean).forEach(input => {
+            input.addEventListener('input', function () {
+                if (typeSupport && typeSupport.value === 'ecran' && this.value.trim()) {
+                    contratSelect.value = '';
+                }
+            });
+        });
+    }
     const ecranFields = document.querySelectorAll('.ecran-fields');
     const panneauPricingFields = document.querySelectorAll('.panneau-pricing-fields');
     const autoFaceCountGroup = document.getElementById('auto-face-count-group');

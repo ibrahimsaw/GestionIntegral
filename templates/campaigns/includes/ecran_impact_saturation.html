@@ -1,0 +1,95 @@
+{% load duree_filters %}
+{% if resultats.details_ecrans %}
+<div class="screen-analysis">
+  <div class="sim-card mb-3 overflow-hidden">
+    <div class="p-3 border-bottom d-flex flex-wrap align-items-center justify-content-between gap-2 bg-light">
+      <div class="d-flex align-items-center gap-2">
+        <i class="bi bi-display" style="color:var(--color-primary)"></i>
+        <span class="fw-bold text-dark">Impact & Saturation du Parc d'Écrans ({{ resultats.details_ecrans|length }})</span>
+      </div>
+      <div class="d-flex gap-2 small">
+        {% if resultats.taux_moyen_actuel is not None %}
+          <span class="badge bg-white text-dark border">Taux moyen actuel : <strong>{{ resultats.taux_moyen_actuel }}%</strong></span>
+          <span class="badge bg-white text-primary border border-primary-subtle">Taux moyen projeté : <strong>{{ resultats.taux_moyen_apres }}%</strong></span>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="table-responsive">
+      <table class="table table-sm table-hover mb-0 align-middle sim-table">
+        <thead>
+          <tr>
+            {% if resultats.jours_ajout and resultats.jours_ajout > 0 %}<th>Bloc</th>{% endif %}
+            <th>Code</th>
+            <th>Nom & Emplacement</th>
+            <th class="text-end">Spots / j</th>
+            <th class="text-end">Total</th>
+            <th style="min-width:130px;">Taux actuel</th>
+            <th style="min-width:130px;">Taux après</th>
+            <th class="text-center">Statut</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for d in resultats.details_ecrans %}
+          <tr class="{% if d.bloc == 'ajout' %}table-success bg-opacity-10{% endif %}">
+            {% if resultats.jours_ajout and resultats.jours_ajout > 0 %}
+            <td>
+              {% if d.bloc == 'ajout' %}
+                <span class="badge bg-success-subtle text-success-emphasis">Bloc 2</span>
+              {% else %}
+                <span class="badge bg-primary-subtle text-primary-emphasis">Bloc 1</span>
+              {% endif %}
+            </td>
+            {% endif %}
+            <td><code class="fw-bold" style="color:var(--color-primary); background:var(--color-primary-soft); padding:2px 6px; border-radius:4px;">{{ d.support.code }}</code></td>
+            <td>
+              <div class="fw-semibold text-dark">{{ d.support.nom }}</div>
+              <small class="text-muted">{{ d.support.ville }}{% if d.support.quartier %} · {{ d.support.quartier }}{% endif %}</small>
+            </td>
+            <td class="text-end fw-semibold">{{ d.spots_par_jour|format_number_fr }}</td>
+            <td class="text-end fw-bold text-primary">{{ d.spots_total|format_number_fr }}</td>
+            <td>
+              {% if d.taux_actuel is not None %}
+                <div class="d-flex align-items-center gap-2">
+                  <div class="taux-progress flex-grow-1">
+                    <div class="taux-progress-bar {% if d.taux_actuel >= 85 %}bg-danger{% elif d.taux_actuel >= 60 %}bg-warning{% else %}bg-success{% endif %}"
+                         style="width:{{ d.taux_actuel }}%;"></div>
+                  </div>
+                  <span class="small fw-semibold text-muted" style="width:38px;">{{ d.taux_actuel }}%</span>
+                </div>
+              {% else %}
+                <span class="text-muted small">—</span>
+              {% endif %}
+            </td>
+            <td>
+              {% if d.taux_apres is not None %}
+                <div class="d-flex align-items-center gap-2">
+                  <div class="taux-progress flex-grow-1">
+                    <div class="taux-progress-bar {% if d.taux_apres >= 100 %}bg-danger{% elif d.taux_apres >= 80 %}bg-warning{% else %}bg-success{% endif %}"
+                         style="width:{{ d.taux_apres }}%;"></div>
+                  </div>
+                  <span class="small fw-bold {% if d.taux_apres >= 100 %}text-danger{% elif d.taux_apres >= 80 %}text-warning{% else %}text-success{% endif %}" style="width:38px;">
+                    {{ d.taux_apres }}%
+                  </span>
+                </div>
+              {% else %}
+                <span class="text-muted small">—</span>
+              {% endif %}
+            </td>
+            <td class="text-center">
+              {% if d.peut_accueillir is None %}
+                <span class="badge bg-secondary-subtle text-secondary rounded-pill">N/A</span>
+              {% elif d.peut_accueillir %}
+                <span class="badge bg-success-subtle text-success-emphasis rounded-pill px-2.5 py-1"><i class="bi bi-check-circle-fill me-1"></i>Fluide</span>
+              {% else %}
+                <span class="badge bg-danger-subtle text-danger-emphasis rounded-pill px-2.5 py-1" title="{{ d.message_dispo }}"><i class="bi bi-x-circle-fill me-1"></i>Saturé</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endif %}

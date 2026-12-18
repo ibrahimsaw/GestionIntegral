@@ -15,6 +15,9 @@
 {% endblock %}
 
 {% block extra_head %}
+{% if formulaire_demande.selection_client %}
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/tom-select@2.4.3/dist/css/tom-select.css">
+{% endif %}
 <style>
   :root {
     --sim-primary: var(--color-primary, #2563eb);
@@ -139,6 +142,135 @@
     background: var(--bg-card2);
     color: #64748b;
     font-weight: 600;
+  }
+
+  .screen-demand-card {
+    margin-top: 1rem;
+  }
+  .screen-demand-head {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    padding: 1rem 1.15rem;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-card2);
+  }
+  .screen-demand-head .panel-icon {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    font-size: 1.05rem;
+  }
+  .screen-demand-title {
+    margin: 0;
+    color: var(--sim-ink);
+    font-size: 0.98rem;
+    font-weight: 750;
+  }
+  .screen-demand-subtitle {
+    margin: 0.2rem 0 0;
+    color: var(--sim-ink-soft);
+    font-size: 0.8rem;
+  }
+  .screen-demand-body {
+    padding: 1.1rem 1.15rem;
+  }
+  .screen-demand-card .form-label {
+    margin-bottom: 0.4rem;
+    color: var(--sim-ink);
+    font-size: 0.82rem;
+    font-weight: 650;
+  }
+  .screen-demand-card .form-control,
+  .screen-demand-card .form-select {
+    min-height: 42px;
+  }
+  .screen-demand-card textarea.form-control {
+    min-height: 96px;
+    resize: vertical;
+  }
+  .screen-demand-card .ts-wrapper {
+    width: 100%;
+  }
+  .screen-demand-card .ts-control {
+    min-height: 42px;
+    padding: 0.48rem 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    box-shadow: none;
+    color: var(--sim-ink);
+    font-size: 0.85rem;
+    font-weight: 500;
+  }
+  .screen-demand-card .ts-control input {
+    color: var(--sim-ink);
+    font-size: 0.85rem;
+  }
+  .screen-demand-card .ts-wrapper.focus .ts-control {
+    border-color: var(--sim-primary);
+    box-shadow: 0 0 0 3px var(--sim-primary-soft);
+  }
+  .screen-demand-card .ts-dropdown {
+    z-index: 20;
+    overflow: hidden;
+    border-color: var(--border);
+    border-radius: 8px;
+    box-shadow: var(--shadow-md);
+  }
+  .screen-demand-card .ts-dropdown .option {
+    padding: 0.6rem 0.75rem;
+  }
+  .screen-demand-card .ts-dropdown .active {
+    background: var(--sim-primary-soft);
+    color: var(--sim-ink);
+  }
+  .screen-demand-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    margin-top: 0.6rem;
+    padding: 0.65rem 0.75rem;
+    border: 1px solid var(--sim-primary-mid);
+    border-radius: 8px;
+    background: var(--sim-primary-soft);
+    color: var(--sim-ink-soft);
+    font-size: 0.78rem;
+  }
+  .screen-demand-note i {
+    margin-top: 0.05rem;
+    color: var(--sim-primary);
+  }
+  .screen-demand-submit {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+    justify-content: center;
+    gap: 0.55rem;
+    width: 100%;
+    margin-top: 1rem;
+    padding: 0.65rem 1.2rem;
+    border: 0;
+    border-radius: 9px;
+    background: var(--sim-primary);
+    color: #fff;
+    font-size: 0.88rem;
+    font-weight: 700;
+    transition: filter var(--transition-fast), transform var(--transition-fast);
+  }
+  .screen-demand-submit:hover {
+    filter: brightness(0.94);
+    color: #fff;
+    transform: translateY(-1px);
+  }
+  .screen-demand-submit:focus-visible {
+    outline: 3px solid var(--sim-primary-mid);
+    outline-offset: 2px;
+  }
+  @media (min-width: 576px) {
+    .screen-demand-submit {
+      width: auto;
+      min-width: 220px;
+    }
   }
 
   /* ── Puce d'icône neutre pour tuiles / lignes ────────── */
@@ -539,6 +671,7 @@
     background: rgba(15,23,42,0.02);
   }
 </style>
+{% include "campaigns/includes/ecran_analyse_styles.html" %}
 {% endblock %}
 
 {% block content %}
@@ -561,6 +694,9 @@
 
       <div class="p-3">
         <form method="get" id="sim-form">
+          {% if demande_ecran_modification %}
+          <input type="hidden" name="modifier_demande" value="{{ demande_ecran_modification.uuid }}">
+          {% endif %}
 
           {# 1. Durée du spot avec sélecteurs rapides #}
           <div class="mb-3">
@@ -694,7 +830,7 @@
               <div class="screen-checklist">
                 {{ form.ecrans }}
               </div>
-              <div class="form-text" style="font-size:0.72rem;">Coche les écrans à imposer ou laisse la sélection vide pour comparer les écrans disponibles.</div>
+              <div class="form-text" style="font-size:0.72rem;">Coche les écrans à imposer ou laisse la sélection vide pour comparer les écrans actifs du parc.</div>
               {% if form.ecrans.errors %}
                 <div class="text-danger small mt-1">{{ form.ecrans.errors.0 }}</div>
               {% endif %}
@@ -751,13 +887,48 @@
           </div>
 
           {# 5. Multivisuels & Objectif de spots #}
-          <div class="row g-2 mb-3">
-            <div class="col-12 col-md-4">
+          <div class="row g-2 mb-2">
+            <div class="col-12">
               <label class="form-label small mb-1 fw-semibold text-dark">
                 <i class="bi bi-images me-1 text-primary"></i>Nb Visuels
               </label>
               {{ form.nombre_visuels }}
             </div>
+          </div>
+          <div class="row g-2 mb-2">
+            <div class="col-6">
+              <label class="form-label small mb-1 fw-semibold text-dark" for="{{ form.chiffre_affaires_cible.id_for_label }}">
+                <i class="bi bi-cash-stack me-1 text-success"></i>Chiffre d’affaires cible (FCFA)
+              </label>
+              {{ form.chiffre_affaires_cible }}
+              {% if form.chiffre_affaires_cible.errors %}<div class="text-danger small mt-1">{{ form.chiffre_affaires_cible.errors.0 }}</div>{% endif %}
+            </div>
+            <div class="col-6">
+              <label class="form-label small mb-1 fw-semibold text-dark" for="{{ form.prix_unitaire_spot.id_for_label }}">
+                <i class="bi bi-tag me-1 text-primary"></i>Prix unitaire par spot (FCFA)
+              </label>
+              {{ form.prix_unitaire_spot }}
+              {% if form.prix_unitaire_spot.errors %}<div class="text-danger small mt-1">{{ form.prix_unitaire_spot.errors.0 }}</div>{% endif %}
+            </div>
+          </div>
+          <div class="mb-3">
+            <div class="form-check form-switch">
+              <input
+                class="form-check-input"
+                type="checkbox"
+                role="switch"
+                id="id_mode_chiffre_affaires"
+                name="{{ form.mode_chiffre_affaires.html_name }}"
+                value="cible"
+                {% if form.mode_chiffre_affaires.value == "cible" %}checked{% endif %}
+              >
+              <label class="form-check-label small fw-semibold text-dark" for="id_mode_chiffre_affaires">
+                Retenir le chiffre d’affaires cible saisi
+              </label>
+            </div>
+            {% if form.mode_chiffre_affaires.errors %}<div class="text-danger small mt-1">{{ form.mode_chiffre_affaires.errors.0 }}</div>{% endif %}
+          </div>
+          <div class="row g-2 mb-3">
             <div class="col-6 col-md-4">
               <label class="form-label small mb-1 fw-semibold text-dark">
                 <i class="bi bi-bullseye me-1 text-info"></i>Spots par écran
@@ -772,7 +943,7 @@
               {{ form.nb_spots_cible_total }}
               {% if form.nb_spots_cible_total.errors %}<div class="text-danger small mt-1">{{ form.nb_spots_cible_total.errors.0 }}</div>{% endif %}
             </div>
-            <div class="col-12 form-text" style="font-size:0.7rem;">Renseignez un seul des deux objectifs. L’objectif total n’est pas multiplié par le nombre d’écrans.</div>
+            <div class="col-12 form-text" style="font-size:0.7rem;">Vous pouvez saisir directement un objectif, sans renseigner les tarifs.</div>
           </div>
 
           {# 6. Mode Propositions (Mode B) #}
@@ -881,56 +1052,6 @@
       </div>
     </div>
 
-    <form method="post" action="{% url 'demande_ecran_simulation' %}" class="sim-card p-3 mt-3">
-      {% csrf_token %}
-      <input type="hidden" name="configuration" value="{{ resultats.configuration_demande }}">
-      <input type="hidden" name="retour" value="{{ simulation_url }}">
-      <div class="d-flex align-items-center gap-2 mb-3">
-        <div class="panel-icon"><i class="bi bi-send"></i></div>
-        <div>
-          <h3 class="h6 fw-bold mb-0">Envoyer une demande de campagne écran</h3>
-          <p class="text-muted small mb-0">L’équipe vérifiera les écrans et préparera la campagne.</p>
-        </div>
-      </div>
-      <div class="row g-3">
-        {% if formulaire_demande.selection_client %}
-        <div class="col-12">
-          <label class="form-label" for="{{ formulaire_demande.client.id_for_label }}">{{ formulaire_demande.client.label }}</label>
-          {{ formulaire_demande.client }}
-          <div class="form-text">Les coordonnées seront reprises de la fiche du client sélectionné.</div>
-        </div>
-        {% else %}
-        <div class="col-md-6">
-          <label class="form-label" for="{{ formulaire_demande.nom_contact.id_for_label }}">{{ formulaire_demande.nom_contact.label }}</label>
-          {{ formulaire_demande.nom_contact }}
-        </div>
-        <div class="col-md-6">
-          <label class="form-label" for="{{ formulaire_demande.societe.id_for_label }}">{{ formulaire_demande.societe.label }}</label>
-          {{ formulaire_demande.societe }}
-        </div>
-        <div class="col-md-6">
-          <label class="form-label" for="{{ formulaire_demande.email.id_for_label }}">{{ formulaire_demande.email.label }}</label>
-          {{ formulaire_demande.email }}
-        </div>
-        <div class="col-md-6">
-          <label class="form-label" for="{{ formulaire_demande.telephone.id_for_label }}">{{ formulaire_demande.telephone.label }}</label>
-          {{ formulaire_demande.telephone }}
-        </div>
-        {% endif %}
-        <div class="col-md-6">
-          <label class="form-label" for="{{ formulaire_demande.nom_campagne.id_for_label }}">{{ formulaire_demande.nom_campagne.label }}</label>
-          {{ formulaire_demande.nom_campagne }}
-        </div>
-        <div class="col-12">
-          <label class="form-label" for="{{ formulaire_demande.message.id_for_label }}">{{ formulaire_demande.message.label }}</label>
-          {{ formulaire_demande.message }}
-        </div>
-      </div>
-      <button type="submit" class="btn-creer mt-3">
-        <i class="bi bi-send"></i><span>Envoyer la demande</span>
-      </button>
-    </form>
-
     {# 1bis. Alerte de boucle : visuels x durée vs fréquence #}
     {% if resultats.boucle.message %}
     <div class="loop-alert is-{{ resultats.boucle.niveau }}">
@@ -998,73 +1119,7 @@
       </div>
     </div>
 
-    {# 3. Calendrier de diffusion 24h & Rythme #}
-    <div class="sim-card p-3 mb-3">
-
-      {# En-tête avec tranche horaire explicite #}
-      <div class="d-flex align-items-center justify-content-between mb-3">
-        <div class="d-flex align-items-center gap-2">
-          <div class="panel-icon"><i class="bi bi-clock-fill"></i></div>
-          <div>
-            <div class="fw-bold text-dark" style="font-size:0.9rem;line-height:1.1;">Calendrier de diffusion</div>
-            <div class="text-muted" style="font-size:0.75rem;">Créneau : <strong class="text-dark">{{ resultats.tranches_val }}</strong></div>
-          </div>
-        </div>
-        <div class="text-end">
-          <div class="fw-bold text-dark" style="font-size:1.1rem;">{{ resultats.heures_tranches }}h</div>
-          <div class="text-muted" style="font-size:0.7rem;">actives / jour</div>
-        </div>
-      </div>
-
-      {# Barre chronologique 24h #}
-      <div class="timeline-24h mb-1" id="sim-timeline">
-        {% for slot in resultats.timeline_hours %}
-          <div class="timeline-hour {{ slot.cls }}" data-hour="{{ slot.h }}" title="{{ slot.title|default:slot.h }}">
-            <span>{{ slot.h }}h</span>
-          </div>
-        {% endfor %}
-      </div>
-
-      {# Légende #}
-      <div class="d-flex align-items-center gap-3 mb-3" style="font-size:0.72rem;color:#64748b;">
-        <div class="d-flex align-items-center gap-1">
-          <div style="width:12px;height:8px;border-radius:2px;background:var(--color-primary-mid);"></div>
-          <span>Diffusion active</span>
-        </div>
-        <div class="d-flex align-items-center gap-1">
-          <div style="width:12px;height:8px;border-radius:2px;background:#e2e8f0;"></div>
-          <span>Hors diffusion</span>
-        </div>
-      </div>
-
-      {# 3 indicateurs de rythme #}
-      <div class="row g-2">
-        <div class="col-4">
-          <div class="stat-tile" data-tone="primary">
-            <div class="stat-tile-label"><i class="bi bi-stopwatch me-1"></i>Fréquence</div>
-            <div class="stat-tile-value">{{ resultats.frequence_label }}</div>
-          </div>
-        </div>
-        <div class="col-4">
-          <div class="stat-tile" data-tone="success">
-            <div class="stat-tile-label"><i class="bi bi-arrow-repeat me-1"></i>Rotation / visuel</div>
-            <div class="stat-tile-value">
-              {{ resultats.rotation_visuel_str }}
-              {% if resultats.nombre_visuels > 1 %}
-                <span class="text-muted" style="font-size:0.75rem;">× {{ resultats.nombre_visuels }}</span>
-              {% endif %}
-            </div>
-          </div>
-        </div>
-        <div class="col-4">
-          <div class="stat-tile" data-tone="warning">
-            <div class="stat-tile-label"><i class="bi bi-collection-play me-1"></i>Spots / visuel</div>
-            <div class="stat-tile-value">{{ resultats.spots_par_visuel|format_number_fr }}</div>
-          </div>
-        </div>
-      </div>
-
-    </div>
+    {% include "campaigns/includes/ecran_calendrier_diffusion.html" with resultats=resultats only %}
 
     {# 4. Objectif Cible (si renseigné) : Jauge et Scénarios d'ajustement #}
     {% if resultats.nb_spots_cible %}
@@ -1293,99 +1348,7 @@
     </div>
     {% endif %}
 
-    {# 6. Détail & Taux d'Occupation par Écran #}
-    {% if resultats.details_ecrans %}
-    <div class="sim-card mb-3 overflow-hidden">
-      <div class="p-3 border-bottom d-flex flex-wrap align-items-center justify-content-between gap-2 bg-light">
-        <div class="d-flex align-items-center gap-2">
-          <i class="bi bi-display" style="color:var(--color-primary)"></i>
-          <span class="fw-bold text-dark">Impact & Saturation du Parc d'Écrans ({{ resultats.details_ecrans|length }})</span>
-        </div>
-        <div class="d-flex gap-2 small">
-          {% if resultats.taux_moyen_actuel is not None %}
-            <span class="badge bg-white text-dark border">Taux moyen actuel : <strong>{{ resultats.taux_moyen_actuel }}%</strong></span>
-            <span class="badge bg-white text-primary border border-primary-subtle">Taux moyen projeté : <strong>{{ resultats.taux_moyen_apres }}%</strong></span>
-          {% endif %}
-        </div>
-      </div>
-
-      <div class="table-responsive">
-        <table class="table table-sm table-hover mb-0 align-middle sim-table">
-          <thead>
-            <tr>
-              {% if resultats.jours_ajout and resultats.jours_ajout > 0 %}<th>Bloc</th>{% endif %}
-              <th>Code</th>
-              <th>Nom & Emplacement</th>
-              <th class="text-end">Spots / j</th>
-              <th class="text-end">Total</th>
-              <th style="min-width:130px;">Taux actuel</th>
-              <th style="min-width:130px;">Taux après</th>
-              <th class="text-center">Statut</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for d in resultats.details_ecrans %}
-            <tr class="{% if d.bloc == 'ajout' %}table-success bg-opacity-10{% endif %}">
-              {% if resultats.jours_ajout and resultats.jours_ajout > 0 %}
-              <td>
-                {% if d.bloc == 'ajout' %}
-                  <span class="badge bg-success-subtle text-success-emphasis">Bloc 2</span>
-                {% else %}
-                  <span class="badge bg-primary-subtle text-primary-emphasis">Bloc 1</span>
-                {% endif %}
-              </td>
-              {% endif %}
-              <td><code class="fw-bold" style="color:var(--color-primary); background:var(--color-primary-soft); padding:2px 6px; border-radius:4px;">{{ d.support.code }}</code></td>
-              <td>
-                <div class="fw-semibold text-dark">{{ d.support.nom }}</div>
-                <small class="text-muted">{{ d.support.ville }}{% if d.support.quartier %} · {{ d.support.quartier }}{% endif %}</small>
-              </td>
-              <td class="text-end fw-semibold">{{ d.spots_par_jour|format_number_fr }}</td>
-              <td class="text-end fw-bold text-primary">{{ d.spots_total|format_number_fr }}</td>
-              <td>
-                {% if d.taux_actuel is not None %}
-                  <div class="d-flex align-items-center gap-2">
-                    <div class="taux-progress flex-grow-1">
-                      <div class="taux-progress-bar {% if d.taux_actuel >= 85 %}bg-danger{% elif d.taux_actuel >= 60 %}bg-warning{% else %}bg-success{% endif %}"
-                           style="width:{{ d.taux_actuel }}%;"></div>
-                    </div>
-                    <span class="small fw-semibold text-muted" style="width:38px;">{{ d.taux_actuel }}%</span>
-                  </div>
-                {% else %}
-                  <span class="text-muted small">—</span>
-                {% endif %}
-              </td>
-              <td>
-                {% if d.taux_apres is not None %}
-                  <div class="d-flex align-items-center gap-2">
-                    <div class="taux-progress flex-grow-1">
-                      <div class="taux-progress-bar {% if d.taux_apres >= 100 %}bg-danger{% elif d.taux_apres >= 80 %}bg-warning{% else %}bg-success{% endif %}"
-                           style="width:{{ d.taux_apres }}%;"></div>
-                    </div>
-                    <span class="small fw-bold {% if d.taux_apres >= 100 %}text-danger{% elif d.taux_apres >= 80 %}text-warning{% else %}text-success{% endif %}" style="width:38px;">
-                      {{ d.taux_apres }}%
-                    </span>
-                  </div>
-                {% else %}
-                  <span class="text-muted small">—</span>
-                {% endif %}
-              </td>
-              <td class="text-center">
-                {% if d.peut_accueillir is None %}
-                  <span class="badge bg-secondary-subtle text-secondary rounded-pill">N/A</span>
-                {% elif d.peut_accueillir %}
-                  <span class="badge bg-success-subtle text-success-emphasis rounded-pill px-2.5 py-1"><i class="bi bi-check-circle-fill me-1"></i>Fluide</span>
-                {% else %}
-                  <span class="badge bg-danger-subtle text-danger-emphasis rounded-pill px-2.5 py-1" title="{{ d.message_dispo }}"><i class="bi bi-x-circle-fill me-1"></i>Saturé</span>
-                {% endif %}
-              </td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-    </div>
-    {% endif %}
+    {% include "campaigns/includes/ecran_impact_saturation.html" with resultats=resultats only %}
 
     {% endif %}
 
@@ -1431,7 +1394,7 @@
         <span class="badge bg-info text-white"><i class="bi bi-lightbulb-fill me-1"></i>Mode Propositions</span>
         <span class="badge bg-light text-dark border">{% if nb_spots_cible_par_ecran %}Objectif : {{ nb_spots_cible_par_ecran|format_number_fr }} spots par écran{% else %}Objectif : {{ nb_spots_cible_total_saisi|format_number_fr }} spots au total{% endif %} (±5%)</span>
       </div>
-      <div class="text-muted small">Scénarios compatibles avec les fréquences, tranches, périodes et écrans disponibles.</div>
+      <div class="text-muted small">Scénarios compatibles avec les fréquences, tranches et écrans actifs du parc.</div>
       {% if not propositions.0.dans_tolerance %}
       <div class="alert alert-warning py-2 mt-2 mb-0 small"><i class="bi bi-exclamation-triangle me-1"></i>Aucune combinaison ne tombe dans la marge de ±5 %. Voici les scénarios les plus proches ; leur écart à l’objectif est indiqué.</div>
       {% endif %}
@@ -1578,13 +1541,252 @@
     </div>
     {% endif %}
 
+    {% if resultats %}
+    <form method="post" action="{% url 'demande_ecran_simulation' %}" class="sim-card screen-demand-card" data-date-debut="{{ resultats.date_debut }}" data-date-fin="{{ resultats.date_fin }}">
+      {% csrf_token %}
+      <input type="hidden" name="configuration" value="{{ resultats.configuration_demande }}">
+      <input type="hidden" name="mode_chiffre_affaires" value="{{ resultats.mode_chiffre_affaires }}">
+      <input type="hidden" name="chiffre_affaires_cible" value="{{ form.chiffre_affaires_cible.value|default:'' }}">
+      <input type="hidden" name="retour" value="{{ simulation_url }}">
+      {% if demande_ecran_modification %}
+      <input type="hidden" name="modifier_demande" value="{{ demande_ecran_modification.uuid }}">
+      {% endif %}
+      <div class="screen-demand-head">
+        <div class="panel-icon"><i class="bi bi-send"></i></div>
+        <div>
+          <h3 class="screen-demand-title">
+            {% if demande_ecran_modification %}Modifier la demande écran {{ demande_ecran_modification.reference }}{% else %}Envoyer une demande de campagne écran{% endif %}
+          </h3>
+          <p class="screen-demand-subtitle">
+            {% if demande_ecran_modification %}Les spots seront recalculés selon les paramètres de diffusion ci-dessus.{% else %}Le chiffre d’affaires cible et le prix unitaire saisis dans les paramètres déterminent l’objectif total de spots.{% endif %}
+          </p>
+        </div>
+      </div>
+      <div class="screen-demand-body">
+        <div class="row g-3">
+          {% if formulaire_demande.selection_client %}
+          <div class="col-12">
+            <label class="form-label" for="{{ formulaire_demande.client.id_for_label }}">{{ formulaire_demande.client.label }}</label>
+            {{ formulaire_demande.client }}
+            <div class="screen-demand-note">
+              <i class="bi bi-info-circle" aria-hidden="true"></i>
+              <span>Commencez à saisir le nom pour rechercher le client. Ses coordonnées seront reprises de sa fiche.</span>
+            </div>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label" for="{{ formulaire_demande.contrat.id_for_label }}">{{ formulaire_demande.contrat.label }}</label>
+            {{ formulaire_demande.contrat }}
+            <div class="form-text">Facultatif. Si choisi, le contrat remplacera le prix par spot et le chiffre d’affaires global.</div>
+          </div>
+          {% else %}
+          <div class="col-md-6">
+            <label class="form-label" for="{{ formulaire_demande.nom_contact.id_for_label }}">{{ formulaire_demande.nom_contact.label }}</label>
+            {{ formulaire_demande.nom_contact }}
+          </div>
+          <div class="col-md-6">
+            <label class="form-label" for="{{ formulaire_demande.societe.id_for_label }}">{{ formulaire_demande.societe.label }}</label>
+            {{ formulaire_demande.societe }}
+          </div>
+          <div class="col-md-6">
+            <label class="form-label" for="{{ formulaire_demande.email.id_for_label }}">{{ formulaire_demande.email.label }}</label>
+            {{ formulaire_demande.email }}
+          </div>
+          <div class="col-md-6">
+            <label class="form-label" for="{{ formulaire_demande.telephone.id_for_label }}">{{ formulaire_demande.telephone.label }}</label>
+            {{ formulaire_demande.telephone }}
+          </div>
+          {% endif %}
+          <div class="col-md-6">
+            <label class="form-label" for="{{ formulaire_demande.nom_campagne.id_for_label }}">{{ formulaire_demande.nom_campagne.label }}</label>
+            {{ formulaire_demande.nom_campagne }}
+          </div>
+          <div class="col-12">
+            <div class="screen-demand-note mb-3">
+              <i class="bi bi-broadcast" aria-hidden="true"></i>
+              <span>Nombre de spots recalculé : <strong>{{ resultats.spots_total_tous|format_number_fr }}</strong>.</span>
+            </div>
+            {% if resultats.chiffre_affaires_estime or form.chiffre_affaires_cible.value %}
+            <div
+              class="screen-demand-note mb-3"
+              id="screen-revenue-summary"
+              data-chiffre-affaires-estime="{{ resultats.chiffre_affaires_estime|default:'' }}"
+            >
+              <i class="bi bi-calculator" aria-hidden="true"></i>
+              <span>
+                <span id="screen-revenue-summary-label">{% if resultats.mode_chiffre_affaires == "cible" %}Chiffre d’affaires cible retenu{% else %}Chiffre d’affaires estimé retenu{% endif %}</span> :
+                <strong id="screen-revenue-summary-value">{% if resultats.mode_chiffre_affaires == "cible" %}{{ form.chiffre_affaires_cible.value|format_number_fr }}{% else %}{{ resultats.chiffre_affaires_estime|format_number_fr }}{% endif %} FCFA</strong>.
+              </span>
+            </div>
+            {% endif %}
+          </div>
+          <div class="col-12">
+            <label class="form-label" for="{{ formulaire_demande.message.id_for_label }}">{{ formulaire_demande.message.label }}</label>
+            {{ formulaire_demande.message }}
+          </div>
+        </div>
+        <button type="submit" class="screen-demand-submit">
+          {% if demande_ecran_modification %}
+          <i class="bi bi-check2-circle" aria-hidden="true"></i><span>Enregistrer les modifications</span>
+          {% else %}
+          <i class="bi bi-send" aria-hidden="true"></i><span>Envoyer la demande</span>
+          {% endif %}
+        </button>
+      </div>
+    </form>
+    {% endif %}
+
   </div>
 </div>
 {% endblock %}
 
 {% block extra_js %}
+{% if formulaire_demande.selection_client %}
+<script src="https://cdn.jsdelivr.net/npm/tom-select@2.4.3/dist/js/tom-select.complete.min.js"></script>
+{% endif %}
 <script>
 document.addEventListener('DOMContentLoaded', function () {
+
+  const modeChiffreAffairesSwitch = document.getElementById('id_mode_chiffre_affaires');
+  const modeChiffreAffairesDemande = document.querySelector(
+    '.screen-demand-card input[name="mode_chiffre_affaires"]'
+  );
+  const chiffreAffairesCibleInput = document.getElementById('id_chiffre_affaires_cible');
+  const chiffreAffairesCibleDemande = document.querySelector(
+    '.screen-demand-card input[name="chiffre_affaires_cible"]'
+  );
+  const revenueSummary = document.getElementById('screen-revenue-summary');
+  const revenueSummaryLabel = document.getElementById('screen-revenue-summary-label');
+  const revenueSummaryValue = document.getElementById('screen-revenue-summary-value');
+  function updateRevenueSummary() {
+    if (!modeChiffreAffairesSwitch || !revenueSummary || !revenueSummaryLabel || !revenueSummaryValue) return;
+    const useTarget = modeChiffreAffairesSwitch.checked;
+    const amount = useTarget
+      ? (chiffreAffairesCibleInput ? chiffreAffairesCibleInput.value : '')
+      : revenueSummary.dataset.chiffreAffairesEstime;
+    revenueSummaryLabel.textContent = useTarget
+      ? 'Chiffre d’affaires cible retenu'
+      : 'Chiffre d’affaires estimé retenu';
+    const numericAmount = Number(amount);
+    revenueSummaryValue.textContent = Number.isFinite(numericAmount)
+      ? new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 }).format(numericAmount) + ' FCFA'
+      : '—';
+  }
+  if (modeChiffreAffairesSwitch && modeChiffreAffairesDemande) {
+    modeChiffreAffairesSwitch.addEventListener('change', function () {
+      modeChiffreAffairesDemande.value = this.checked ? 'cible' : 'estime';
+      updateRevenueSummary();
+      updateObjectifFromTarification();
+    });
+  }
+  if (chiffreAffairesCibleInput) {
+    chiffreAffairesCibleInput.addEventListener('input', function () {
+      if (chiffreAffairesCibleDemande) {
+        chiffreAffairesCibleDemande.value = this.value;
+      }
+      updateRevenueSummary();
+    });
+  }
+  updateRevenueSummary();
+
+  {% if formulaire_demande.selection_client %}
+  const clientSelect = document.getElementById('id_client');
+  const contratSelect = document.getElementById('id_contrat');
+  if (clientSelect && typeof TomSelect !== 'undefined' && !clientSelect.tomselect) {
+    new TomSelect(clientSelect, {
+      create: false,
+      maxItems: 1,
+      allowEmptyOption: true,
+      openOnFocus: true,
+      closeAfterSelect: true,
+      hideSelected: false,
+      placeholder: clientSelect.dataset.searchPlaceholder,
+      searchField: ['text'],
+      sortField: [{ field: '$order', direction: 'asc' }]
+    });
+  }
+  if (clientSelect && contratSelect) {
+    const demandeForm = contratSelect.closest('form');
+    const endpointTemplate = "{% url 'get_client_contrats' 0 %}";
+    const chargerContrats = function (clientId, contratActuelId) {
+      contratSelect.replaceChildren(new Option('— Sélectionner un client d’abord —', ''));
+      if (!clientId) return;
+
+      const endpoint = endpointTemplate.replace(/0\/$/, encodeURIComponent(clientId) + '/');
+      const params = new URLSearchParams();
+      if (demandeForm.dataset.dateDebut) params.set('date_debut', demandeForm.dataset.dateDebut);
+      if (demandeForm.dataset.dateFin) params.set('date_fin', demandeForm.dataset.dateFin);
+      contratSelect.replaceChildren(new Option('Chargement des contrats…', ''));
+      fetch(endpoint + (params.toString() ? '?' + params.toString() : ''))
+        .then(function (response) {
+          if (!response.ok) throw new Error('Contrats indisponibles');
+          return response.json();
+        })
+        .then(function (contrats) {
+          contratSelect.replaceChildren(new Option('— Aucun contrat —', ''));
+          if (!contrats.length) {
+            const aucunContrat = new Option('Aucun contrat actif pour cette période', '');
+            aucunContrat.disabled = true;
+            contratSelect.add(aucunContrat);
+            return;
+          }
+          contrats.forEach(function (contrat) {
+            const label = (contrat.reference ? contrat.reference + ' — ' : '')
+              + (contrat.nom || 'Contrat') + ' (' + contrat.dates + ')';
+            const option = new Option(label, contrat.id);
+            option.selected = String(contrat.id) === String(contratActuelId || '');
+            contratSelect.add(option);
+          });
+        })
+        .catch(function () {
+          contratSelect.replaceChildren(new Option('Erreur de chargement des contrats', ''));
+        });
+    };
+
+    clientSelect.addEventListener('change', function () {
+      chargerContrats(this.value, '');
+    });
+    chargerContrats(clientSelect.value, contratSelect.value);
+  }
+  {% endif %}
+
+  const chiffreAffairesInput = document.getElementById('id_chiffre_affaires_cible');
+  const prixUnitaireInput = document.getElementById('id_prix_unitaire_spot');
+  const objectifParEcranTarifInput = document.getElementById('id_nb_spots_cible');
+  const objectifTotalTarifInput = document.getElementById('id_nb_spots_cible_total');
+  let objectifTotalCalcule = false;
+
+  function updateObjectifFromTarification() {
+    if (!chiffreAffairesInput || !prixUnitaireInput || !objectifTotalTarifInput) return;
+    if (modeChiffreAffairesSwitch && modeChiffreAffairesSwitch.checked) {
+      objectifTotalTarifInput.readOnly = false;
+      if (objectifTotalCalcule) {
+        objectifTotalTarifInput.value = '';
+        objectifTotalCalcule = false;
+      }
+      return;
+    }
+    const chiffreAffaires = Number(chiffreAffairesInput.value);
+    const prixUnitaire = Number(prixUnitaireInput.value);
+    const tarificationComplete = chiffreAffaires > 0 && prixUnitaire > 0;
+
+    if (!tarificationComplete) {
+      objectifTotalTarifInput.readOnly = false;
+      if (objectifTotalCalcule) {
+        objectifTotalTarifInput.value = '';
+        objectifTotalCalcule = false;
+      }
+      return;
+    }
+
+    if (objectifParEcranTarifInput) objectifParEcranTarifInput.value = '';
+    objectifTotalTarifInput.value = String(Math.floor(chiffreAffaires / prixUnitaire));
+    objectifTotalTarifInput.readOnly = true;
+    objectifTotalCalcule = true;
+  }
+  [chiffreAffairesInput, prixUnitaireInput]
+    .filter(Boolean)
+    .forEach(input => input.addEventListener('input', updateObjectifFromTarification));
+  updateObjectifFromTarification();
 
   // 1. Initialisation des Pills de durée de spot
   const dureeSelect = document.getElementById('id_duree_passage');

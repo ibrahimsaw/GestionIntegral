@@ -86,6 +86,7 @@ class GetClientContratsView(StaffRequiredMixin, View):
             {
                 'id': c.pk,
                 'nom': c.nom,
+                'reference': c.reference,
                 'dates': f"{c.date_debut.strftime('%d/%m/%Y')} → {c.date_fin.strftime('%d/%m/%Y')}"
             }
             for c in qs
@@ -5372,6 +5373,16 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
                 **self.tarification_demande['initial'],
             })
             if demande_ecran:
+                contrat_ecran_id = configuration_ecran.get("contrat_id") or (
+                    demande.campagne.contrat_id if demande.campagne_id else None
+                )
+                mode_chiffre_affaires = configuration_ecran.get("mode_chiffre_affaires")
+                if mode_chiffre_affaires not in {"cible", "estime"}:
+                    mode_chiffre_affaires = (
+                        "cible"
+                        if configuration_ecran.get("prix_global") is not None
+                        else "estime"
+                    )
                 initial.update({
                     'date_debut': datetime.strptime(configuration_ecran['date_debut'], '%Y-%m-%d').date(),
                     'date_fin': datetime.strptime(configuration_ecran['date_fin'], '%Y-%m-%d').date(),
@@ -5379,7 +5390,18 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
                     'frequence': configuration_ecran['frequence'],
                     'nombre_visuels': configuration_ecran['nombre_visuels'],
                     'tranches_horaires': configuration_ecran['tranches_horaires'],
-                    'prix': 0,
+                    'contrat': contrat_ecran_id or '',
+                    'prix_global': (
+                        None
+                        if contrat_ecran_id or mode_chiffre_affaires != "cible"
+                        else configuration_ecran.get('prix_global')
+                        or configuration_ecran.get('chiffre_affaires_cible')
+                    ),
+                    'prix': (
+                        None
+                        if contrat_ecran_id or mode_chiffre_affaires == "cible"
+                        else configuration_ecran.get('prix_unitaire_spot')
+                    ),
                     'prix_affichage': 0,
                     'prix_impression': 0,
                 })
@@ -5401,7 +5423,7 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
         for field in (
             'nom', 'date_debut', 'date_fin', 'type_support',
             'duree_passage', 'frequence', 'nombre_visuels',
-            'tranches_horaires',
+            'tranches_horaires', 'prix', 'prix_global',
         ):
             if demande and field not in ('nom', 'date_debut', 'date_fin'):
                 continue
@@ -5434,9 +5456,13 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
                 demande = demande_verrouillee
         if demande:
             demande_ecran = bool(demande.configuration_ecran)
-            demande_inutilisable = not (demande.peut_etre_traitee or demande.est_validee)
             if is_create and demande.campagne_id:
-                demande_inutilisable = True
+                form.add_error(
+                    None,
+                    'Une campagne est déjà associée à cette demande. Consultez la campagne existante dans l’étape « Campagne » du dossier.',
+                )
+                return self.form_invalid(form)
+            demande_inutilisable = not (demande.peut_etre_traitee or demande.est_validee)
             if not demande_ecran:
                 demande_inutilisable = demande_inutilisable or bool(
                     demande.panneau_confrere
@@ -5529,48 +5555,33 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
 
         if is_create and form.cleaned_data.get('type_support') == 'ecran':
             configuration_ecran = demande.configuration_ecran if demande and demande.configuration_ecran else {}
-            if configuration_ecran:
-                from .simulation_view import _valider_configuration_demande
-
-                try:
-                    _valider_configuration_demande(configuration_ecran)
-                except (KeyError, TypeError, ValueError, ValidationError) as exc:
-                    form.add_error(
-                        None,
-                        f"Configuration écran non valide : {exc}",
-                    )
-                    return self.form_invalid(form)
-            else:
+            supports_principaux = configuration_ecran.get('supports')
+            supports_bloc2 = configuration_ecran.get('supports_bloc2')
+            if supports_principaux is None:
                 supports_principaux = [
                     int(value)
                     for value in self.request.GET.get('supports', '').split(',')
                     if value.isdigit()
                 ]
+            if supports_bloc2 is None:
                 supports_bloc2 = [
                     int(value)
                     for value in self.request.GET.get('supports_bloc2', '').split(',')
                     if value.isdigit()
                 ]
-                ids_ecrans = set(supports_principaux) | set(supports_bloc2)
-                if ids_ecrans:
-                    supports_actifs = Support.objects.filter(
-                        pk__in=ids_ecrans,
-                        type_support=Support.TYPE_ECRAN,
-                        actif=True,
-                    )
-                    from .simulation_view import _supports_ecran_disponibles
+            ids_ecrans = set(supports_principaux) | set(supports_bloc2)
+            if ids_ecrans:
+                from .simulation_view import _supports_ecran_operationnels
 
-                    disponibles = _supports_ecran_disponibles(
-                        form.cleaned_data['date_debut'],
-                        form.cleaned_data['date_fin'],
+                ids_operationnels = {
+                    support.pk for support in _supports_ecran_operationnels(ids_ecrans)
+                }
+                if ids_operationnels != ids_ecrans:
+                    form.add_error(
+                        None,
+                        "Un ou plusieurs écrans sélectionnés ne sont plus opérationnels. Relancez la simulation.",
                     )
-                    ids_disponibles = {support.pk for support in disponibles}
-                    if supports_actifs.count() != len(ids_ecrans) or not ids_ecrans.issubset(ids_disponibles):
-                        form.add_error(
-                            None,
-                            "Un ou plusieurs écrans sélectionnés ne sont plus disponibles sur cette période. Relancez la simulation.",
-                        )
-                        return self.form_invalid(form)
+                    return self.form_invalid(form)
         
         if is_create:
             form.instance.created_by = self.request.user
@@ -8787,6 +8798,28 @@ class DemandeDetailView(LoginRequiredMixin, View):
             'confreres_lignes': lignes_recap_confreres(demande.panneaux_confreres, demande.tarifs_pour_transfert),
             'tarification': recap_tarification_demande(demande),
         }
+        contrat_selectionne_id = (demande.configuration_ecran or {}).get('contrat_id')
+        context['contrat_selectionne'] = (
+            Contrat.objects.filter(pk=contrat_selectionne_id).first()
+            if contrat_selectionne_id else None
+        )
+        if demande.configuration_ecran:
+            from .simulation_view import construire_resultats_demande_ecran
+
+            try:
+                context['resultats_ecran'] = construire_resultats_demande_ecran(
+                    demande.configuration_ecran
+                )
+            except ValidationError as exc:
+                logger.warning(
+                    "Impossible de calculer l'analyse écran de la demande %s : %s",
+                    demande.reference,
+                    exc,
+                )
+                context['erreur_resultats_ecran'] = (
+                    "L'analyse de diffusion ne peut pas être affichée : "
+                    + " ".join(exc.messages)
+                )
         context['reservations_client_periode'] = reservations_client_pendant_demande(demande)
         context['peut_modifier_demande'] = (
             request.user.is_staff_regie_role and demande.peut_modifier_emplacements
@@ -8871,6 +8904,81 @@ class DemandeModifierView(StaffRequiredMixin, View):
         if not demande.peut_modifier_emplacements:
             messages.error(request, "Cette demande ne peut plus être modifiée.")
             return redirect('demande_detail', uuid=uuid)
+        if demande.configuration_ecran:
+            configuration = demande.configuration_ecran
+            try:
+                date_debut = datetime.strptime(
+                    configuration['date_debut'], '%Y-%m-%d'
+                ).date()
+                date_fin_principale = datetime.strptime(
+                    configuration.get('date_fin_principal') or configuration['date_fin'],
+                    '%Y-%m-%d',
+                ).date()
+            except (KeyError, TypeError, ValueError):
+                messages.error(request, "La configuration écran est invalide et ne peut pas être modifiée.")
+                return redirect('demande_detail', uuid=uuid)
+
+            supports_principaux = configuration.get('supports') or list(
+                demande.supports_souhaites.values_list('pk', flat=True)
+            )
+            parametres = [
+                ('duree_passage', configuration.get('duree_passage', 10)),
+                ('date_debut', date_debut.isoformat()),
+                ('nb_jours', (date_fin_principale - date_debut).days + 1),
+                ('frequence', configuration.get('frequence', 120)),
+                ('tranches_horaires', configuration.get('tranches_horaires', '08:00-20:00')),
+                ('nombre_visuels', configuration.get('nombre_visuels', 1)),
+                ('modifier_demande', str(demande.uuid)),
+            ]
+            campagne = demande.campagne if demande.campagne_id else None
+            chiffre_affaires_cible = configuration.get('chiffre_affaires_cible')
+            prix_unitaire_spot = configuration.get('prix_unitaire_spot')
+            if campagne and campagne.contrat_id:
+                chiffre_affaires_cible = None
+                prix_unitaire_spot = None
+                mode_chiffre_affaires = 'estime'
+            else:
+                mode_chiffre_affaires = configuration.get('mode_chiffre_affaires')
+                if mode_chiffre_affaires not in {'cible', 'estime'}:
+                    mode_chiffre_affaires = (
+                        'cible'
+                        if configuration.get('prix_global') is not None
+                        or (campagne and campagne.prix_global is not None)
+                        else 'estime'
+                    )
+                if mode_chiffre_affaires == 'cible':
+                    chiffre_affaires_cible = (
+                        chiffre_affaires_cible
+                        or configuration.get('prix_global')
+                        or (campagne.prix_global if campagne else None)
+                    )
+                    prix_unitaire_spot = configuration.get('prix_unitaire_spot')
+            if (
+                not (campagne and campagne.contrat_id)
+                and mode_chiffre_affaires == 'estime'
+                and campagne and campagne.prix
+            ):
+                prix_unitaire_spot = campagne.prix
+            parametres.append(('mode_chiffre_affaires', mode_chiffre_affaires))
+            if chiffre_affaires_cible is not None and not (campagne and campagne.contrat_id):
+                parametres.append(('chiffre_affaires_cible', chiffre_affaires_cible))
+            if prix_unitaire_spot is not None and not (campagne and campagne.contrat_id):
+                parametres.append(('prix_unitaire_spot', prix_unitaire_spot))
+            parametres.extend(('ecrans', support_id) for support_id in supports_principaux)
+            jours_ajout = int(configuration.get('jours_ajout') or 0)
+            if jours_ajout:
+                parametres.extend([
+                    ('jours_ajout', jours_ajout),
+                    ('frequence_jours_ajout', configuration.get('frequence_ajout', 120)),
+                    ('tranches_horaires_jours_ajout', configuration.get('tranches_ajout', '')),
+                ])
+                supports_ajout = configuration.get('supports_bloc2') or []
+                parametres.extend(
+                    ('ecrans_jours_ajout', support_id)
+                    for support_id in supports_ajout
+                )
+            return redirect(f"{reverse('simulation_ecran')}?{urlencode(parametres)}")
+
         request.session[StaffDemandeWizardBase.session_edit_key] = str(demande.uuid)
         request.session[StaffDemandeWizardBase.session_tarif_mensuel_key] = demande.tarif_mensuel_demande
         request.session[StaffDemandeWizardBase.session_faces_key] = list(

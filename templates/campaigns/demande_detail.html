@@ -52,7 +52,10 @@
   {% endif %}
 {% endblock contentbouton %}
 
-{% block extra_head %}{% include 'partials/fiche_demande_reservation_styles.html' %}{% endblock %}
+{% block extra_head %}
+  {% include 'partials/fiche_demande_reservation_styles.html' %}
+  {% include 'campaigns/includes/ecran_analyse_styles.html' %}
+{% endblock %}
 
 {% block content %}
 <div class="demande-recap demande-detail-page dr-st-{{ demande.statut }}">
@@ -117,7 +120,9 @@
     {# ═════════ Colonne principale ═════════ #}
     <div>
 
-      {% include "partials/demande_emplacements.html" %}
+      {% if not demande.configuration_ecran %}
+        {% include "partials/demande_emplacements.html" %}
+      {% endif %}
 
       <section class="dr-panel">
         <div class="dr-panel-head">
@@ -159,6 +164,19 @@
           {% endif %}
         </div>
       </section>
+      {% endif %}
+
+      {% if demande.configuration_ecran %}
+        {% include "campaigns/includes/ecran_tarification.html" with demande=demande contrat_selectionne=contrat_dossier user=user only %}
+      {% endif %}
+
+      {% if resultats_ecran %}
+        {% include "campaigns/includes/ecran_calendrier_diffusion.html" with resultats=resultats_ecran only %}
+        {% include "campaigns/includes/ecran_impact_saturation.html" with resultats=resultats_ecran only %}
+      {% elif erreur_resultats_ecran %}
+      <div class="dr-warn" role="status">
+        <i class="bi bi-exclamation-triangle"></i><span>{{ erreur_resultats_ecran }}</span>
+      </div>
       {% endif %}
 
       {% include "campaigns/includes/tarification_villes.html" %}
@@ -272,7 +290,7 @@
         {% endif %}
       </section>
 
-      {% if user.is_staff_regie_role and demande.statut != 'validee' and demande.statut != 'refusee' %}
+      {% if user.is_staff_regie_role and not demande.configuration_ecran and demande.statut != 'validee' and demande.statut != 'refusee' %}
       <section class="dr-panel" id="blocage-temporaire">
         <div class="dr-panel-head">
           <div class="dr-panel-heading">

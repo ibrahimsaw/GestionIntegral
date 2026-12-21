@@ -724,6 +724,7 @@ class ScreenDemandFlowTests(TestCase):
         self.assertContains(response, 'aria-label="Demande écran"')
         self.assertContains(response, "dl-avatar dl-type-panneau")
         self.assertContains(response, 'aria-label="Demande panneau"')
+        self.assertContains(response, "panneaux")
 
     def test_customer_demand_detail_hides_duplicate_screen_list(self):
         demande = self.create_screen_demand()

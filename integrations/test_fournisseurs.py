@@ -10,7 +10,7 @@ from django.urls import reverse
 
 from campaigns.models import Client, DemandeReservation
 from campaigns.exploitation_models import Prestataire
-from inventory.models import Confrere
+from inventory.models import Confrere, Support
 from .fournisseurs import synchroniser, rapprocher
 from .api import DolibarrError
 from .models import TiersSynchronise, ClientDolibarr
@@ -86,6 +86,39 @@ class FournisseurIntegrationTests(TestCase):
         sig = hmac.new(b"x"*40, f"{stamp}:{d.reference}".encode(), hashlib.sha256).hexdigest()
         return self.client.get(reverse("dolibarr:demande_api", args=[d.reference]), secure=True,
                                HTTP_X_GI_TIME=stamp, HTTP_X_GI_SIGNATURE=sig)
+
+    def demande_ecran(self):
+        d = self.demande()
+        ecrans = [Support.objects.create(nom=nom, code=nom, type_support="ecran",
+                                        latitude=12, longitude=-1) for nom in ("LED1", "LED2")]
+        d.supports_souhaites.set(ecrans)
+        d.panneau_confrere = {}
+        d.configuration_ecran = dict(supports=[s.pk for s in ecrans], nombre_spots=500,
+                                     duree_passage=15, frequence=120, tranches_horaires="08:00-18:00",
+                                     prix_unitaire_spot="12.50", chiffre_affaires_estime="6250.00")
+        d.save()
+        return d
+
+    def test_ecran_tarif_spot_et_forfait(self):
+        d = self.demande_ecran()
+        data = self.lire(d).json()
+        ligne, = data["lignes"]
+        self.assertEqual((ligne["quantite"], ligne["pu_ht"], data["total_ht"]), (500, "12.50", "6250.00"))
+        self.assertIn("LED2", ligne["description"])
+        d.configuration_ecran.update(prix_global="6000.00", mode_chiffre_affaires="cible")
+        d.save()
+        data = self.lire(d).json()
+        ligne, = data["lignes"]
+        self.assertEqual((ligne["quantite"], ligne["pu_ht"], data["total_ht"]), (1, "6000.00", "6000.00"))
+
+    def test_ecran_montant_incoherent_ou_contrat(self):
+        d = self.demande_ecran()
+        d.configuration_ecran["nombre_spots"] = 501
+        d.save()
+        self.assertEqual(self.lire(d).status_code, 422)
+        d.configuration_ecran["contrat_id"] = 1
+        d.save()
+        self.assertContains(self.lire(d), "contrat", status_code=422)
 
     def test_tarifs(self):
         d = self.demande()

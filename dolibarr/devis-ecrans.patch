@@ -1,0 +1,164 @@
+diff --git a/integrations/demandes.py b/integrations/demandes.py
+index e53170c..8c0d86f 100644
+--- a/integrations/demandes.py
++++ b/integrations/demandes.py
+@@ -16,6 +16,51 @@ from .api import DolibarrError, configuration
+ from .models import ClientDolibarr, TiersSynchronise
+ 
+ 
++def ligne_ecran(demande):
++    from campaigns.exploitation_views import montant_client_dossier
++
++    config = demande.configuration_ecran
++    campagne = demande.campagne
++    if not isinstance(config, dict):
++        raise DolibarrError("Configuration écran invalide.")
++    if config.get("contrat_id") or (campagne and campagne.contrat_id):
++        raise DolibarrError("Diffusion couverte par un contrat. Vérifiez la facturation du contrat.")
++    if demande.faces_souhaitees.exists() or demande.panneaux_confreres:
++        raise DolibarrError("Demande mixte : vérifiez les prestations écran et panneaux.")
++    ecrans = list(demande.supports_souhaites.order_by("code"))
++    ids = {int(pk) for pk in config.get("supports", []) + config.get("supports_bloc2", [])}
++    if (not ecrans or any(s.type_support != "ecran" for s in ecrans)
++            or ids != {s.pk for s in ecrans} or (campagne and campagne.type_support != "ecran")):
++        raise DolibarrError("Vérifiez les écrans sélectionnés dans la demande.")
++
++    total = montant_client_dossier(demande)
++    if total is None or not total.is_finite() or total <= 0:
++        raise DolibarrError("Renseignez un tarif de diffusion écran dans GestionIntegral.")
++    forfait = config.get("prix_global")
++    prix = config.get("prix_unitaire_spot")
++    spots = config.get("nombre_spots")
++    if campagne and campagne.prix_global is not None:
++        forfait = campagne.prix_global
++    elif campagne and campagne.prix:
++        forfait = None
++        prix = campagne.prix
++        spots = campagne.calculer_nombre_spots()
++    if not str(spots).isdigit() or int(spots) <= 0:
++        raise DolibarrError("Nombre de spots manquant ou nul. Vérifiez la simulation écran.")
++    spots = int(spots)
++    libelle = "Diffusion écran · " + ", ".join(f"{s.code} ({s.nom})" for s in ecrans)
++    libelle += f" · {spots} spots de {config['duree_passage']} s"
++    libelle += f" · toutes les {config['frequence']} s · {config['tranches_horaires']}"
++    if config.get("jours_ajout"):
++        libelle += (f" · complément de {config['jours_ajout']} j"
++                    f" toutes les {config['frequence_ajout']} s · {config['tranches_ajout']}")
++    if forfait not in (None, ""):
++        return libelle + " · forfait", 1, Decimal(str(forfait)), total
++    if not prix:
++        raise DolibarrError("Prix par spot absent. Complétez la tarification écran.")
++    return libelle, spots, Decimal(str(prix)), total
++
++
+ def donnees_demande(demande, source):
+     if demande.statut not in ("en_cours", "validee"):
+         raise DolibarrError("La demande doit être en cours de traitement ou validée.")
+@@ -28,9 +73,6 @@ def donnees_demande(demande, source):
+                                              est_client=True, actif=True).first()
+     if not tiers:
+         raise DolibarrError("Client absent ou inactif. Synchronisez l’annuaire.")
+-    if demande.supports_souhaites.exists():
+-        raise DolibarrError("Supports sans tarification par face. Vérifiez les prestations manuellement.")
+-    recap = recap_tarification_demande(demande, inclure_tarifs_vides=True)
+     lignes = []
+     def ajouter(libelle, quantite, prix):
+         prix = Decimal(str(prix))
+@@ -39,6 +81,26 @@ def donnees_demande(demande, source):
+         lignes.append(dict(description=libelle, quantite=quantite, pu_ht=str(prix),
+                            total_ht=str(prix * quantite)))
+ 
++    if demande.configuration_ecran:
++        libelle, quantite, prix, total = ligne_ecran(demande)
++        ajouter(libelle, quantite, prix)
++    else:
++        if demande.supports_souhaites.exists():
++            raise DolibarrError("Supports sans tarification par face. Vérifiez les prestations manuellement.")
++        total = ajouter_panneaux(demande, ajouter)
++    if total <= 0 or sum(Decimal(l["total_ht"]) for l in lignes) != total:
++        raise DolibarrError("Total HT nul ou incohérent. Vérifiez les tarifs.")
++    tva = Decimal(settings.GI_TVA.replace(",", "."))
++    if not tva.is_finite() or not 0 <= tva <= 100:
++        raise DolibarrError("Taux de TVA invalide.")
++    return dict(reference=demande.reference, client_id=tiers.dolibarr_id, client=tiers.nom,
++                code_client=tiers.code_client, campagne=demande.nom_campagne,
++                debut=demande.date_debut_souhaitee.isoformat(), fin=demande.date_fin_souhaitee.isoformat(),
++                lignes=lignes, total_ht=str(total), tva=str(tva))
++
++
++def ajouter_panneaux(demande, ajouter):
++    recap = recap_tarification_demande(demande, inclure_tarifs_vides=True)
+     coefficient = demande.coefficient_tarification
+     for ligne in recap["tarifs_lignes"]:
+         if ligne["prix"] is None or ligne["prix"] <= 0:
+@@ -57,16 +119,7 @@ def donnees_demande(demande, source):
+                 ajouter(f"{titre} · {detail}", ligne["quantite"], ligne[cle])
+         for item in ligne["impressions"]:
+             ajouter(f"Impression {item['label']} · {detail}", item["quantite"], item["prix"])
+-    total = recap["total_estimatif"]
+-    if total <= 0 or sum(Decimal(l["total_ht"]) for l in lignes) != total:
+-        raise DolibarrError("Total HT nul ou incohérent. Vérifiez les tarifs.")
+-    tva = Decimal(settings.GI_TVA.replace(",", "."))
+-    if not tva.is_finite() or not 0 <= tva <= 100:
+-        raise DolibarrError("Taux de TVA invalide.")
+-    return dict(reference=demande.reference, client_id=tiers.dolibarr_id, client=tiers.nom,
+-                code_client=tiers.code_client, campagne=demande.nom_campagne,
+-                debut=demande.date_debut_souhaitee.isoformat(), fin=demande.date_fin_souhaitee.isoformat(),
+-                lignes=lignes, total_ht=str(total), tva=str(tva))
++    return recap["total_estimatif"]
+ 
+ 
+ @require_GET
+diff --git a/integrations/test_fournisseurs.py b/integrations/test_fournisseurs.py
+index e1ca4de..9f93c7a 100644
+--- a/integrations/test_fournisseurs.py
++++ b/integrations/test_fournisseurs.py
+@@ -10,7 +10,7 @@ from django.urls import reverse
+ 
+ from campaigns.models import Client, DemandeReservation
+ from campaigns.exploitation_models import Prestataire
+-from inventory.models import Confrere
++from inventory.models import Confrere, Support
+ from .fournisseurs import synchroniser, rapprocher
+ from .api import DolibarrError
+ from .models import TiersSynchronise, ClientDolibarr
+@@ -87,6 +87,39 @@ class FournisseurIntegrationTests(TestCase):
+         return self.client.get(reverse("dolibarr:demande_api", args=[d.reference]), secure=True,
+                                HTTP_X_GI_TIME=stamp, HTTP_X_GI_SIGNATURE=sig)
+ 
++    def demande_ecran(self):
++        d = self.demande()
++        ecrans = [Support.objects.create(nom=nom, code=nom, type_support="ecran",
++                                        latitude=12, longitude=-1) for nom in ("LED1", "LED2")]
++        d.supports_souhaites.set(ecrans)
++        d.panneau_confrere = {}
++        d.configuration_ecran = dict(supports=[s.pk for s in ecrans], nombre_spots=500,
++                                     duree_passage=15, frequence=120, tranches_horaires="08:00-18:00",
++                                     prix_unitaire_spot="12.50", chiffre_affaires_estime="6250.00")
++        d.save()
++        return d
++
++    def test_ecran_tarif_spot_et_forfait(self):
++        d = self.demande_ecran()
++        data = self.lire(d).json()
++        ligne, = data["lignes"]
++        self.assertEqual((ligne["quantite"], ligne["pu_ht"], data["total_ht"]), (500, "12.50", "6250.00"))
++        self.assertIn("LED2", ligne["description"])
++        d.configuration_ecran.update(prix_global="6000.00", mode_chiffre_affaires="cible")
++        d.save()
++        data = self.lire(d).json()
++        ligne, = data["lignes"]
++        self.assertEqual((ligne["quantite"], ligne["pu_ht"], data["total_ht"]), (1, "6000.00", "6000.00"))
++
++    def test_ecran_montant_incoherent_ou_contrat(self):
++        d = self.demande_ecran()
++        d.configuration_ecran["nombre_spots"] = 501
++        d.save()
++        self.assertEqual(self.lire(d).status_code, 422)
++        d.configuration_ecran["contrat_id"] = 1
++        d.save()
++        self.assertContains(self.lire(d), "contrat", status_code=422)
++
+     def test_tarifs(self):
+         d = self.demande()
+         r = self.lire(d)

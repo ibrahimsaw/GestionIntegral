@@ -10,6 +10,7 @@ from django.contrib.auth import get_user_model
 from django.urls import reverse
 from pypdf import PdfReader
 
+from branding.models import BrandingDevis
 from campaigns.models import (
     Campagne,
     Client,
@@ -34,6 +35,57 @@ from planning.models import LogDiffusion
 
 
 class LedDashboardDataTests(TestCase):
+    def test_dashboard_lists_branding_quotes_for_staff(self):
+        client = Client.objects.create(
+            nom='Client devis branding',
+            telephone='00000000',
+            email='branding-dashboard@example.com',
+        )
+        devis = BrandingDevis.objects.create(
+            client=client,
+            date_validite=timezone.localdate(),
+        )
+        user = get_user_model().objects.create_user(
+            username='branding-dashboard-admin',
+            password='test-password',
+            role='admin',
+        )
+        self.client.force_login(user)
+        cache.clear()
+
+        response = self.client.get(reverse('dashboard'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['branding_devis_count'], 1)
+        self.assertEqual(response.context['branding_devis'], [devis])
+        self.assertContains(response, devis.reference)
+        self.assertContains(response, 'ne sont donc pas filtrés par le périmètre sélectionné')
+
+    def test_dashboard_hides_branding_quotes_from_technicians(self):
+        client = Client.objects.create(
+            nom='Client devis privé',
+            telephone='00000000',
+            email='branding-private@example.com',
+        )
+        devis = BrandingDevis.objects.create(
+            client=client,
+            date_validite=timezone.localdate(),
+        )
+        user = get_user_model().objects.create_user(
+            username='branding-dashboard-technician',
+            password='test-password',
+            role='technicien',
+        )
+        self.client.force_login(user)
+        cache.clear()
+
+        response = self.client.get(reverse('dashboard'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['branding_devis'], [])
+        self.assertNotContains(response, devis.reference)
+        self.assertNotContains(response, 'data-target="cat-branding"')
+
     def test_dashboard_counts_distinct_supports_for_total_and_occupied_faces(self):
         today = timezone.localdate()
         client = Client.objects.create(

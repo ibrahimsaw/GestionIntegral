@@ -1177,8 +1177,8 @@ class ScreenDemandFlowTests(TestCase):
         )
         self.assertNotContains(campagne_page, 'id="reservations"')
         self.assertNotContains(campagne_page, 'id="impression"')
-        self.assertNotContains(campagne_page, "Commander une pose")
-        self.assertNotContains(campagne_page, "Commander une impression")
+        self.assertNotContains(campagne_page, "Fiche de pose")
+        self.assertNotContains(campagne_page, "Fiche d’impression")
 
         campagne.statut = Campagne.STATUT_TERMINEE
         campagne.save(update_fields=["statut"])

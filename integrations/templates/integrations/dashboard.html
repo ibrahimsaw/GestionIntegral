@@ -35,16 +35,16 @@
       <div class="dolibarr-panel-heading dl-card-head">
         <div>
           <span class="dolibarr-eyebrow">Préparation de facture</span>
-          <h2 id="dolibarr-request-title">Vérifier une demande avant import</h2>
-          <p>Consultez les lignes hors taxes à partir de la référence de la demande.</p>
+          <h2 id="dolibarr-request-title">Vérifier une demande ou une fiche avant import</h2>
+          <p>Demandes et branding pour les clients, fiches d’impression, de pose ou de maintenance pour les fournisseurs.</p>
         </div>
         <span class="dolibarr-heading-icon" aria-hidden="true"><i class="bi bi-file-earmark-spreadsheet"></i></span>
       </div>
       <form method="get" class="dolibarr-demand-search">
         <label class="dolibarr-search-field">
-          <span class="visually-hidden">Référence de la demande</span>
+          <span class="visually-hidden">Référence de la demande ou de la fiche</span>
           <i class="bi bi-hash" aria-hidden="true"></i>
-          <input class="form-control" name="demande" value="{{ reference }}" placeholder="Ex. DEM-2026-A3F9K2" required maxlength="50">
+          <input class="form-control" name="demande" value="{{ reference }}" placeholder="DEM-…, BRD/…, BC-… ou BC-MAINT-…" required maxlength="50">
         </label>
         <button class="btn btn-primary" type="submit"><i class="bi bi-search me-2" aria-hidden="true"></i>Voir les lignes HT</button>
       </form>
@@ -57,10 +57,10 @@
       {% if apercu %}
         <div class="dolibarr-invoice-preview">
           <div class="dolibarr-preview-heading">
-            <div><span class="dolibarr-eyebrow">Aperçu de la demande</span><h3>{{ apercu.campagne }}</h3></div>
-            <span class="dolibarr-page-chip"><i class="bi bi-calendar-range" aria-hidden="true"></i>{{ apercu.debut }} – {{ apercu.fin }}</span>
+            <div><span class="dolibarr-eyebrow">{{ apercu.reference }}</span><h3>{% firstof apercu.libelle apercu.campagne %}</h3></div>
+            {% if apercu.debut %}<span class="dolibarr-page-chip"><i class="bi bi-calendar-range" aria-hidden="true"></i>{{ apercu.debut }} – {{ apercu.fin }}</span>{% endif %}
           </div>
-          <p class="dolibarr-preview-client"><i class="bi bi-building" aria-hidden="true"></i>{{ apercu.client }}</p>
+          <p class="dolibarr-preview-client"><i class="bi bi-building" aria-hidden="true"></i>{% firstof apercu.fournisseur apercu.client %}</p>
           <div class="table-responsive">
             <table class="table dolibarr-data-table dl-table align-middle mb-0">
               <thead><tr><th scope="col">Prestation</th><th scope="col" class="text-end">Quantité</th><th scope="col" class="text-end">PU net HT</th><th scope="col" class="text-end">Total HT</th></tr></thead>
@@ -73,7 +73,7 @@
               </tbody>
             </table>
           </div>
-          <div class="dolibarr-invoice-total"><span>Total hors taxes</span><strong>{{ apercu.total_ht }}</strong><span>TVA {{ apercu.tva }} %</span></div>
+          <div class="dolibarr-invoice-total"><span>Total hors taxes</span><strong>{{ apercu.total_ht }}</strong><span>TVA à saisir dans Dolibarr</span></div>
         </div>
       {% endif %}
     </section>

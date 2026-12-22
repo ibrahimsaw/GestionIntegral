@@ -1,0 +1,54 @@
+﻿{% load branding_tags %}
+<header class="doc-header">
+  <div class="doc-header-logo">{% if logo %}<img class="doc-logo" src="data:image/png;base64,{{ logo }}" alt="Integral">{% else %}{{ emetteur.nom }}{% endif %}</div>
+  <div class="doc-header-center">
+    <div class="doc-brand">Demande</div>
+    <h1 class="doc-title">Branding</h1>
+    <div class="doc-subtitle">{{ devis.client.nom }}</div>
+  </div>
+  <div class="doc-header-right">
+    Réf. de la demande &nbsp;<strong>{{ devis.reference }}</strong><br>
+    Date de demande &nbsp;<strong>{{ devis.date_proposition|date:"d/m/Y" }}</strong><br>
+  </div>
+</header>
+<div class="section-header"><h2 class="section-title">1. Informations générales</h2></div>
+<div class="fiche">
+  <div class="fiche-bloc">
+    <div class="fiche-label">Émetteur</div>
+    <div class="fiche-value">{{ emetteur.nom }}</div>
+    {% for ligne in emetteur.adresse %}{{ ligne }}<br>{% endfor %}
+    {{ emetteur.telephones }}<br>{{ emetteur.email }}<br>{{ emetteur.site }}
+  </div>
+  <div class="fiche-bloc">
+    <div class="fiche-label">Client · {{ devis.client.reference }}</div>
+    <div class="fiche-value">{{ devis.client.nom }}</div>
+    {% if devis.client.adresse %}{{ devis.client.adresse|linebreaksbr }}<br>{% endif %}
+    {% if devis.client.contact_nom %}Contact · {{ devis.client.contact_nom }}<br>{% endif %}
+    {% if devis.client.telephone %}{{ devis.client.telephone }}<br>{% endif %}
+    {{ devis.client.email }}
+  </div>
+</div>
+<div class="fiche">
+  <div class="fiche-bloc"><div class="fiche-label">Commercial</div><div class="fiche-value">{{ devis.commercial|default:"—" }}</div></div>
+  <div class="fiche-bloc"><div class="fiche-label">Livraison prévue</div><div class="fiche-value">{{ devis.date_livraison|date:"d/m/Y"|default:"—" }}</div>
+  {% if devis.reference_client %}Réf. client · {{ devis.reference_client }}{% endif %}</div>
+</div>
+<div class="section-header"><h2 class="section-title">2. Détail des prestations</h2><span class="section-meta">Montants en {{ devise }}</span></div>
+{% if apercu %}<div class="table-responsive">{% endif %}<table class="lignes">
+  <thead><tr><th style="width:11mm">N°</th><th class="left">Désignation</th><th class="num" style="width:32mm">P.U.</th><th class="num" style="width:22mm">Qté</th><th class="num" style="width:35mm">Total</th></tr></thead>
+  <tbody>
+    {% for l in lignes %}
+    <tr>
+      <td>{{ l.numero }}</td><td class="left">{{ l.designation|linebreaksbr }}</td>
+      <td class="num">{{ l.prix_unitaire|montant }}</td><td class="num">{{ l.quantite|nombre }}</td>
+      <td class="num"><strong>{{ l.total_ht|montant }}</strong></td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% if apercu %}</div>{% endif %}<div class="accord">
+  <table class="synthese"><tr class="row-total"><td class="left">Montant total des prestations</td><td class="num">{{ devis.total_ht|montant }} {{ devise }}</td></tr></table>
+  <p class="lettres">Montant en lettres · <strong>{{ devis.montant_en_lettres }}</strong></p>
+  <div class="signatures"><div>La Direction</div><div>Demandeur</div></div>
+</div>
+

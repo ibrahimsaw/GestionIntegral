@@ -1,0 +1,72 @@
+﻿{% extends 'base.html' %}
+{% load branding_tags %}
+{% block title %}Aperçu branding — {{ devis.reference }} — Integral{% endblock %}
+{% block topbar_title %}<i class="bi bi-brush me-2 text-primary"></i>Demande de branding{% endblock %}
+{% block topbar_actions %}
+  {% include "branding/_actions_apercu.html" %}
+{% endblock %}
+{% block extra_head %}
+<style>
+  .br-document { max-width:960px; color:#1e293b; font-size:.88rem; overflow-wrap:anywhere }
+  .br-document .doc-header, .br-document .section-header, .br-document .fiche, .br-document .signatures { display:flex; gap:1rem; justify-content:space-between }
+  .br-document .doc-header { align-items:center; border-bottom:3px solid var(--color-primary,#932e2b); padding-bottom:1rem; flex-wrap:wrap }
+  .br-document .doc-logo { width:145px; max-width:100% }
+  .br-document .doc-header-center { text-align:center }
+  .br-document .doc-title { font-size:1.4rem; font-weight:800; margin:0 }
+  .br-document .doc-brand, .br-document .fiche-label { font-weight:700; color:var(--color-primary,#932e2b); font-size:.75rem; text-transform:uppercase }
+  .br-document .doc-header-right { text-align:right; font-size:.8rem }
+  .br-document .section-header { background:var(--color-primary,#932e2b); color:white; border-radius:6px; margin:1.5rem 0 .75rem; padding:.65rem 1rem; align-items:center }
+  .br-document .section-title { color:inherit; font-size:.95rem; font-weight:700; margin:0 }
+  .br-document .fiche { margin-bottom:.75rem }
+  .br-document .fiche-bloc { flex:1; padding:1rem; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px }
+  .br-document .fiche-value { font-weight:700; margin:.2rem 0 }
+  .br-document table { width:100% }
+  .br-document th { background:#1e293b; color:white }
+  .br-document :is(th,td) { padding:.75rem; border-bottom:1px solid #e2e8f0 }
+  .br-document .num { text-align:right; white-space:nowrap }
+  .br-document .synthese { background:#f8fafc; color:var(--color-primary,#932e2b); font-weight:800; border-top:2px solid }
+  .br-document .lettres { margin:1rem 0 2rem }
+  .br-document .signatures div { flex:1; border-top:1px solid #cbd5e1; padding-top:.5rem; font-weight:600 }
+  @media screen and (max-width:767px) {
+    .br-document .fiche, .br-document .doc-header { flex-direction:column; gap:.5rem }
+    .br-document .doc-header-right { text-align:center }
+    .br-document .lignes { min-width:600px }
+    .br-document .section-meta { display:none }
+  }
+  @media print {
+    #sidebar,.sidebar,.topbar,.sidebar-backdrop { display:none!important }
+    .main-wrap { margin:0!important; width:100%!important }
+    .br-document { font-size:9pt; print-color-adjust:exact }
+    .br-document tr,.br-document .accord,.br-document .fiche { break-inside:avoid }
+    .br-document .table-responsive { overflow:visible }
+    .br-preview * { box-shadow:none!important }
+    .br-preview .card-body,.br-document { padding:0!important }
+  }
+</style>
+{% endblock %}
+{% block content %}
+<div class="cl-hero mb-4 d-print-none">
+  <div class="d-flex gap-2 align-items-center mb-2">
+    <span class="badge bg-white text-dark font-monospace">{{ devis.reference }}</span>
+    <span class="badge border text-white">{{ devis.get_statut_display }}</span>
+  </div>
+  <div class="cl-hero-title"><i class="bi bi-brush-fill me-2"></i>Demande de branding</div>
+  <div class="cl-hero-sub"><i class="bi bi-building me-1 text-warning"></i>{{ devis.client.nom }}</div>
+  <div class="d-md-none bg-white rounded p-2 mt-3">{% include "branding/_actions_apercu.html" %}</div>
+</div>
+<div class="row g-3 mb-4 d-print-none">
+  <div class="col-6 col-lg-3"><div class="cl-kpi-card"><i class="cl-kpi-icon bi bi-calendar3 text-primary bg-light"></i><div><div class="cl-kpi-val fs-6">{{ devis.date_proposition|date:"d/m/Y" }}</div><div class="cl-kpi-lbl">Date de demande</div></div></div></div>
+  <div class="col-6 col-lg-3"><div class="cl-kpi-card"><i class="cl-kpi-icon bi bi-truck text-success bg-light"></i><div><div class="cl-kpi-val fs-6">{{ devis.date_livraison|date:"d/m/Y"|default:"—" }}</div><div class="cl-kpi-lbl">Livraison prévue</div></div></div></div>
+  <div class="col-6 col-lg-3"><div class="cl-kpi-card"><i class="cl-kpi-icon bi bi-list-check text-info bg-light"></i><div><div class="cl-kpi-val fs-6">{{ lignes|length }}</div><div class="cl-kpi-lbl">Prestation{{ lignes|length|pluralize }}</div></div></div></div>
+  <div class="col-6 col-lg-3"><div class="cl-kpi-card"><i class="cl-kpi-icon bi bi-wallet2 text-danger bg-light"></i><div><div class="cl-kpi-val fs-6 text-break">{{ devis.total_ht|montant }} {{ devise }}</div><div class="cl-kpi-lbl">Montant total</div></div></div></div>
+</div>
+<section class="br-preview card table-custom-card mb-4 shadow-sm">
+  <h2 class="card-header bg-white py-3 px-4 h6 fw-bold d-print-none"><i class="bi bi-file-earmark-check text-danger me-2"></i>Aperçu de la demande</h2>
+  <div class="card-body p-2 p-lg-4 bg-light">
+    <article class="br-document mx-auto bg-white p-3 p-lg-5 shadow-sm rounded border">
+      {% include 'branding/_document.html' with apercu=True %}
+      <div class="text-center small text-secondary mt-5">{{ emetteur.pied_page.0 }}</div>
+    </article>
+  </div>
+</section>
+{% endblock %}

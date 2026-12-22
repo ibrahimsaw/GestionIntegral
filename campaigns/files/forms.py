@@ -737,7 +737,7 @@ class CampagneForm(forms.ModelForm):
         if bon_commande_en_attente and contrat:
             self.add_error(
                 'contrat',
-                "Retirez le contrat associé si le bon de commande est encore en attente.",
+                "Retirez le contrat associé si la fiche est encore en attente.",
             )
 
         if nombre_faces_temporaire:

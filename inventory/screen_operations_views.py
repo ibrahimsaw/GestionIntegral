@@ -294,8 +294,8 @@ class ScreenOrderCreate(StaffTechnicienRequiredMixin, View):
             )
             return redirect('maintenance_detail', pk=operation.maintenance_id)
         return render(request, 'inventory/screen_operations_form.html', {
-            'screen': operation.equipment.screen, 'title': f'Bon de commande · {operation.equipment}',
-            'form': form, 'submit_label': 'Générer le bon de commande',
+            'screen': operation.equipment.screen, 'title': f'Fiche · {operation.equipment}',
+            'form': form, 'submit_label': 'Générer la fiche',
             'back_url': reverse('maintenance_detail', args=[operation.maintenance_id]),
             'back_label': 'Retour à l’intervention',
             'order_operation': operation,

@@ -10,7 +10,7 @@ from .models import AuditLog
 
 AUDITED_APPS = {
     'accounts', 'auth', 'inventory', 'campaigns', 'planning', 'reports',
-    'piges', 'portail', 'core',
+    'piges', 'portail', 'core', 'branding',
 }
 SENSITIVE_FIELDS = {'password', 'password1', 'password2', 'secret', 'token'}
 

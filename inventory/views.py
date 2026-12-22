@@ -819,6 +819,7 @@ class ApiGeojsonView(View):
         etat_filtre = request.GET.get('etat', '')
         type_panneau_filtre = request.GET.get('type_panneau', '')
         ville_filtre = request.GET.get('ville', '').strip()
+        sans_marche = request.GET.get('sans_marche') == '1'
         
         qs = Support.objects.select_related(
             'emplacement__marche',
@@ -831,6 +832,8 @@ class ApiGeojsonView(View):
                 emplacement__marche__longitude__isnull=False,
             )
         )
+        if sans_marche:
+            qs = qs.exclude(emplacement__isnull=False)
 
         if ville_filtre:
             qs = qs.filter(ville__iexact=ville_filtre)

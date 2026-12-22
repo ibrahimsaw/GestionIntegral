@@ -1,0 +1,103 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}{% if devis %}Modifier {{ devis.reference }}{% else %}Nouvelle demande de branding{% endif %} — Integral{% endblock %}
+
+{% block topbar_title %}
+  <i class="bi bi-brush me-2 text-primary" aria-hidden="true"></i>{% if devis %}Modifier la demande {{ devis.reference }}{% else %}Nouvelle demande de branding{% endif %}
+{% endblock %}
+{% block page_toolbar %}{% endblock %}
+
+{% block extra_head %}
+  <link rel="stylesheet" href="{% static 'css/gestion-listes.css' %}?v=20261118">
+  <link rel="stylesheet" href="{% static 'css/branding.css' %}?v=8">
+{% endblock %}
+
+{% block content %}
+<div class="dl br-devis-form">
+  <header class="dl-intro dl-intro-branding br-form-intro">
+    <div class="dl-intro-main">
+      <span class="dl-intro-icon" aria-hidden="true"><i class="bi bi-brush"></i></span>
+      <div>
+        <h1>{% if devis %}Modifier la demande {{ devis.reference }}{% else %}Nouvelle demande de branding{% endif %}</h1>
+        <p>Renseignez les informations du client et les prestations du devis.</p>
+      </div>
+    </div>
+    <a class="btn btn-outline-light" href="{% if devis %}{% url 'branding_devis_detail' devis.pk %}{% else %}{% url 'branding_devis_list' %}{% endif %}">
+      <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Retour
+    </a>
+  </header>
+  <form method="post" id="devis-form" novalidate>
+    {% csrf_token %}
+    {% if form.non_field_errors %}<div class="alert alert-danger" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+    {% if formset.non_form_errors %}<div class="alert alert-danger" role="alert">{{ formset.non_form_errors }}</div>{% endif %}
+    {{ formset.management_form }}
+
+    <div class="br-form-sections">
+      <section class="dl-card br-form-section">
+        <div class="dl-card-head">
+          <span class="br-form-section-icon" aria-hidden="true"><i class="bi bi-person-vcard"></i></span>
+          <div class="br-form-section-title">
+            <h2 class="h6 mb-0">Client et conditions</h2>
+            <p>Identité du client et dates de la demande</p>
+          </div>
+        </div>
+        <div class="br-form-card-body">
+          <div class="row g-3">
+            {% include 'branding/_champ.html' with field=form.client col='col-md-6' %}
+            {% include 'branding/_champ.html' with field=form.reference_client col='col-md-6' %}
+            {% include 'branding/_champ.html' with field=form.commercial col='col-md-4' %}
+            {% include 'branding/_champ.html' with field=form.date_proposition col='col-md-4' %}
+            {% include 'branding/_champ.html' with field=form.date_validite col='col-md-4' %}
+            {% include 'branding/_champ.html' with field=form.date_livraison col='col-md-4' %}
+            {% include 'branding/_champ.html' with field=form.notes %}
+          </div>
+        </div>
+      </section>
+
+      <section class="dl-card br-form-section br-form-lines-section">
+        <div class="dl-card-head">
+          <span class="br-form-section-icon" aria-hidden="true"><i class="bi bi-list-check"></i></span>
+          <div class="br-form-section-title">
+            <h2 class="h6 mb-0">Prestations</h2>
+            <p>Détaillez les travaux, leurs prix unitaires et leurs quantités</p>
+          </div>
+          <span class="dl-count ms-auto">{{ formset|length }} ligne{{ formset|length|pluralize }}</span>
+        </div>
+        <div class="br-form-card-body">
+          <div class="br-lines-hint">
+            <i class="bi bi-info-circle" aria-hidden="true"></i>
+            <span>Le total de chaque ligne et le montant global sont calculés automatiquement.</span>
+          </div>
+          <div id="lignes">
+            {% for f in formset %}{% include 'branding/_ligne_form.html' with f=f numero=forloop.counter %}{% endfor %}
+          </div>
+          <button type="button" class="btn btn-outline-primary br-add-line" id="ajouter-ligne">
+            <i class="bi bi-plus-lg" aria-hidden="true"></i>Ajouter une prestation
+          </button>
+        </div>
+      </section>
+
+      <footer class="br-form-footer" aria-label="Enregistrement du devis">
+        <div class="br-form-footer-total">
+          <span class="br-form-footer-label"><i class="bi bi-calculator me-2" aria-hidden="true"></i>Total estimé</span>
+          <strong id="tot-ht" aria-live="polite">0 F</strong>
+          <small>Recalculé à l’enregistrement</small>
+        </div>
+        <div class="br-form-footer-actions">
+          <a class="btn btn-outline-secondary" href="{% if devis %}{% url 'branding_devis_detail' devis.pk %}{% else %}{% url 'branding_devis_list' %}{% endif %}">
+            Annuler
+          </a>
+          <button type="submit" class="btn btn-primary">
+            <i class="bi bi-check-lg me-1" aria-hidden="true"></i>Enregistrer le devis
+          </button>
+        </div>
+      </footer>
+    </div>
+  </form>
+</div>
+
+<template id="ligne-vide">{% include 'branding/_ligne_form.html' with f=formset.empty_form %}</template>
+{% endblock %}
+
+{% block extra_js %}<script src="{% static 'js/branding-devis.js' %}?v=5"></script>{% endblock %}

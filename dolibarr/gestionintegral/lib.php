@@ -1,6 +1,28 @@
 <?php
+function giFournisseur($reference)
+{
+    if (preg_match('~^BC-(?:[0-9]{5,18}|MAINT-[0-9]{6,18})$~D', $reference)) return true;
+    if (preg_match('~^(?:DEM-[0-9]{4}-[A-Z0-9]{6}|[A-Z0-9_-]+/[0-9]{4}-[0-9]{4,12})$~D', $reference)) return false;
+    throw new RuntimeException('Référence attendue : DEM-2026-A3F9K2, BRD/2612-0001, BC-00001 ou BC-MAINT-000001.');
+}
+
+function giTaux($valeur)
+{
+    $taux = str_replace(',', '.', trim((string) $valeur));
+    if (!preg_match('/^[0-9]{1,3}(?:[.][0-9]{1,3})?$/D', $taux) || (float) $taux > 100) {
+        throw new RuntimeException('Saisissez un taux de TVA entre 0 et 100, par exemple 0 ou 17,5.');
+    }
+    return $taux;
+}
+
+function giLibelle($data)
+{
+    return $data['libelle'] ?? ($data['campagne'].' · '.$data['debut'].' au '.$data['fin']);
+}
+
 function giLire($reference)
 {
+    $achat = giFournisseur($reference);
     $secret = (string) getenv('GI_DEMANDES_SECRET');
     if (strlen($secret) < 32 || !function_exists('curl_init')) {
         throw new RuntimeException('Vérifiez le secret GI_DEMANDES_SECRET et PHP cURL sur le serveur Dolibarr.');
@@ -17,7 +39,7 @@ function giLire($reference)
     $status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
     curl_close($ch);
     if ($status !== 200 || !is_array($data) || ($data['reference'] ?? '') !== $reference
-        || empty($data['lignes']) || empty($data['client_id'])) {
+        || empty($data['lignes']) || empty($data[$achat ? 'fournisseur_id' : 'client_id'])) {
         throw new RuntimeException($data['erreur'] ?? 'GestionIntegral indisponible ou réponse invalide (HTTP '.$status.').');
     }
     return $data;
@@ -28,6 +50,11 @@ function giCreer($data, $nature, $soc)
     global $db, $user, $conf;
     $facture = $nature === 'facture';
     $ref = $data['reference'];
+    $achat = giFournisseur($ref);
+    if (($achat && $nature !== 'commande') || (!$achat && !in_array($nature, ['devis', 'facture'], true))) {
+        throw new RuntimeException('Document incompatible avec cette référence.');
+    }
+    $tva = (float) giTaux($data['tva'] ?? '');
     $table = MAIN_DB_PREFIX.'gi_import';
     $entity = (int) $conf->entity;
     $where = "entity=".$entity." AND demande='".$db->escape($ref)."' AND nature='".$db->escape($nature)."'";
@@ -37,19 +64,25 @@ function giCreer($data, $nature, $soc)
         if (!$db->query($sql)) {
             throw new RuntimeException('Import impossible. Vérifiez si un document existe déjà pour cette demande.');
         }
-        $doc = $facture ? new Facture($db) : new Propal($db);
+        $doc = $achat ? new CommandeFournisseur($db) : ($facture ? new Facture($db) : new Propal($db));
         $doc->socid = (int) $soc->id;
         $doc->date = dol_now();
-        $doc->ref_ext = $ref;
-        $doc->ref_client = $ref;
-        $doc->ref_customer = $ref;
-        $doc->cond_reglement_id = (int) $soc->cond_reglement_id;
-        $doc->mode_reglement_id = (int) $soc->mode_reglement_id;
-        $doc->note_public = dol_escape_htmltag($ref.' · '.$data['campagne'].' · '.$data['debut'].' au '.$data['fin']);
-        if ($facture) {
-            $doc->type = Facture::TYPE_STANDARD;
+        $doc->note_public = dol_escape_htmltag($ref.' · '.giLibelle($data));
+        if ($achat) {
+            $doc->ref_supplier = $ref;
+            $doc->cond_reglement_id = (int) $soc->cond_reglement_supplier_id;
+            $doc->mode_reglement_id = (int) $soc->mode_reglement_supplier_id;
         } else {
-            $doc->duree_validite = getDolGlobalInt('PROPALE_VALIDITY_DURATION', 30);
+            $doc->ref_ext = $ref;
+            $doc->ref_client = $ref;
+            $doc->ref_customer = $ref;
+            $doc->cond_reglement_id = (int) $soc->cond_reglement_id;
+            $doc->mode_reglement_id = (int) $soc->mode_reglement_id;
+            if ($facture) {
+                $doc->type = Facture::TYPE_STANDARD;
+            } else {
+                $doc->duree_validite = getDolGlobalInt('PROPALE_VALIDITY_DURATION', 30);
+            }
         }
         $id = $doc->create($user);
         if ($id <= 0 || $doc->fetch($id) <= 0) {
@@ -59,10 +92,14 @@ function giCreer($data, $nature, $soc)
             $desc = dol_escape_htmltag($ligne['description']);
             $pu = (float) $ligne['pu_ht'];
             $qty = (float) $ligne['quantite'];
-            $tva = (float) $data['tva'];
-            $result = $facture
-                ? $doc->addline($desc, $pu, $qty, $tva, 0, 0, 0, 0, '', '', 0, 0, 0, 'HT', 0, 1)
-                : $doc->addline($desc, $pu, $qty, $tva, 0, 0, 0, 0, 'HT', 0, 0, 1);
+            if ($achat) {
+                $type = empty($ligne['produit']) ? 1 : 0;
+                $result = $doc->addline($desc, $pu, $qty, $tva, 0, 0, 0, 0, '', 0, 'HT', 0, $type);
+            } elseif ($facture) {
+                $result = $doc->addline($desc, $pu, $qty, $tva, 0, 0, 0, 0, '', '', 0, 0, 0, 'HT', 0, 1);
+            } else {
+                $result = $doc->addline($desc, $pu, $qty, $tva, 0, 0, 0, 0, 'HT', 0, 0, 1);
+            }
             if ($result <= 0) throw new RuntimeException('Ligne refusée par Dolibarr. Import annulé.');
         }
         if ($doc->fetch($id) <= 0 || abs((float) $doc->total_ht - (float) $data['total_ht']) > 0.004

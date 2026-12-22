@@ -108,7 +108,7 @@ class AuditLog(models.Model):
     ACTION_ACTIVATE    = 'activate'     # campagne → en_cours
     ACTION_PAUSE       = 'pause'        # campagne → en_pause
     ACTION_CLOSE       = 'close'        # campagne → terminée
-    ACTION_VALIDATE    = 'validate'     # validation devis / bon de commande
+    ACTION_VALIDATE    = 'validate'     # validation devis / fiche
     ACTION_ETAT_CHANGE = 'etat_change'  # support → panne / maintenance / bon
     ACTION_ROLE_CHANGE = 'role_change'  # changement de rôle utilisateur
     ACTION_ADD   = 'add'    # ajout

@@ -11,8 +11,8 @@ class modGestionintegral extends DolibarrModules
         $this->rights_class = 'gestionintegral';
         $this->family = 'interface';
         $this->name = 'Gestionintegral';
-        $this->description = 'Importer une demande GestionIntegral dans un devis ou une facture brouillon';
-        $this->version = '1.0.0';
+        $this->description = 'Créer des brouillons de devis, factures et commandes fournisseurs depuis GestionIntegral';
+        $this->version = '1.1.0';
         $this->const_name = 'MAIN_MODULE_GESTIONINTEGRAL';
         $this->picto = 'propal';
         $this->phpmin = array(7, 4);

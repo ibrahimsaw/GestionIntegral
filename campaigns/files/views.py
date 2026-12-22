@@ -3081,7 +3081,7 @@ def _build_alertes():
             alertes.append({
                 'id': f'bon-commande-attente-{campagne.pk}',
                 'type': 'warning',
-                'msg': f'Bon de commande en attente pour la campagne « {campagne.nom} »',
+                'msg': f'Fiche en attente pour la campagne « {campagne.nom} »',
                 'url': reverse('campagne_detail', args=[campagne.pk]),
             })
             continue
@@ -3093,14 +3093,14 @@ def _build_alertes():
             alertes.append({
                 'id': f'campagne-sans-document-{campagne.pk}',
                 'type': 'danger',
-                'msg': f'Aucun contrat ni bon de commande associé à la campagne « {campagne.nom} »',
+                'msg': f'Aucun contrat ni fiche associée à la campagne « {campagne.nom} »',
                 'url': reverse('campagne_detail', args=[campagne.pk]),
             })
         elif contrat.type_document == 'bon_commande' and not contrat.document:
             alertes.append({
                 'id': f'bon-commande-pdf-manquant-{contrat.pk}-{campagne.pk}',
                 'type': 'warning',
-                'msg': f'Le PDF du bon de commande {contrat.reference} manque pour « {campagne.nom} »',
+                'msg': f'Le PDF de la fiche {contrat.reference} manque pour « {campagne.nom} »',
                 'url': reverse('contrat_detail', args=[contrat.pk]),
             })
     return alertes
@@ -3551,7 +3551,7 @@ class ContratCreateView(StaffRequiredMixin, CreateView):
             if client_pk
             else None
         )
-        context['title'] = 'Nouveau contrat / bon de commande'
+        context['title'] = 'Nouveau contrat / fiche'
         return context
 
     def form_valid(self, form):

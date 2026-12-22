@@ -1,0 +1,97 @@
+{% extends 'base.html' %}
+{% load static branding_tags %}
+
+{% block title %}Demandes de branding — Integral{% endblock %}
+{% block topbar_title %}<i class="bi bi-brush me-2 text-primary" aria-hidden="true"></i>Demandes de branding{% endblock %}
+{% block topbar_actions %}
+  <a href="{% url 'branding_devis_create' %}" class="btn btn-primary btn-sm px-3 shadow-sm d-flex align-items-center gap-1"><i class="bi bi-plus-lg"></i><span>Nouvelle demande</span></a>
+{% endblock %}
+{% block page_toolbar %}{% endblock %}
+
+{% block extra_head %}
+  <link rel="stylesheet" href="{% static 'css/gestion-listes.css' %}?v=20261118">
+  <link rel="stylesheet" href="{% static 'css/branding.css' %}?v=5">
+{% endblock %}
+
+{% block content %}
+<div class="dl">
+  <header class="dl-intro dl-intro-branding">
+    <div class="dl-intro-main">
+      <span class="dl-intro-icon" aria-hidden="true"><i class="bi bi-brush"></i></span>
+      <div><h1>Demandes de branding</h1><p>Habillage de façades, enseignes, bâches et kiosques</p></div>
+    </div>
+  </header>
+
+  <div class="br-kpis">
+    {% for valeur, libelle, n, ttc in resume %}
+      <a class="br-kpi{% if filtres.statut == valeur %} active{% endif %}" href="?statut={{ valeur }}">
+        <div class="l">{{ libelle }}</div><div class="n">{{ n }}</div><div class="m">{{ ttc|montant }} F</div>
+      </a>
+    {% endfor %}
+  </div>
+
+  <section class="dl-card">
+    <div class="dl-card-head">
+      <h2 class="h6 mb-0"><i class="bi bi-table" aria-hidden="true"></i>Liste des demandes</h2>
+      <span class="dl-count">{{ paginator.count }} résultat{{ paginator.count|pluralize }}</span>
+    </div>
+    <div class="dl-card-head">
+      <form method="get" class="row g-2 align-items-center w-100">
+        <div class="col-md-4"><input type="search" name="q" value="{{ filtres.q }}" class="form-control form-control-sm" placeholder="Référence, client, désignation…"></div>
+        <div class="col-md-3">
+          <select name="client" class="form-select form-select-sm" aria-label="Client">
+            <option value="">Tous les clients</option>
+            {% for c in clients %}<option value="{{ c.pk }}"{% if filtres.client == c.pk|stringformat:'s' %} selected{% endif %}>{{ c.nom }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="col-md-3">
+          <select name="statut" class="form-select form-select-sm" aria-label="Statut">
+            <option value="">Tous les statuts</option>
+            {% for valeur, libelle in statuts %}<option value="{{ valeur }}"{% if filtres.statut == valeur %} selected{% endif %}>{{ libelle }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="col-md-2 d-flex gap-1"><button class="btn btn-sm btn-primary flex-fill">Filtrer</button><a class="btn btn-sm btn-outline-secondary" href="{% url 'branding_devis_list' %}" title="Réinitialiser"><i class="bi bi-x-lg"></i></a></div>
+      </form>
+    </div>
+    <div class="table-responsive">
+      <table class="table dl-table align-middle">
+        <thead><tr><th class="ps-4">Référence</th><th>Client</th><th>Réf. client</th><th>Date</th><th>Validité</th><th>Statut</th><th class="text-end">Montant total</th><th class="text-end pe-4">Actions</th></tr></thead>
+        <tbody>
+          {% for d in devis_list %}
+            <tr class="dl-row {% if d.statut == 'brouillon' %}dl-st-brouillon{% elif d.statut == 'refuse' %}dl-st-refusee{% else %}dl-st-validee{% endif %}">
+              <td class="ps-4"><a class="dl-ref" href="{% url 'branding_devis_detail' d.pk %}">{{ d.reference }}</a></td>
+              <td>{{ d.client.nom }}</td>
+              <td class="text-secondary">{{ d.reference_client|default:"—" }}</td>
+              <td>{{ d.date_proposition|date:"d/m/Y" }}</td>
+              <td>{{ d.date_validite|date:"d/m/Y" }}</td>
+              <td><span class="badge badge-status {{ d.statut|badge_statut }}">{{ d.get_statut_display }}</span></td>
+              <td class="br-num">{{ d.total_ht|montant }} F</td>
+              <td class="text-end pe-4">
+                <a href="{% url 'branding_devis_detail' d.pk %}" class="btn btn-sm btn-outline-primary btn-action-icon" title="Voir"><i class="bi bi-eye"></i></a>
+                {% if d.modifiable %}
+                <a href="{% url 'branding_devis_edit' d.pk %}" class="btn btn-sm btn-outline-secondary btn-action-icon" title="Modifier" aria-label="Modifier la demande {{ d.reference }}"><i class="bi bi-pencil" aria-hidden="true"></i></a>
+                {% endif %}
+                <a href="{% url 'branding_apercu' d.pk %}" class="btn btn-sm btn-outline-view btn-action-icon" title="Aperçu PDF" aria-label="Aperçu PDF {{ d.reference }}"><i class="bi bi-eye"></i></a>
+                {% if user.is_admin %}
+                  <a href="{% url 'branding_devis_delete' d.pk %}" class="btn btn-sm btn-outline-danger btn-action-icon" title="Supprimer" aria-label="Supprimer la demande {{ d.reference }}"><i class="bi bi-trash" aria-hidden="true"></i></a>
+                {% endif %}
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="8" class="text-center text-secondary py-5">Aucune demande. <a href="{% url 'branding_devis_create' %}">Créer la première demande</a>.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if is_paginated %}
+      <nav class="p-3 d-flex justify-content-between align-items-center" aria-label="Pagination">
+        <span class="small text-secondary">Page {{ page_obj.number }} sur {{ paginator.num_pages }} — {{ paginator.count }} demande{{ paginator.count|pluralize }}</span>
+        <div class="btn-group">
+          {% if page_obj.has_previous %}<a class="btn btn-sm btn-outline-secondary" href="?page={{ page_obj.previous_page_number }}&q={{ filtres.q|urlencode }}&statut={{ filtres.statut }}&client={{ filtres.client }}">Précédent</a>{% endif %}
+          {% if page_obj.has_next %}<a class="btn btn-sm btn-outline-secondary" href="?page={{ page_obj.next_page_number }}&q={{ filtres.q|urlencode }}&statut={{ filtres.statut }}&client={{ filtres.client }}">Suivant</a>{% endif %}
+        </div>
+      </nav>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

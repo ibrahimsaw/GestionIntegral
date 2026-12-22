@@ -1,0 +1,119 @@
+{% extends 'base.html' %}
+{% load static branding_tags %}
+
+{% block title %}{{ devis.reference }} — Integral{% endblock %}
+{% block topbar_title %}<i class="bi bi-brush me-2 text-primary" aria-hidden="true"></i>Demande de branding {{ devis.reference }}{% endblock %}
+{% block page_toolbar %}{% endblock %}
+{% block extra_head %}
+  <link rel="stylesheet" href="{% static 'css/gestion-listes.css' %}?v=20261118">
+  <link rel="stylesheet" href="{% static 'css/branding.css' %}?v=7">
+{% endblock %}
+
+{% block content %}
+<div class="dl br-devis-detail">
+  <header class="dl-intro dl-intro-branding">
+    <div class="dl-intro-main">
+      <span class="dl-intro-icon" aria-hidden="true"><i class="bi bi-brush"></i></span>
+      <div>
+        <h1 class="br-detail-title">{{ devis.reference }} <span class="badge badge-status {{ devis.statut|badge_statut }}">{{ devis.get_statut_display }}</span></h1>
+        <p>{{ devis.client.nom }}{% if devis.reference_client %} — {{ devis.reference_client }}{% endif %}</p>
+      </div>
+    </div>
+    <a href="{% url 'branding_devis_list' %}" class="btn btn-outline-light"><i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Toutes les demandes</a>
+  </header>
+
+  <div class="br-actions" role="group" aria-label="Actions de la demande">
+    <a class="btn btn-primary btn-sm" href="{% url 'branding_apercu' devis.pk %}">
+      <i class="bi bi-eye" aria-hidden="true"></i>Aperçu PDF
+    </a>
+    <a class="btn btn-outline-view btn-sm" href="{% url 'branding_devis_pdf' devis.pk %}?download=1">
+      <i class="bi bi-download" aria-hidden="true"></i>Télécharger
+    </a>
+    {% if devis.modifiable %}
+      <a class="btn btn-outline-secondary btn-sm" href="{% url 'branding_devis_edit' devis.pk %}">
+        <i class="bi bi-pencil" aria-hidden="true"></i>Modifier
+      </a>
+    {% endif %}
+    <form method="post" action="{% url 'branding_devis_duplicate' devis.pk %}">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-outline-secondary btn-sm">
+        <i class="bi bi-copy" aria-hidden="true"></i>Dupliquer
+      </button>
+    </form>
+    {% for valeur, libelle in devis.statuts_suivants %}
+      <form method="post" action="{% url 'branding_devis_statut' devis.pk %}"{% if forloop.first %} class="br-actions-end"{% endif %}>
+        {% csrf_token %}
+        <button type="submit" name="statut" value="{{ valeur }}" class="btn btn-sm {% if valeur == 'refuse' %}btn-outline-secondary{% else %}btn-outline-success{% endif %}">
+          {% if valeur == 'accepte' %}<i class="bi bi-check-lg" aria-hidden="true"></i>Accepter
+          {% elif valeur == 'refuse' %}<i class="bi bi-x-lg" aria-hidden="true"></i>Refuser
+          {% elif valeur == 'realise' %}<i class="bi bi-check2-all" aria-hidden="true"></i>Marquer réalisée
+          {% elif valeur == 'brouillon' %}<i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>Remettre en brouillon
+          {% else %}{{ libelle }}{% endif %}
+        </button>
+      </form>
+    {% endfor %}
+    {% if user.is_admin %}
+      <form method="post" action="{% url 'branding_devis_delete' devis.pk %}"{% if not devis.statuts_suivants %} class="br-actions-end"{% endif %}
+            onsubmit="return confirm('Supprimer définitivement la demande {{ devis.reference|escapejs }} ?');">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-outline-danger btn-sm">
+          <i class="bi bi-trash" aria-hidden="true"></i>Supprimer
+        </button>
+      </form>
+    {% endif %}
+  </div>
+
+  {% if not devis.modifiable %}<div class="alert alert-secondary py-2 small">Demande verrouillée ({{ devis.get_statut_display|lower }}). Dupliquez-la pour créer une nouvelle version modifiable.</div>{% endif %}
+
+  <div class="row g-4">
+    <div class="col-xl-8">
+      <section class="dl-card">
+        <div class="dl-card-head">
+          <h2 class="h6 mb-0"><i class="bi bi-table" aria-hidden="true"></i>Prestations du devis</h2>
+          <span class="dl-count">{{ lignes|length }} ligne{{ lignes|length|pluralize }}</span>
+        </div>
+        <div class="table-responsive">
+          <table class="table dl-table align-middle">
+            <thead><tr><th class="ps-4" style="width:3rem">N°</th><th>Désignation</th><th class="text-end">P.U.</th><th class="text-end">Qté</th><th class="text-end pe-4">Total</th></tr></thead>
+            <tbody>
+              {% for l in lignes %}
+                <tr class="dl-row">
+                  <td class="ps-4 text-secondary">{{ l.numero }}</td>
+                  <td>{{ l.designation|linebreaksbr }}</td>
+                  <td class="br-num">{{ l.prix_unitaire|montant }}</td>
+                  <td class="br-num">{{ l.quantite|nombre }}</td>
+                  <td class="br-num pe-4">{{ l.total_ht|montant }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+    <aside class="col-xl-4 d-flex flex-column gap-3">
+      <section class="dl-card br-detail-total">
+        <div class="dl-card-head"><h2 class="h6 mb-0"><i class="bi bi-cash-coin" aria-hidden="true"></i>Montant total</h2></div>
+        <div class="p-3">
+          <div class="br-totaux"><div class="row-total ttc"><strong>{{ devis.total_ht|montant }} {{ devise }}</strong></div></div>
+          <p class="br-lettres small mt-2 mb-0">Arrêté à la somme de : {{ devis.montant_en_lettres }}</p>
+        </div>
+      </section>
+      <section class="dl-card br-detail-info">
+        <div class="dl-card-head"><h2 class="h6 mb-0"><i class="bi bi-info-circle" aria-hidden="true"></i>Informations</h2></div>
+        <dl class="br-info-list mb-0">
+          <div><dt>Client</dt><dd>{{ devis.client.nom }}</dd></div>
+          <div><dt>Code client</dt><dd>{{ devis.client.reference }}</dd></div>
+          <div><dt>Commercial</dt><dd>{{ devis.commercial|default:"—" }}</dd></div>
+          <div><dt>Date de demande</dt><dd>{{ devis.date_proposition|date:"d/m/Y" }}</dd></div>
+          <div><dt>Validité</dt><dd>{{ devis.date_validite|date:"d/m/Y" }}</dd></div>
+          <div><dt>Livraison</dt><dd>{{ devis.date_livraison|date:"d/m/Y"|default:"—" }}</dd></div>
+          <div><dt>Créé par</dt><dd>{{ devis.created_by|default:"—" }}</dd></div>
+        </dl>
+        {% if devis.notes %}
+          <div class="br-detail-notes"><strong>Notes internes</strong><p>{{ devis.notes|linebreaksbr }}</p></div>
+        {% endif %}
+      </section>
+    </aside>
+  </div>
+</div>
+{% endblock %}

@@ -11,8 +11,8 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
 from accounts.decorators import admin_required
-from campaigns.models import Client, DemandeReservation
-from .demandes import donnees_demande
+from campaigns.models import Client
+from .demandes import REFERENCES_ABSENTES, ClientNonLie, document_import
 from .api import DolibarrAPI, DolibarrError, configuration, positive_id
 from .models import ClientDolibarr, JournalDolibarr
 from .services import apply, candidates, import_contact_data, import_values, local_clients, log
@@ -35,16 +35,12 @@ def dashboard(request):
         error = str(exc)
     if config and reference:
         try:
-            demande = DemandeReservation.objects.select_related("client").prefetch_related(
-                "faces_souhaitees__support").get(reference=reference)
-            if demande.client_id and not ClientDolibarr.objects.filter(
-                    source=config.source, client_id=demande.client_id).exists():
-                recherche_client = demande.client.nom
-            apercu = donnees_demande(demande, config.source)
-        except DemandeReservation.DoesNotExist:
+            apercu = document_import(reference, config.source)
+        except REFERENCES_ABSENTES:
             alerte = "Référence introuvable."
         except DolibarrError as exc:
             alerte = str(exc)
+            recherche_client = isinstance(exc, ClientNonLie)
         except (InvalidOperation, ValueError, KeyError, TypeError):
             alerte = "Tarification à vérifier."
     links = ClientDolibarr.objects.all()
@@ -228,6 +224,87 @@ def apply_action(request, remote_id):
         log(request.user, action, False, str(exc), remote_id if 0 < remote_id <= 2**63-1 else None)
         messages.error(request, str(exc))
     except (IntegrityError, OperationalError):
-        # Transaction annulée ; aucune répétition automatique.
         messages.error(request, "Opération annulée (conflit ou base occupée). Rechargez la fiche avant de réessayer.")
     return redirect("dolibarr:detail", remote_id=remote_id)
+
+
+@admin_required
+@require_POST
+@never_cache
+def bulk_apply_action(request):
+    action = request.POST.get("action")
+    if action not in {"link", "import"}:
+        messages.error(request, "Action groupée invalide.")
+        return redirect("dolibarr:clients")
+    if request.POST.get("confirm") != "1":
+        messages.error(request, "Veuillez confirmer explicitement l’action groupée.")
+        return redirect("dolibarr:clients")
+
+    remote_ids = []
+    for value in request.POST.getlist("selected_ids"):
+        try:
+            remote_id = positive_id(value)
+        except (TypeError, ValueError):
+            continue
+        if remote_id not in remote_ids:
+            remote_ids.append(remote_id)
+    if not remote_ids:
+        messages.warning(request, "Sélectionnez au moins un client.")
+        return redirect("dolibarr:clients")
+    if len(remote_ids) > 100:
+        messages.error(request, "Sélection limitée à 100 clients à la fois.")
+        return redirect("dolibarr:clients")
+
+    success = 0
+    skipped = 0
+    errors = []
+    try:
+        api = DolibarrAPI()
+        for remote_id in remote_ids:
+            try:
+                tiers = api.client(remote_id)
+                if action == "link":
+                    matches = candidates(tiers, local_clients())
+                    eligible = [
+                        (client, reason)
+                        for client, reason in matches
+                        if not getattr(client, "liaison_dolibarr", None)
+                    ]
+                    if len(eligible) != 1:
+                        skipped += 1
+                        continue
+                    apply(
+                        api.config,
+                        tiers,
+                        request.user,
+                        "link",
+                        eligible[0][0].pk,
+                        "client",
+                    )
+                else:
+                    if candidates(tiers, local_clients()):
+                        skipped += 1
+                        continue
+                    apply(api.config, tiers, request.user, "import", type_entite="client")
+                success += 1
+            except DolibarrError as exc:
+                skipped += 1
+                errors.append(str(exc))
+            except (IntegrityError, OperationalError):
+                skipped += 1
+                errors.append("Conflit de base de données")
+    except DolibarrError as exc:
+        messages.error(request, str(exc))
+        return redirect("dolibarr:clients")
+
+    if success:
+        label = "liés automatiquement" if action == "link" else "créés et liés"
+        messages.success(request, f"{success} client(s) {label}.")
+    if skipped:
+        messages.warning(
+            request,
+            f"{skipped} client(s) ignoré(s) : tiers déjà lié, correspondance absente/ambiguë ou données invalides.",
+        )
+    if errors:
+        messages.error(request, "Premier incident : " + errors[0])
+    return redirect("dolibarr:clients")

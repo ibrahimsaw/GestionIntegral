@@ -85,6 +85,7 @@ INSTALLED_APPS = [
     'reports',
     'core',
     'integrations',
+    'branding',
 ]
 
 MIDDLEWARE = [

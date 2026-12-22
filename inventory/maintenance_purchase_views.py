@@ -70,7 +70,7 @@ class MaintenancePurchaseCreateView(LoginRequiredMixin, View):
     def process(self, request, pk, order_pk, data=None):
         order = purchase_order_or_404(request, pk, order_pk) if order_pk else None
         if order and order.cancelled_at:
-            messages.error(request, 'Ce bon de commande est annulé.')
+            messages.error(request, 'Cette fiche est annulée.')
             return redirect(purchase_order_url(pk, order.pk))
         maintenance = order.maintenance if order else get_object_or_404(
             _maintenance_management_queryset(request.user).select_related('support'), pk=pk,
@@ -94,13 +94,13 @@ class MaintenancePurchaseCreateView(LoginRequiredMixin, View):
             if order:
                 updated = MaintenancePurchaseOrder.objects.filter(pk=order.pk, cancelled_at__isnull=True).update(**values)
                 if updated:
-                    messages.success(request, f'Bon de commande {order.reference} modifié.')
+                    messages.success(request, f'Fiche {order.reference} modifiée.')
                 else:
-                    messages.error(request, 'Ce bon de commande a été annulé ou supprimé entre-temps.')
+                    messages.error(request, 'Cette fiche a été annulée ou supprimée entre-temps.')
                     return redirect('maintenance_detail', pk=pk)
                 return redirect(purchase_order_url(pk, order.pk))
             order = MaintenancePurchaseOrder.objects.create(maintenance=maintenance, **values)
-            messages.success(request, f'Bon de commande {order.reference} créé.')
+            messages.success(request, f'Fiche {order.reference} créée.')
             return redirect('maintenance_detail', pk=maintenance.pk)
         return render(request, 'inventory/maintenance_purchase_form.html', {
             'maintenance': maintenance, 'form': form, 'lines': lines, 'order': order,
@@ -119,7 +119,7 @@ class MaintenancePurchaseCancelView(LoginRequiredMixin, View):
             raise PermissionDenied
         order = purchase_order_or_404(request, pk, order_pk)
         if MaintenancePurchaseOrder.objects.filter(pk=order.pk, cancelled_at__isnull=True).update(cancelled_at=timezone.now()):
-            messages.success(request, f'Bon de commande {order.reference} annulé.')
+            messages.success(request, f'Fiche {order.reference} annulée.')
         return redirect('maintenance_detail', pk=pk)
 
 
@@ -130,7 +130,7 @@ class MaintenancePurchaseDeleteView(LoginRequiredMixin, View):
         order = purchase_order_or_404(request, pk, order_pk)
         reference = order.reference
         order.delete()
-        messages.success(request, f'Bon de commande {reference} supprimé.')
+        messages.success(request, f'Fiche {reference} supprimée.')
         return redirect('maintenance_detail', pk=pk)
 
 

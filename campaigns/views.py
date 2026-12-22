@@ -2781,6 +2781,17 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             }
             return ordered_modal_categories(categories) if categories else []
 
+        branding_devis = []
+        branding_devis_count = 0
+        if getattr(self.request.user, 'is_staff_regie_role', False):
+            from branding.models import BrandingDevis
+
+            branding_devis_count = BrandingDevis.objects.count()
+            branding_devis = list(
+                BrandingDevis.objects.select_related('client')
+                .order_by('-date_proposition', '-id')[:20]
+            )
+
         context.update({
             'ville_active': ville_active,
             'villes': villes,
@@ -2866,6 +2877,8 @@ class DashboardView(LoginRequiredMixin, TemplateView):
                 category['categorie'] == 'Marché'
                 for category in parc_categories
             ),
+            'branding_devis': branding_devis,
+            'branding_devis_count': branding_devis_count,
             'parc_global': parc_global,
             'parc_meta': parc_meta,
             'annee_taux_occupation': today.year,
@@ -3540,7 +3553,7 @@ def _build_alertes():
             alertes.append({
                 'id': f'bon-commande-attente-{campagne.pk}',
                 'type': 'warning',
-                'msg': f'Bon de commande en attente pour la campagne « {campagne.nom} »',
+                'msg': f'Fiche en attente pour la campagne « {campagne.nom} »',
                 'url': reverse('campagne_detail', args=[campagne.pk]),
             })
             continue
@@ -3552,14 +3565,14 @@ def _build_alertes():
             alertes.append({
                 'id': f'campagne-sans-document-{campagne.pk}',
                 'type': 'danger',
-                'msg': f'Aucun contrat ni bon de commande associé à la campagne « {campagne.nom} »',
+                'msg': f'Aucun contrat ni fiche associée à la campagne « {campagne.nom} »',
                 'url': reverse('campagne_detail', args=[campagne.pk]),
             })
         elif contrat.type_document == 'bon_commande' and not contrat.document:
             alertes.append({
                 'id': f'bon-commande-pdf-manquant-{contrat.pk}-{campagne.pk}',
                 'type': 'warning',
-                'msg': f'Le PDF du bon de commande {contrat.reference} manque pour « {campagne.nom} »',
+                'msg': f'Le PDF de la fiche {contrat.reference} manque pour « {campagne.nom} »',
                 'url': reverse('contrat_detail', args=[contrat.pk]),
             })
     return alertes
@@ -4053,7 +4066,7 @@ class ContratCreateView(StaffRequiredMixin, CreateView):
             if client_pk
             else None
         )
-        context['title'] = 'Nouveau contrat / bon de commande'
+        context['title'] = 'Nouveau contrat / fiche'
         return context
 
     def form_valid(self, form):
@@ -5977,7 +5990,7 @@ class VisuelDeleteView(StaffRequiredMixin, View):
         visuel = get_object_or_404(CampagneVisuel, pk=pk)
         campagne_pk = visuel.campagne.pk
         if visuel.lignecommandeexploitation_set.exists() or visuel.poseexploitation_set.exists():
-            messages.error(request, "Ce visuel est utilisé par un bon de commande ou une pose.")
+            messages.error(request, "Ce visuel est utilisé par une fiche ou une pose.")
             return redirect('campagne_detail', pk=campagne_pk)
         visuel.fichier.delete(save=False)
         visuel.delete()
@@ -8748,7 +8761,7 @@ class DemandeVisuelsGestionView(StaffRequiredMixin, View):
                     if campagne and source == 'campagne':
                         visuel = get_object_or_404(campagne.visuels.select_for_update(), pk=int(visuel_id))
                         if visuel.lignecommandeexploitation_set.exists() or visuel.poseexploitation_set.exists():
-                            raise ValidationError('Ce visuel est utilisé par un bon de commande ou une pose.')
+                            raise ValidationError('Ce visuel est utilisé par une fiche ou une pose.')
                         fichier = visuel.fichier
                         visuel.delete()
                         if fichier:

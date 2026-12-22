@@ -85,7 +85,7 @@ class ScreenOperation(models.Model):
     restored = models.DateField('Remise en service', null=True, blank=True)
     next_service = models.DateField('Prochain entretien', null=True, blank=True)
     next_service_hours = models.DecimalField('Prochain entretien au compteur horaire', max_digits=12, decimal_places=2, null=True, blank=True, validators=[MinValueValidator(0)])
-    order_reference = models.CharField('Référence du bon de commande', max_length=100, blank=True)
+    order_reference = models.CharField('Référence de la fiche', max_length=100, blank=True)
     order_pdf = models.BinaryField(null=True, blank=True)
     order_filename = models.CharField(max_length=255, blank=True)
     supplier = models.CharField('Fournisseur', max_length=150, blank=True)

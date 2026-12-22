@@ -1763,7 +1763,7 @@ class MaintenancePurchaseOrder(models.Model):
         Fournisseur, on_delete=models.PROTECT,
         related_name='commandes_materiel', null=True, blank=True,
     )
-    supplier = models.CharField('Nom du prestataire sur le bon', max_length=180)
+    supplier = models.CharField('Nom du prestataire sur la fiche', max_length=180)
     lines = models.JSONField()
     total = models.DecimalField(max_digits=18, decimal_places=2)
     issued_at = models.DateField(default=timezone.localdate)

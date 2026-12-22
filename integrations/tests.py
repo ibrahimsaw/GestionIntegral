@@ -183,6 +183,42 @@ class ViewTests(TestCase):
             "?sort=rapprochement&amp;dir=asc",
         )
 
+    def test_bulk_clients_template_exposes_selection_and_actions(self):
+        self.client.force_login(self.admin)
+        with patch("integrations.views.DolibarrAPI.clients", return_value=[TIERS]):
+            response = self.client.get(reverse("dolibarr:clients"))
+        self.assertContains(response, 'id="dolibarr-select-all"')
+        self.assertContains(response, 'name="selected_ids"')
+        self.assertContains(response, 'value="link"')
+        self.assertContains(response, 'value="import"')
+        self.assertContains(response, 'data-bulk-status="review"')
+        self.assertContains(response, 'data-bulk-status="new"')
+
+    @patch("integrations.views.DolibarrAPI.client")
+    def test_bulk_create_and_link(self, remote):
+        remote.side_effect = [
+            TIERS,
+            replace(TIERS, id=43, nom="Nouvelle société 43", code="CU-43",
+                    email="", telephone=""),
+        ]
+        self.client.force_login(self.admin)
+        response = self.client.post(
+            reverse("dolibarr:bulk_apply"),
+            {
+                "action": "import",
+                "confirm": "1",
+                "selected_ids": ["42", "43"],
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(ClientDolibarr.objects.count(), 2)
+        self.assertTrue(
+            JournalDolibarr.objects.filter(
+                succes=True,
+                action="import",
+            ).count() >= 2
+        )
+
     @patch("integrations.views.DolibarrAPI.clients")
     def test_sort_by_reconciliation_across_remote_pages(self, clients):
         self.client.force_login(self.admin)

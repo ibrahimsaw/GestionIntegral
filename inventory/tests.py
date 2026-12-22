@@ -2012,6 +2012,44 @@ class SupportMarketPlacementDefaultsTests(TestCase):
         self.assertEqual(second_feature['geometry']['coordinates'], [-1.523, 12.345])
         self.assertEqual(second_feature['properties']['marche_id'], market.pk)
 
+    def test_market_panel_can_be_excluded_from_supports_geojson(self):
+        market = Marche.objects.create(
+            nom='Marché exclu de la carte',
+            latitude=12.345,
+            longitude=-1.523,
+        )
+        emplacement = Emplacement.objects.create(marche=market, code='C-01')
+        market_support = Support.objects.create(
+            code='MARKET-PANEL-HIDDEN',
+            nom='Panneau de marché masqué',
+            type_support=Support.TYPE_PANNEAU,
+            format=self.market_format.code,
+            emplacement=emplacement,
+            latitude=12.345,
+            longitude=-1.523,
+        )
+        regular_support = Support.objects.create(
+            code='REGULAR-PANEL-VISIBLE',
+            nom='Panneau standard',
+            type_support=Support.TYPE_PANNEAU,
+            format=self.market_format.code,
+            latitude=12.35,
+            longitude=-1.52,
+        )
+
+        response = self.client.get(
+            reverse('api_geojson'),
+            {'sans_marche': '1'},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        feature_ids = {
+            feature['properties']['id']
+            for feature in response.json()['features']
+        }
+        self.assertNotIn(market_support.pk, feature_ids)
+        self.assertIn(regular_support.pk, feature_ids)
+
 
 class FormatSupportDetailViewTests(TestCase):
     def test_detail_shows_format_details_and_matching_supports(self):

@@ -6,7 +6,7 @@
 
 {% block extra_head %}
 <link rel="stylesheet" href="{% static 'css/gestion-listes.css' %}?v=20261202-demandes">
-<link rel="stylesheet" href="{% static 'css/integrations.css' %}?v=dolibarr-20261217-8">
+<link rel="stylesheet" href="{% static 'css/integrations.css' %}?v=dolibarr-20261222-1">
 {% endblock %}
 
 {% block content %}
@@ -58,9 +58,29 @@
       </div>
 
       <div class="table-responsive">
+        <form method="post" action="{% url 'dolibarr:bulk_apply' %}" id="dolibarr-bulk-form">
+          {% csrf_token %}
+          <input type="hidden" name="confirm" value="1">
+          <div class="dolibarr-bulk-bar" id="dolibarr-bulk-bar" hidden>
+            <div>
+              <strong><span id="dolibarr-selected-count">0</span> client(s) sélectionné(s)</strong>
+              <small>Choisissez l’action correspondant aux correspondances locales.</small>
+            </div>
+            <div class="dolibarr-bulk-actions">
+              <button class="btn btn-outline-primary btn-sm" type="submit" name="action" value="link" data-bulk-confirm="lier automatiquement les correspondances uniques" data-bulk-status="review">
+                <i class="bi bi-link-45deg me-1" aria-hidden="true"></i>Lier automatiquement
+              </button>
+              <button class="btn btn-primary btn-sm" type="submit" name="action" value="import" data-bulk-confirm="créer et lier les clients sans correspondance locale" data-bulk-status="new">
+                <i class="bi bi-person-plus me-1" aria-hidden="true"></i>Créer et lier
+              </button>
+            </div>
+          </div>
         <table class="table dolibarr-clients-table dl-table align-middle mb-0">
           <thead>
             <tr>
+              <th scope="col" class="dolibarr-bulk-column">
+                <input class="form-check-input" type="checkbox" id="dolibarr-select-all" aria-label="Sélectionner tous les clients disponibles">
+              </th>
               <th scope="col">{% sortable_th client_sort_links client_sort_key client_sort_dir 'id' 'Tiers Dolibarr' %}</th>
               <th scope="col">{% sortable_th client_sort_links client_sort_key client_sort_dir 'nom' 'Raison sociale' %}</th>
               <th scope="col">Coordonnées</th>
@@ -72,6 +92,11 @@
           <tbody>
             {% for row in rows %}
               <tr class="dl-row dl-row-{{ row.status_key }}">
+                <td class="dolibarr-bulk-column">
+                  {% if not row.link %}
+                    <input class="form-check-input dolibarr-row-checkbox" type="checkbox" name="selected_ids" value="{{ row.tiers.id }}" data-status="{{ row.status_key }}" aria-label="Sélectionner {{ row.tiers.nom }}">
+                  {% endif %}
+                </td>
                 <td>
                   <span class="dolibarr-tier-id">#{{ row.tiers.id }}</span>
                   <span class="dolibarr-tier-code">{{ row.tiers.code|default:"Code non renseigné" }}</span>
@@ -117,7 +142,7 @@
               </tr>
             {% empty %}
               <tr>
-                <td colspan="6">
+                <td colspan="7">
                   <div class="dolibarr-empty-state">
                     <span aria-hidden="true"><i class="bi bi-buildings"></i></span>
                     <strong>Aucun client sur cette page</strong>
@@ -128,6 +153,7 @@
             {% endfor %}
           </tbody>
         </table>
+        </form>
       </div>
 
       <div class="demandes-pagination">
@@ -170,4 +196,53 @@
     </section>
   {% endif %}
 </main>
+<script>
+  (() => {
+    const form = document.getElementById('dolibarr-bulk-form');
+    if (!form) return;
+    const selectAll = document.getElementById('dolibarr-select-all');
+    const checkboxes = Array.from(form.querySelectorAll('.dolibarr-row-checkbox'));
+    const bar = document.getElementById('dolibarr-bulk-bar');
+    const count = document.getElementById('dolibarr-selected-count');
+
+    function updateSelection() {
+      const selected = checkboxes.filter((checkbox) => checkbox.checked).length;
+      count.textContent = selected;
+      bar.hidden = selected === 0;
+      form.querySelectorAll('[data-bulk-status]').forEach((button) => {
+        const status = button.dataset.bulkStatus;
+        const available = checkboxes.filter((checkbox) => checkbox.checked && checkbox.dataset.status === status).length;
+        button.disabled = available === 0;
+        button.title = available
+          ? `${available} client(s) dans ce groupe`
+          : `Sélectionnez les clients du groupe « ${status === 'review' ? 'À rapprocher' : 'Nouveau potentiel'} »`;
+      });
+      if (selectAll) {
+        selectAll.checked = checkboxes.length > 0 && checkboxes.every((checkbox) => checkbox.checked);
+        selectAll.indeterminate = selected > 0 && selected < checkboxes.length;
+      }
+    }
+
+    checkboxes.forEach((checkbox) => checkbox.addEventListener('change', updateSelection));
+    if (selectAll) {
+      selectAll.addEventListener('change', () => {
+        checkboxes.forEach((checkbox) => { checkbox.checked = selectAll.checked; });
+        updateSelection();
+      });
+    }
+
+    form.querySelectorAll('[data-bulk-confirm]').forEach((button) => {
+      button.addEventListener('click', (event) => {
+        const selected = checkboxes.filter((checkbox) => checkbox.checked).length;
+        if (!selected) {
+          event.preventDefault();
+          return;
+        }
+        const message = `Confirmez-vous vouloir ${button.dataset.bulkConfirm} pour ${selected} client(s) sélectionné(s) ?`;
+        if (!window.confirm(message)) event.preventDefault();
+      });
+    });
+    updateSelection();
+  })();
+</script>
 {% endblock %}

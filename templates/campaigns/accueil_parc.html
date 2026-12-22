@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% load l10n static %}
+{% load l10n static branding_tags %}
 
 {% block title %}Accueil — Parc Integral{% endblock %}
 
@@ -697,8 +697,12 @@
     align-items: center;
   }
   .pg-top::after {
-    content: ""; position: absolute; right: -60px; top: -80px; width: 280px; height: 280px;
-    border-radius: 50%; background: radial-gradient(circle, rgba(255,255,255,.14), transparent 70%);
+    content: "\f580" / "";
+    position: absolute; top: 50%; right: 10%; width: auto; height: auto;
+    transform: translateY(-50%);
+    font: normal clamp(5rem, 13vw, 10rem)/1 bootstrap-icons;
+    color: inherit; opacity: .16;
+    border: 0; border-radius: 0; box-shadow: none;
     pointer-events: none;
   }
   .pg-top > * { position: relative; z-index: 1; }
@@ -1164,10 +1168,13 @@
         <small>{{ ecrans_total }}</small>
       </button>
     {% endif %}
-    <button type="button" class="pg-tab" role="tab" data-target="cat-branding" data-label="Branding" aria-selected="false">
-      <span class="pg-dot" style="background: #d946ef"></span>
-      Branding
-    </button>
+    {% if request.user.is_staff_regie_role %}
+      <button type="button" class="pg-tab" role="tab" data-target="cat-branding" data-label="Branding" aria-selected="false">
+        <span class="pg-dot" style="background: #d946ef"></span>
+        Branding
+        <small>{{ branding_devis_count }}</small>
+      </button>
+    {% endif %}
 
     {% if not request.user.is_technicien %}
       <div class="pg-tab-actions">
@@ -1499,12 +1506,53 @@
   </section>
   {% endfor %}
 
-  <section class="pg-catpanel" id="cat-branding" hidden>
-    <div class="pg-panel pg-section">
-      <h2>Branding</h2>
-      <p class="pg-empty">Aucun support de branding renseigné dans ce périmètre.</p>
-    </div>
-  </section>
+  {% if request.user.is_staff_regie_role %}
+    <section class="pg-catpanel" id="cat-branding" hidden>
+      <div class="pg-panel pg-section">
+        <div class="pg-panelhead">
+          <div>
+            <h2>Devis de branding</h2>
+            <p class="pg-desc">Les devis ne sont pas associés à une ville et ne sont donc pas filtrés par le périmètre sélectionné.</p>
+          </div>
+          <a class="btn btn-sm btn-outline-primary" href="{% url 'branding_devis_list' %}">Tous</a>
+        </div>
+        {% if branding_devis %}
+          <div class="pg-table-wrap">
+            <table class="pg-table">
+              <thead>
+                <tr>
+                  <th>Référence</th>
+                  <th>Client</th>
+                  <th>Date de proposition</th>
+                  <th>Validité</th>
+                  <th>Statut</th>
+                  <th>Total HT</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for devis in branding_devis %}
+                  <tr>
+                    <td><a href="{% url 'branding_devis_detail' devis.pk %}"><strong>{{ devis.reference }}</strong></a></td>
+                    <td>{{ devis.client.nom }}</td>
+                    <td>{{ devis.date_proposition|date:"d/m/Y" }}</td>
+                    <td>{{ devis.date_validite|date:"d/m/Y" }}</td>
+                    <td><span class="pg-chip">{{ devis.get_statut_display }}</span></td>
+                    <td>{{ devis.total_ht|montant }} F</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          <div class="pg-tablefoot">
+            <span>{{ branding_devis|length }} devis affichés sur {{ branding_devis_count }}</span>
+            <a href="{% url 'branding_devis_list' %}">Voir la liste complète</a>
+          </div>
+        {% else %}
+          <p class="pg-empty">Aucun devis de branding enregistré.</p>
+        {% endif %}
+      </div>
+    </section>
+  {% endif %}
 
   {# ══════════ Écrans ══════════ #}
   <section class="pg-catpanel" id="cat-ecrans" hidden>
@@ -1831,7 +1879,7 @@
       <div class="pg-panelhead">
         <div>
           <h2 id="pg-alerts-title">Alertes</h2>
-          <p class="pg-desc">Campagnes sans document commercial ou bon de commande en attente.</p>
+          <p class="pg-desc">Campagnes sans document commercial ou fiche en attente.</p>
         </div>
         <span class="badge {% if alertes %}text-bg-warning{% else %}text-bg-success{% endif %}">{{ alertes|length }}</span>
       </div>

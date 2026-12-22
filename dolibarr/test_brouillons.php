@@ -26,6 +26,16 @@ class Propal extends stdClass {
         return 1;
     }
 }
+class CommandeFournisseur extends Propal {
+    public function addline(...$args) {
+        $materiel = strpos($this->ref_supplier, 'BC-MAINT-') === 0;
+        if ($args[10] !== 'HT' || $args[12] !== ($materiel ? 0 : 1)
+            || $args[3] !== ($materiel ? 0.0 : 17.5) || $this->socid !== 42
+            || $this->cond_reglement_id !== 4) throw new LogicException();
+        $this->total_ht += $args[1] * $args[2];
+        return 1;
+    }
+}
 class Facture extends Propal { const TYPE_STANDARD = 0; }
 $db = new FakeDB();
 $user = new stdClass();
@@ -39,4 +49,24 @@ foreach (['devis', 'facture'] as $nature) {
 $data['total_ht'] = '1200';
 try { giCreer($data, 'devis', $soc); } catch (RuntimeException $e) {}
 if ($db->commits !== 2 || $db->rollbacks !== 1) exit(1);
-echo "Devis, facture et annulation sur écart HT OK\n";
+$soc->cond_reglement_supplier_id = 4;
+$soc->mode_reglement_supplier_id = 5;
+$data['total_ht'] = '1000';
+$data['reference'] = 'BRD/2612-0001';
+$data['libelle'] = 'Branding';
+foreach (['devis', 'facture'] as $nature) {
+    if (giCreer($data, $nature, $soc) !== 15) exit(1);
+}
+foreach (['BC-00001', 'BC-00002', 'BC-MAINT-000001'] as $ref) {
+    $data['reference'] = $ref;
+    $materiel = strpos($ref, 'MAINT') !== false;
+    $data['lignes'][0]['produit'] = $materiel;
+    $data['tva'] = giTaux($materiel ? '0' : '17,5');
+    if (giCreer($data, 'commande', $soc) !== 15) exit(1);
+}
+foreach (['', '101', '-1', '1e2', '18 %', '0.0001'] as $invalid) {
+    try { giTaux($invalid); exit(1); } catch (RuntimeException $e) {}
+}
+try { giCreer($data, 'facture', $soc); exit(1); } catch (RuntimeException $e) {}
+if ($db->commits !== 7 || $db->rollbacks !== 1) exit(1);
+echo "Demandes, branding, commandes fournisseurs, taux et contrôle HT OK\n";

@@ -85,7 +85,7 @@ TYPE_CONTRAT_CHOICES = [
 
 TYPE_DOCUMENT_CONTRAT_CHOICES = [
     ('contrat', 'Contrat'),
-    ('bon_commande', 'Bon de commande'),
+    ('bon_commande', 'Fiche'),
 ]
 
 def get_type_support_choices():
@@ -225,7 +225,7 @@ class Client(models.Model):
         return client
 
 class Contrat(models.Model):
-    """Contrat ou bon de commande rattaché à un client."""
+    """Contrat ou fiche rattaché à un client."""
     client       = models.ForeignKey(Client, on_delete=models.CASCADE, related_name='contrats')
     type_document = models.CharField(
         max_length=20,
@@ -1261,8 +1261,8 @@ class Campagne(models.Model):
     actif        = models.BooleanField(default=True)
     bon_commande_en_attente = models.BooleanField(
         default=False,
-        verbose_name="Bon de commande en attente",
-        help_text="À cocher si la campagne est créée sans contrat car le bon de commande n’a pas encore été reçu.",
+        verbose_name="Fiche en attente",
+        help_text="À cocher si la campagne est créée sans contrat car la fiche n’a pas encore été reçue.",
     )
     
     duree_passage = models.PositiveIntegerField(choices=DUREE_CHOICES, null=True, blank=True, verbose_name="Durée de passage (secondes)")

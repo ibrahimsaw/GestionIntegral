@@ -27,6 +27,7 @@ urlpatterns = [
     path('gestion/piges/', include('piges.urls')),
     path('gestion/planning/', include('planning.urls')),
     path('gestion/reports/', include('reports.urls')),
+    path('gestion/branding/', include('branding.urls')),
     path('', include('portail.urls')),
     path('gestion/', include('inventory.urls_map')),   # carte = page principale
 ] + static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

@@ -18,7 +18,7 @@ class MaintenancePurchaseTests(TestCase):
         self.create_url = reverse('maintenance_purchase_create', args=[self.maintenance.pk])
 
     def test_order_with_multiple_articles_and_pdf(self):
-        self.assertContains(self.client.get(self.create_url), 'Créer un bon de commande')
+        self.assertContains(self.client.get(self.create_url), 'Créer une fiche')
         prestataire = Prestataire.objects.create(nom='Fournisseur test')
         response = self.client.post(self.create_url, {
             'prestataire': prestataire.pk,

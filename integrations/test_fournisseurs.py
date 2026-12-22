@@ -8,7 +8,11 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from campaigns.models import Client, DemandeReservation
+from django.utils import timezone
+from branding.models import BrandingDevis, BrandingLigne
+from campaigns.models import Client, DemandeReservation, Campagne
+from campaigns.exploitation_models import CommandeExploitation
+from inventory.models import Maintenance, MaintenancePurchaseOrder
 from campaigns.exploitation_models import Prestataire
 from inventory.models import Confrere, Support
 from .fournisseurs import synchroniser, rapprocher
@@ -86,6 +90,62 @@ class FournisseurIntegrationTests(TestCase):
         sig = hmac.new(b"x"*40, f"{stamp}:{d.reference}".encode(), hashlib.sha256).hexdigest()
         return self.client.get(reverse("dolibarr:demande_api", args=[d.reference]), secure=True,
                                HTTP_X_GI_TIME=stamp, HTTP_X_GI_SIGNATURE=sig)
+
+    def test_import_branding(self):
+        demande = BrandingDevis.objects.create(client=self.demande().client, notes="Interne")
+        BrandingLigne.objects.create(devis=demande, designation="Vinyle", quantite=2, prix_unitaire=12500)
+        data = self.lire(demande).json()
+        self.assertEqual(data["client_id"], 42)
+        self.assertEqual(data["total_ht"], "25000")
+        self.assertEqual(data["lignes"][0]["description"], "Vinyle")
+        self.assertNotIn("Interne", str(data))
+        self.client.force_login(get_user_model().objects.create_user("admin-branding", role="admin"))
+        page = self.client.get(reverse("dolibarr:dashboard"), {"demande": demande.reference})
+        self.assertContains(page, "Vinyle")
+        self.assertContains(page, "TVA à saisir dans Dolibarr")
+        self.assertNotIn("tva", data)
+        self.assertEqual(self.lire(demande, -180).status_code, 403)
+        demande.statut = "refuse"
+        demande.save(update_fields=["statut"])
+        self.assertEqual(self.lire(demande).status_code, 422)
+
+    def test_fiches_impression_pose(self):
+        campagne = Campagne.objects.create(client=self.demande().client, nom="Test",
+            type_support="panneau", date_debut=date(2026, 1, 1), date_fin=date(2026, 1, 31))
+        rapprocher(self.tiers, "nouveau")
+        self.tiers.refresh_from_db()
+        for nature, unite, total in [("impression", "m²", "12000.00"), ("pose", "face", "2000.00")]:
+            fiche = CommandeExploitation.objects.create(campagne=campagne, nature=nature,
+                prestataire=self.tiers.fournisseur)
+            fiche.lignes.create(description="Prestation", quantite=2, prix_unitaire=1000,
+                surface_unitaire=6, unite=unite)
+            self.assertEqual(self.lire(fiche).status_code, 422)
+            fiche.emis_le = timezone.now()
+            fiche.save()
+            data = self.lire(fiche).json()
+            self.assertEqual(data["fournisseur_id"], 42)
+            self.assertNotIn("client_id", data)
+            self.assertEqual(data["total_ht"], total)
+            fiche.annulee_le = timezone.now()
+            fiche.save()
+            self.assertEqual(self.lire(fiche).status_code, 422)
+
+    def test_fiche_maintenance(self):
+        support = Support.objects.create(code="MAINT", nom="Support", latitude=12, longitude=-1)
+        maintenance = Maintenance.objects.create(support=support, etat_apres=Support.ETAT_PANNE)
+        fiche = MaintenancePurchaseOrder.objects.create(maintenance=maintenance, supplier="Test",
+            lines=[dict(designation="Courroie", quantity=2, price="25.50", amount="51")], total=51)
+        self.assertEqual(self.lire(fiche).status_code, 422)
+        rapprocher(self.tiers, "nouveau")
+        self.tiers.refresh_from_db()
+        fiche.prestataire = self.tiers.fournisseur
+        fiche.save()
+        data = self.lire(fiche).json()
+        self.assertEqual(data["total_ht"], "51.00")
+        self.assertTrue(data["lignes"][0]["produit"])
+        fiche.total = 55
+        fiche.save()
+        self.assertEqual(self.lire(fiche).status_code, 422)
 
     def demande_ecran(self):
         d = self.demande()

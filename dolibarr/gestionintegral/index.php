@@ -46,6 +46,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             || trim($soc->name) !== $payload[$role]) {
             throw new RuntimeException('Tiers non reconnu ou modifié. Actualisez l’annuaire et vérifiez le lien.');
         }
+        if ($achat) $payload['ref_fournisseur'] = giRefFournisseur($payload);
         $empreinte = hash('sha256', $nature.json_encode($payload));
         if (GETPOST('action', 'alpha') === 'creer') {
             $attendu = $_SESSION['gi_apercu'] ?? '';
@@ -65,40 +66,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 llxHeader('', 'GestionIntegral');
-print load_fiche_titre('Importer une demande ou une fiche GestionIntegral');
 function giHtml($value) { return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8'); }
-?>
-<p>Devis et factures : demande DEM-… ou branding BRD/… · Commandes fournisseurs : impression et pose BC-… ou maintenance BC-MAINT-…</p>
-<form method="post">
-<input type="hidden" name="token" value="<?= giHtml(newToken()) ?>">
-<label>Référence <input required name="demande" maxlength="50" placeholder="DEM-2026-A3F9K2" value="<?= giHtml($ref) ?>"></label>
-<select name="nature">
-<?php foreach ($choix as $key=>$label) { ?>
-<option value="<?= $key ?>" <?= $nature === $key ? 'selected' : '' ?>><?= $label ?></option>
-<?php } ?>
-</select>
-<label>TVA (%) <input name="taux" required inputmode="decimal" maxlength="7" size="7" placeholder="Taux" value="<?= giHtml($taux) ?>"></label>
-<button class="button" name="action" value="lire">Afficher l’aperçu</button>
-</form>
-<?php if ($error) { ?><p class="error"><?= giHtml($error) ?></p><?php } ?>
-<?php if ($data) { ?>
-<h2><?= giHtml($data[$role]) ?> · <?= giHtml($data['code_'.$role]) ?></h2>
-<p><?= giHtml($ref) ?> · <?= giHtml(giLibelle($data)) ?></p>
-<table class="liste centpercent"><tr class="liste_titre"><th>Prestation</th><th>Quantité</th><th>PU net HT</th><th>Total HT</th></tr>
-<?php foreach ($data['lignes'] as $line) { ?>
-<tr class="oddeven"><td><?= giHtml($line['description']) ?></td><td><?= giHtml($line['quantite']) ?></td>
-<td><?= price($line['pu_ht']) ?></td><td><?= price($line['total_ht']) ?></td></tr>
-<?php } ?>
-</table>
-<p>Total HT <strong><?= price($data['total_ht']) ?> <?= giHtml($conf->currency) ?></strong> · TVA <?= giHtml($data['tva']) ?> %</p>
-<p>Vérifiez les documents existants avant confirmation. <?php if (!$achat) { ?>Si un devis a déjà été accepté, utilisez sa conversion native pour le facturer.<?php } ?></p>
-<form method="post">
-<input type="hidden" name="token" value="<?= giHtml(newToken()) ?>">
-<input type="hidden" name="taux" value="<?= giHtml($taux) ?>">
-<input type="hidden" name="nature" value="<?= $nature ?>">
-<input type="hidden" name="demande" value="<?= giHtml($ref) ?>">
-<button class="button" name="action" value="creer">Créer le brouillon · <?= $choix[$nature] ?> <?= giHtml($ref) ?></button>
-</form>
-<?php }
+require __DIR__.'/import.php';
 llxFooter();
 $db->close();

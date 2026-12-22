@@ -16,7 +16,7 @@ valeur aléatoire, distincte de la clé API. Une seule génération sur un termi
 avec python -c "import secrets; print(secrets.token_hex(32))".
 Ne pas transmettre le résultat par messagerie ni l’enregistrer dans Git.
 Redémarrer Django. GI_TVA est conservé pour la compatibilité des anciennes demandes.
-Le module 1.1.0 utilise le taux saisi par le gestionnaire dans Dolibarr.
+Le module 1.1.6 utilise le taux saisi par le gestionnaire dans Dolibarr.
 Le taux unique s’applique à toutes les lignes. Vérifier la devise de base Dolibarr
 et la concordance des unités monétaires avec les tarifs HT de GestionIntegral.
 Le proxy doit écraser X-Forwarded-Proto avec https et transmettre X-GI-Time
@@ -41,7 +41,7 @@ l’accès HTTPS sortant à integralcarte.regies.tech. GI_ENTITY vaut 1 par déf
 Pour une autre entité, définir GI_ENTITY avec son identifiant et s’assurer que
 le compte API Django est affecté à cette même entité. Une seule entité par déploiement.
 
-En recette, installer module_gestionintegral-1.1.0.zip via Configuration >
+En recette, installer module_gestionintegral-1.1.6.zip via Configuration >
 Modules/Applications > Déployer/installer un module externe ou extraire le dossier
 gestionintegral dans htdocs/custom/. Activer Gestionintegral. Vérifier au préalable
 que les identifiants locaux 506842 et 506843 sont libres. Le module installe
@@ -54,13 +54,15 @@ Le compte API de lecture Django n’a pas besoin de droits de création.
 Pour les achats, activer les commandes fournisseurs et accorder les droits
 de lecture et création des commandes fournisseurs aux gestionnaires concernés.
 
-Mise à jour depuis la version 1.0.0
+Mise à jour depuis les versions 1.0.0 à 1.1.5
 Déployer d’abord le projet Django mis à jour, y compris branding et integrations.
 Sur le serveur de recette, transférer le ZIP dans /root puis exécuter
 cd /projets/dolibarr/integral/custom
 cp -a gestionintegral "/root/gestionintegral-$(date +%Y%m%d_%H%M%S)"
-unzip -o /root/module_gestionintegral-1.1.0.zip
+unzip -o /root/module_gestionintegral-1.1.6.zip
 docker exec integral-app php -l /var/www/html/custom/gestionintegral/index.php
+Dans la configuration Dolibarr, désactiver puis réactiver GestionIntegral une fois
+pour enregistrer le traitement PDF. Vérifier ensuite les droits du gestionnaire.
 La structure de gi_import est inchangée. Conserver le secret partagé et la table.
 Si une clé ou un secret a été divulgué, le renouveler sur les serveurs concernés.
 
@@ -85,9 +87,40 @@ Les remises sont intégrées aux prix nets. L’agence ne remplace jamais le cli
 Les articles de maintenance sont des produits libres, les autres lignes des services. Aucun document n’est validé ou envoyé.
 Les demandes avec supports sans tarification par face ou tarifs manquants sont bloquées.
 Tester un second import identique, qui doit être refusé. Le registre bloque un
-second brouillon du même type par référence et entité, même après suppression.
+second brouillon du même type par référence et entité tant que le document existe.
+Après suppression effective du brouillon dans Dolibarr, reprendre la même référence
+et recréer le brouillon. Un document annulé mais toujours présent reste bloquant.
+Ne pas supprimer les lignes de gi_import.
 En cas de correction, modifier le brouillon existant dans Dolibarr.
 Pour facturer un devis accepté, utiliser sa conversion native dans Dolibarr.
 La facture directe est une autre voie. Les documents créés hors du module ne
 sont pas détectés par son registre. Vérifier les factures existantes avant import.
 Les brouillons ne se mettent pas à jour après modification de la demande.
+
+Dans les nouvelles commandes, la référence fournisseur reprend Pose d’affiches, Impression de vinyle, Impression d’affiches ou Maintenance. Le numéro de fiche figure dans la note publique.
+
+Bandeaux et PDF des devis, factures clients et commandes fournisseurs
+Le traitement couvre aussi les documents créés directement dans l’entité Dolibarr
+configurée. Ouvrir la fiche et régénérer le PDF dans Documents.
+Le modèle doit appeler beforePDFCreation, comme Muscadet dans Dolibarr 20.
+Le module utilise le numéro officiel enregistré et, pour un achat, la date de commande.
+Une date de commande absente est signalée dans giachat. Les noms des fichiers gardent les caractères de remplacement.
+Les références en base ne sont jamais réécrites. Si le numéro officiel contient
+déjà des caractères de remplacement, vérifier les masques de numérotation.
+
+Contrôle en lecture seule sur le serveur
+docker exec integral-app php /var/www/html/custom/gestionintegral/diagnostic.php
+
+Modèles PDF pour Dolibarr 20.0.2
+Après réactivation de GestionIntegral, ouvrir Configuration > Modules/Applications.
+Depuis les réglages des modules concernés, activer les modèles de documents
+giachat (commandes fournisseurs, basé sur Muscadet), gidevis (propositions
+commerciales, basé sur Azur) et gifac (factures clients, basé sur Crabe).
+Dans la fiche, section Documents, choisir le modèle puis générer le PDF.
+Comparer avec le document précédent avant de choisir un modèle par défaut.
+Les modèles reprennent la mise en page standard de Dolibarr, pas les personnalisations
+d’Ultimate PDF. Pour revenir en arrière, sélectionner le modèle précédent.
+Le modèle giachat affiche toujours la ligne Date de commande. Si elle est absente,
+la date de création est indiquée séparément lorsqu’elle est disponible.
+Pour contrôler la date et le modèle enregistrés, préciser la fin du numéro, par exemple
+docker exec integral-app php /var/www/html/custom/gestionintegral/diagnostic.php 2612-0157

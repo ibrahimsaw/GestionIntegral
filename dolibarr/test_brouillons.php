@@ -4,12 +4,30 @@ if (PHP_SAPI !== 'cli') exit;
 require __DIR__.'/gestionintegral/lib.php';
 define('MAIN_DB_PREFIX', 'llx_');
 function dol_now() { return time(); }
+function dol_print_date($value, $format) { return date('d/m/Y', $value); }
 function getDolGlobalInt($k, $default) { return $default; }
 function dol_escape_htmltag($s) { return htmlspecialchars($s); }
 class FakeDB {
     public $commits = 0, $rollbacks = 0;
     public function begin() {}
-    public function query($sql) { return true; }
+    public $previous = null, $exists = false, $expectedTable, $updated = false;
+    public function query($sql) {
+        if (strpos($sql, 'SELECT document_id') === 0) {
+            return new ArrayObject($this->previous === null ? [] : [(object) ['document_id'=>$this->previous]]);
+        }
+        if (strpos($sql, 'SELECT rowid') === 0) {
+            if ($sql !== 'SELECT rowid FROM llx_'.$this->expectedTable.' WHERE rowid=12 FOR UPDATE') {
+                throw new LogicException($sql);
+            }
+            if ($this->exists === null) return false;
+            return new ArrayObject($this->exists ? [(object) ['rowid'=>12]] : []);
+        }
+        if ($this->previous !== null && strpos($sql, 'INSERT') === 0) throw new LogicException($sql);
+        if (strpos($sql, 'UPDATE llx_gi_import SET document_id=15 WHERE ') === 0) $this->updated = true;
+        return true;
+    }
+    public function num_rows($res) { return count($res); }
+    public function fetch_object($res) { return $res[0]; }
     public function escape($v) { return $v; }
     public function commit() { $this->commits++; }
     public function rollback() { $this->rollbacks++; }
@@ -28,7 +46,11 @@ class Propal extends stdClass {
 }
 class CommandeFournisseur extends Propal {
     public function addline(...$args) {
-        $materiel = strpos($this->ref_supplier, 'BC-MAINT-') === 0;
+        $materiel = $this->ref_supplier === 'Maintenance';
+        $expected = ['BC-00001'=>"Pose d'affiches", 'BC-00002'=>"Impression d'affiches",
+                     'BC-MAINT-000001'=>'Maintenance'];
+        $ref = explode(' · ', $this->note_public)[0];
+        if ($this->ref_supplier !== $expected[$ref]) throw new LogicException('Référence fournisseur');
         if ($args[10] !== 'HT' || $args[12] !== ($materiel ? 0 : 1)
             || $args[3] !== ($materiel ? 0.0 : 17.5) || $this->socid !== 42
             || $this->cond_reglement_id !== 4) throw new LogicException();
@@ -60,6 +82,8 @@ foreach (['devis', 'facture'] as $nature) {
 foreach (['BC-00001', 'BC-00002', 'BC-MAINT-000001'] as $ref) {
     $data['reference'] = $ref;
     $materiel = strpos($ref, 'MAINT') !== false;
+    $data['libelle'] = $materiel ? 'Maintenance · ECR-001' :
+        ($ref === 'BC-00001' ? 'Pose · Impression grand format' : 'Impression · Pose de panneaux');
     $data['lignes'][0]['produit'] = $materiel;
     $data['tva'] = giTaux($materiel ? '0' : '17,5');
     if (giCreer($data, 'commande', $soc) !== 15) exit(1);
@@ -69,4 +93,70 @@ foreach (['', '101', '-1', '1e2', '18 %', '0.0001'] as $invalid) {
 }
 try { giCreer($data, 'facture', $soc); exit(1); } catch (RuntimeException $e) {}
 if ($db->commits !== 7 || $db->rollbacks !== 1) exit(1);
+foreach (['devis'=>'propal', 'facture'=>'facture', 'commande'=>'commande_fournisseur'] as $nature=>$table) {
+    $db = new FakeDB();
+    $db->expectedTable = $table;
+    $db->previous = 12;
+    $data['reference'] = $nature === 'commande' ? 'BC-MAINT-000001' : 'BRD/2612-0001';
+    $data['tva'] = $nature === 'commande' ? '0' : '18';
+    foreach ([true, null] as $exists) {
+        $db->exists = $exists;
+        try { giCreer($data, $nature, $soc); exit(1); } catch (RuntimeException $e) {}
+    }
+    if ($db->updated || $db->rollbacks !== 2) exit(1);
+    $db->exists = false;
+    if (giCreer($data, $nature, $soc) !== 15 || !$db->updated || $db->commits !== 1) exit(1);
+}
+echo "Réimport après suppression, doublons et erreur de lecture OK\n";
 echo "Demandes, branding, commandes fournisseurs, taux et contrôle HT OK\n";
+
+require __DIR__.'/gestionintegral/class/actions_gestionintegral.class.php';
+function dol_sanitizeFileName($ref) { return str_replace(['°', ':', '/'], '_', $ref); }
+class PdfDB {
+    public $row;
+    public $table = 'commande_fournisseur';
+    public function query($sql) {
+        if (strpos($sql, ' FROM llx_'.$this->table.' c WHERE c.rowid=157 AND c.entity=1') === false) {
+            throw new LogicException($sql);
+        }
+        return true;
+    }
+    public function fetch_object($res) { return $this->row; }
+    public function jdate($value) { return strtotime($value); }
+}
+$db = new PdfDB();
+$hook = new ActionsGestionintegral($db);
+$action = '';
+$order = (object) ['element'=>'order_supplier', 'id'=>157, 'ref'=>'N__JA_YM_2612-0157'];
+$hook->beforePDFCreation([], $order, $action, null);
+if ($order->ref !== 'N__JA_YM_2612-0157') exit(1);
+$db->row = (object) ['ref'=>'N°:JA/YM/2612-0157', 'date_commande'=>null];
+$hook->beforePDFCreation([], $order, $action, null);
+if ($order->ref !== $db->row->ref || isset($order->date_commande)) exit(1);
+$hook->formDolBanner([], $order, $action, null);
+if (strpos($hook->resprints, 'Date de commande : Non renseignée') === false) exit(1);
+$db->row->date_commande = '2026-12-04 12:00:00';
+$hook->beforePDFCreation([], $order, $action, null);
+if (date('d/m/Y', $order->date_commande) !== '04/12/2026') exit(1);
+$hook->formDolBanner([], $order, $action, null);
+if (strpos($hook->resprints, 'Date de commande : 04/12/2026') === false) exit(1);
+foreach (['order_supplier'=>'commande_fournisseur', 'facture'=>'facture', 'propal'=>'propal'] as $element=>$table) {
+    $db->table = $table;
+    foreach (['formDolBanner', 'beforePDFCreation'] as $method) {
+        $doc = (object) ['element'=>$element, 'id'=>157, 'ref'=>'N__JA_YM_2612-0157'];
+        $hook->$method([], $doc, $action, null);
+        if ($doc->ref !== $db->row->ref || isset($doc->date_commande) !== ($element === 'order_supplier')) exit(1);
+        $doc->ref = 'AUTRE_0157';
+        $hook->$method([], $doc, $action, null);
+        if ($doc->ref !== 'AUTRE_0157') exit(1);
+    }
+}
+echo "Bandeaux et PDF des devis, factures et commandes OK\n";
+$data = ['reference'=>'BC-00002', 'libelle'=>'Impression · Campagne',
+    'lignes'=>[['description'=>'Format · Vinyle · Ville']]];
+if (giRefFournisseur($data) !== 'Impression de vinyle') exit(1);
+$data['lignes'] = [['type_impression'=>'vinyle']];
+if (giRefFournisseur($data) !== 'Impression de vinyle') exit(1);
+$data['lignes'][] = ['type_impression'=>'bache'];
+if (giRefFournisseur($data) !== "Impression d'affiches") exit(1);
+echo "Référence PDF, date de commande et vinyle OK\n";

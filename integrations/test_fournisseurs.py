@@ -118,7 +118,7 @@ class FournisseurIntegrationTests(TestCase):
             fiche = CommandeExploitation.objects.create(campagne=campagne, nature=nature,
                 prestataire=self.tiers.fournisseur)
             fiche.lignes.create(description="Prestation", quantite=2, prix_unitaire=1000,
-                surface_unitaire=6, unite=unite)
+                surface_unitaire=6, unite=unite, type_impression="vinyle" if nature == "impression" else "")
             self.assertEqual(self.lire(fiche).status_code, 422)
             fiche.emis_le = timezone.now()
             fiche.save()
@@ -126,6 +126,8 @@ class FournisseurIntegrationTests(TestCase):
             self.assertEqual(data["fournisseur_id"], 42)
             self.assertNotIn("client_id", data)
             self.assertEqual(data["total_ht"], total)
+            if nature == "impression":
+                self.assertEqual(data["lignes"][0]["type_impression"], "vinyle")
             fiche.annulee_le = timezone.now()
             fiche.save()
             self.assertEqual(self.lire(fiche).status_code, 422)

@@ -199,8 +199,11 @@ def ligne_prestation(ligne):
         quantite = ligne.surface_totale
     elif ligne.unite:
         details.append(ligne.unite)
-    return ligne_import(" · ".join(dict.fromkeys(filter(None, details))), quantite,
-                        ligne.prix_unitaire, ligne.total)
+    article = ligne_import(" · ".join(dict.fromkeys(filter(None, details))), quantite,
+                           ligne.prix_unitaire, ligne.total)
+    article["type_impression"] = ligne.type_impression or (
+        ligne.tarif.type_impression if ligne.tarif_id else "")
+    return article
 
 
 def donnees_fiche(reference, source):
@@ -211,7 +214,7 @@ def donnees_fiche(reference, source):
         annulee = fiche.cancelled_at
     else:
         fiche = CommandeExploitation.objects.defer("pdf").select_related("campagne").prefetch_related(
-            "lignes").get(pk=pk)
+            "lignes__tarif").get(pk=pk)
         annulee = fiche.annulee_le
     if fiche.reference != reference or annulee or (not materiel and not fiche.emis_le):
         raise DolibarrError("Vérifiez la référence. La fiche doit être émise et non annulée.")

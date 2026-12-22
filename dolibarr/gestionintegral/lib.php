@@ -20,6 +20,29 @@ function giLibelle($data)
     return $data['libelle'] ?? ($data['campagne'].' · '.$data['debut'].' au '.$data['fin']);
 }
 
+function giRefFournisseur($data)
+{
+    if (strpos($data['reference'], 'BC-MAINT-') === 0) return 'Maintenance';
+    // GI 1.1.0 place la nature avant le nom de la campagne.
+    $nature = trim(explode(' · ', $data['libelle'] ?? '', 2)[0]);
+    if ($nature === 'Pose') return "Pose d'affiches";
+    if ($nature === 'Impression') {
+        $types = array();
+        foreach ($data['lignes'] as $ligne) {
+            $type = $ligne['type_impression'] ?? null;
+            // Anciennes versions GI : le type est un élément séparé du descriptif.
+            if ($type === null) {
+                $details = explode(' · ', $ligne['description']);
+                $type = in_array('Vinyle', $details, true) ? 'vinyle' : '';
+            }
+            $types[$type] = true;
+        }
+        if (count($types) === 1 && isset($types['vinyle'])) return 'Impression de vinyle';
+        return "Impression d'affiches";
+    }
+    throw new RuntimeException('Nature de la fiche inconnue. Vérifiez la prestation dans GestionIntegral.');
+}
+
 function giLire($reference)
 {
     $achat = giFournisseur($reference);
@@ -45,6 +68,32 @@ function giLire($reference)
     return $data;
 }
 
+function giReserverImport($db, $table, $where, $entity, $ref, $nature)
+{
+    // Garder le verrou jusqu’à l’enregistrement du nouvel identifiant.
+    $res = $db->query("SELECT document_id FROM ".$table." WHERE ".$where." FOR UPDATE");
+    if (!$res) throw new RuntimeException('Registre des imports inaccessible. Vérifiez la table gi_import.');
+    if ((int) $db->num_rows($res) === 0) {
+        $sql = "INSERT INTO ".$table." (entity, demande, nature) VALUES (".$entity.", '".$db->escape($ref)."', '".$db->escape($nature)."')";
+        if (!$db->query($sql)) {
+            throw new RuntimeException('Réservation impossible. Vérifiez les imports en cours et le registre gi_import.');
+        }
+        return;
+    }
+    $row = $db->fetch_object($res);
+    $id = (int) ($row->document_id ?? 0);
+    if ($id <= 0) throw new RuntimeException('Import incomplet. Faites vérifier le registre avant de recommencer.');
+
+    // Une absence de droits ou une erreur de lecture ne prouve pas une suppression.
+    $tables = ['devis'=>'propal', 'facture'=>'facture', 'commande'=>'commande_fournisseur'];
+    $res = $db->query('SELECT rowid FROM '.MAIN_DB_PREFIX.$tables[$nature].' WHERE rowid='.$id.' FOR UPDATE');
+    if (!$res) throw new RuntimeException('Impossible de vérifier le document précédent. Import suspendu.');
+    if ($db->num_rows($res) !== 0) {
+        throw new RuntimeException('Un document de ce type existe déjà pour '.$ref.' (ID '.$id.'). Ouvrez-le dans Dolibarr.');
+    }
+    // Le document a disparu. Réutiliser sa ligne sans effacer le registre.
+}
+
 function giCreer($data, $nature, $soc)
 {
     global $db, $user, $conf;
@@ -60,16 +109,13 @@ function giCreer($data, $nature, $soc)
     $where = "entity=".$entity." AND demande='".$db->escape($ref)."' AND nature='".$db->escape($nature)."'";
     $db->begin();
     try {
-        $sql = "INSERT INTO ".$table." (entity, demande, nature) VALUES (".$entity.", '".$db->escape($ref)."', '".$db->escape($nature)."')";
-        if (!$db->query($sql)) {
-            throw new RuntimeException('Import impossible. Vérifiez si un document existe déjà pour cette demande.');
-        }
+        giReserverImport($db, $table, $where, $entity, $ref, $nature);
         $doc = $achat ? new CommandeFournisseur($db) : ($facture ? new Facture($db) : new Propal($db));
         $doc->socid = (int) $soc->id;
         $doc->date = dol_now();
         $doc->note_public = dol_escape_htmltag($ref.' · '.giLibelle($data));
         if ($achat) {
-            $doc->ref_supplier = $ref;
+            $doc->ref_supplier = giRefFournisseur($data);
             $doc->cond_reglement_id = (int) $soc->cond_reglement_supplier_id;
             $doc->mode_reglement_id = (int) $soc->mode_reglement_supplier_id;
         } else {

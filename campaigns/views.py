@@ -7243,6 +7243,7 @@ def api_check_dispo(request, client_pk):
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
+from django.db import OperationalError
 from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -9382,8 +9383,30 @@ class DemandeValiderView(LoginRequiredMixin, View):
             # Regroupe les messages d'erreur (peut contenir un conflit de face)
             detail = "; ".join(e.messages) if hasattr(e, 'messages') else str(e)
             messages.error(request, f"Impossible de valider : {detail}")
-        except Exception as e:
-            messages.error(request, f"Erreur inattendue lors de la validation : {e}")
+        except OperationalError as e:
+            logger.exception(
+                "Erreur de base de données pendant la validation de la demande %s",
+                uuid,
+            )
+            if 'locked' in str(e).lower():
+                messages.error(
+                    request,
+                    "La base de données est momentanément occupée. Vérifiez le détail de la demande avant de réessayer.",
+                )
+            else:
+                messages.error(
+                    request,
+                    "Une erreur de base de données est survenue. Vérifiez le détail de la demande avant de réessayer.",
+                )
+        except Exception:
+            logger.exception(
+                "Erreur inattendue pendant la validation de la demande %s",
+                uuid,
+            )
+            messages.error(
+                request,
+                "Une erreur inattendue est survenue pendant la validation. Vérifiez le détail de la demande.",
+            )
 
         return redirect('demande_detail', uuid=uuid)
 

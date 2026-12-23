@@ -133,6 +133,10 @@ DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
         'NAME': os.environ.get('DATABASE_PATH') or (_data_db if _data_db.exists() else BASE_DIR / 'db.sqlite3'),
+        'OPTIONS': {
+            'timeout': 30,
+            'transaction_mode': 'IMMEDIATE',
+        },
     }
 }
 

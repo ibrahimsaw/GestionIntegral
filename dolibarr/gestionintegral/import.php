@@ -29,6 +29,7 @@ $icons = [
 #gi-import .gi-fields input:focus{outline:2px solid #902e2d40;border-color:var(--red)}
 #gi-import button{margin:0;background:var(--red);color:white;border:0;border-radius:8px;font:600 14px system-ui;cursor:pointer;min-height:44px;padding:10px 20px;white-space:nowrap}
 #gi-import button:hover{background:#742324}
+#gi-import button.gi-secondary{background:white;color:var(--red);border:1px solid var(--red)}
 #gi-import .gi-help{color:var(--muted);font-size:13px;overflow-wrap:anywhere}
 #gi-import .gi-error{padding:14px 16px;background:#fff1ef;border-left:4px solid var(--red);color:#852525;margin-top:16px}
 #gi-import .gi-row{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
@@ -65,10 +66,10 @@ $icons = [
     <h1>Importer une demande ou une fiche</h1>
     Vérifiez les lignes et les montants avant de créer un brouillon dans Dolibarr.
   </div>
-  <form method="post">
+  <form method="post" action="<?= giHtml(DOL_URL_ROOT.'/custom/gestionintegral/index.php') ?>">
     <input type="hidden" name="token" value="<?= giHtml(newToken()) ?>">
     <section class="gi-panel">
-      <h2 id="gi-type">Document à créer</h2>
+      <h2 id="gi-type">Type de document</h2>
       <div class="gi-options" role="radiogroup" aria-labelledby="gi-type">
         <?php foreach ($choix as $key=>$label) { ?>
         <label class="gi-option">
@@ -85,8 +86,39 @@ $icons = [
         <button type="submit" name="action" value="lire">Afficher l’aperçu</button>
       </div>
       <div class="gi-help" id="gi-formats">Clients · DEM-2026-A3F9K2 ou BRD/2612-0001 &nbsp; &nbsp; Fournisseurs · BC-00001 ou BC-MAINT-000001</div>
+      <div class="gi-row gi-confirm">
+        <div class="gi-help">Document déjà créé ? Indiquez sa référence GI. La TVA et les lignes enregistrées dans Dolibarr seront conservées.</div>
+        <button class="gi-secondary" type="submit" name="action" value="chercherpdf" formnovalidate>Retrouver le PDF</button>
+      </div>
       <?php if ($error) { ?><div class="gi-error" role="alert"><?= giHtml($error) ?></div><?php } ?>
     </section>
+    <?php if (!empty($existant)) { ?>
+    <section class="gi-panel">
+      <h2><?= giHtml($choix[$nature]) ?> · <?= giHtml($existant->ref) ?></h2>
+      <?php if ($achat) { ?>
+      <div class="gi-row">
+        <a href="<?= giHtml(DOL_URL_ROOT.$url.'?id='.(int) $existant->id) ?>">Ouvrir la commande</a>
+        <a href="<?= giHtml(DOL_URL_ROOT.'/fourn/commande/list.php?search_ref='.rawurlencode(trim($existant->ref, '()'))) ?>">Rechercher dans les commandes fournisseurs</a>
+      </div>
+      <?php if ((int) ($existant->status ?? $existant->statut ?? -1) === 0) { ?>
+      <p class="gi-help">Brouillon · Si la liste est vide, effacez les filtres de date et de statut puis recherchez <?= giHtml(trim($existant->ref, '()')) ?> dans la colonne Réf.</p>
+      <?php } } ?>
+      <div class="gi-info">
+        <div>Tiers<strong><?= giHtml($existant->thirdparty->name) ?></strong></div>
+        <div>Référence GI<strong><?= giHtml($ref) ?></strong></div>
+        <div>Modèle pour cette génération<strong><?= giHtml(giModelePdf($nature)[2]) ?></strong></div>
+      </div>
+      <?php if (!empty($correction)) { ?>
+      <label><input type="checkbox" name="corrigerref" value="1">
+        Enregistrer dans Dolibarr la réf. fournisseur <strong><?= giHtml($correction) ?></strong> avant de générer le PDF
+      </label>
+      <?php } ?>
+      <div class="gi-row gi-confirm">
+        <div class="gi-help">Le nouveau PDF remplacera le fichier actuel. Dolibarr conserve son modèle pour les validations suivantes. Conservez une copie si celui-ci est signé. Le document ne sera ni recréé ni envoyé.</div>
+        <button type="submit" name="action" value="regenerer" formnovalidate>Régénérer et télécharger le PDF GI</button>
+      </div>
+    </section>
+    <?php } ?>
     <?php if ($data) { ?>
     <section class="gi-panel">
       <div class="gi-row"><h2>Aperçu · <?= giHtml($choix[$nature]) ?></h2><span class="gi-tag"><?= giHtml($ref) ?></span></div>

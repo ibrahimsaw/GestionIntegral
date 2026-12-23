@@ -29,6 +29,7 @@
  */
 // GestionIntegral, 2026-12-22. En-tête adapté du modèle crabe de Dolibarr 20.0.2.
 // https://github.com/Dolibarr/dolibarr/blob/20.0.2/htdocs/core/modules/facture/doc/pdf_crabe.modules.php
+require_once dirname(__DIR__, 4).'/lib.php';
 require_once DOL_DOCUMENT_ROOT.'/core/modules/facture/doc/pdf_crabe.modules.php';
 
 class pdf_gifac extends pdf_crabe
@@ -131,7 +132,7 @@ class pdf_gifac extends pdf_crabe
                 $title .= $outputlangsbis->transnoentities("InvoiceProForma");
             }
         }
-        $title .= ' '.$outputlangs->convToOutputCharset($object->ref);
+        $title .= ' '.$outputlangs->convToOutputCharset(giReferenceTitre($object->ref));
         if ($object->statut == $object::STATUS_DRAFT) {
             $pdf->SetTextColor(128, 0, 0);
             $title .= ' - '.$outputlangs->transnoentities("NotValidated");

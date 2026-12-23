@@ -27,6 +27,7 @@ class Etape1Form(forms.Form):
 
     def __init__(self, *args, **kwargs):
         self.is_edit_mode = kwargs.pop('is_edit_mode', False)
+        self.allow_past_dates = kwargs.pop('allow_past_dates', self.is_edit_mode)
         self.exclude_demande_id = kwargs.pop('exclude_demande_id', None)
         self.exclude_reservation_ids = kwargs.pop('exclude_reservation_ids', ())
         self.exclude_campagne_ids = kwargs.pop('exclude_campagne_ids', ())
@@ -86,7 +87,7 @@ class Etape1Form(forms.Form):
         if date_debut and date_fin:
             if date_fin <= date_debut:
                 self.add_error('date_fin', "La date de fin doit être postérieure à la date de début.")
-            if not self.is_edit_mode and date_debut < timezone.localdate():
+            if not self.allow_past_dates and date_debut < timezone.localdate():
                 self.add_error('date_debut', "La date de début ne peut pas être dans le passé.")
 
         # ── Vérification d'existence ───────────────────────────────────────

@@ -27,6 +27,7 @@
  */
 // GestionIntegral, 2026-12-22. En-tête adapté du modèle azur de Dolibarr 20.0.2.
 // https://github.com/Dolibarr/dolibarr/blob/20.0.2/htdocs/core/modules/propale/doc/pdf_azur.modules.php
+require_once dirname(__DIR__, 4).'/lib.php';
 require_once DOL_DOCUMENT_ROOT.'/core/modules/propale/doc/pdf_azur.modules.php';
 
 class pdf_gidevis extends pdf_azur
@@ -95,7 +96,7 @@ class pdf_gidevis extends pdf_azur
         $pdf->SetXY($posx, $posy);
         $pdf->SetTextColor(0, 0, 60);
         $title = $outputlangs->transnoentities("PdfCommercialProposalTitle");
-        $title .= ' '.$outputlangs->convToOutputCharset($object->ref);
+        $title .= ' '.$outputlangs->convToOutputCharset(giReferenceTitre($object->ref));
         if ($object->statut == $object::STATUS_DRAFT) {
             $pdf->SetTextColor(128, 0, 0);
             $title .= ' - '.$outputlangs->transnoentities("NotValidated");

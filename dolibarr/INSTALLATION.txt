@@ -16,7 +16,7 @@ valeur aléatoire, distincte de la clé API. Une seule génération sur un termi
 avec python -c "import secrets; print(secrets.token_hex(32))".
 Ne pas transmettre le résultat par messagerie ni l’enregistrer dans Git.
 Redémarrer Django. GI_TVA est conservé pour la compatibilité des anciennes demandes.
-Le module 1.1.6 utilise le taux saisi par le gestionnaire dans Dolibarr.
+Le module 1.1.12 utilise le taux saisi par le gestionnaire dans Dolibarr.
 Le taux unique s’applique à toutes les lignes. Vérifier la devise de base Dolibarr
 et la concordance des unités monétaires avec les tarifs HT de GestionIntegral.
 Le proxy doit écraser X-Forwarded-Proto avec https et transmettre X-GI-Time
@@ -41,7 +41,7 @@ l’accès HTTPS sortant à integralcarte.regies.tech. GI_ENTITY vaut 1 par déf
 Pour une autre entité, définir GI_ENTITY avec son identifiant et s’assurer que
 le compte API Django est affecté à cette même entité. Une seule entité par déploiement.
 
-En recette, installer module_gestionintegral-1.1.6.zip via Configuration >
+En recette, installer module_gestionintegral-1.1.12.zip via Configuration >
 Modules/Applications > Déployer/installer un module externe ou extraire le dossier
 gestionintegral dans htdocs/custom/. Activer Gestionintegral. Vérifier au préalable
 que les identifiants locaux 506842 et 506843 sont libres. Le module installe
@@ -54,12 +54,12 @@ Le compte API de lecture Django n’a pas besoin de droits de création.
 Pour les achats, activer les commandes fournisseurs et accorder les droits
 de lecture et création des commandes fournisseurs aux gestionnaires concernés.
 
-Mise à jour depuis les versions 1.0.0 à 1.1.5
+Mise à jour depuis les versions 1.0.0 à 1.1.11
 Déployer d’abord le projet Django mis à jour, y compris branding et integrations.
 Sur le serveur de recette, transférer le ZIP dans /root puis exécuter
 cd /projets/dolibarr/integral/custom
 cp -a gestionintegral "/root/gestionintegral-$(date +%Y%m%d_%H%M%S)"
-unzip -o /root/module_gestionintegral-1.1.6.zip
+unzip -o /root/module_gestionintegral-1.1.12.zip
 docker exec integral-app php -l /var/www/html/custom/gestionintegral/index.php
 Dans la configuration Dolibarr, désactiver puis réactiver GestionIntegral une fois
 pour enregistrer le traitement PDF. Vérifier ensuite les droits du gestionnaire.
@@ -97,7 +97,7 @@ La facture directe est une autre voie. Les documents créés hors du module ne
 sont pas détectés par son registre. Vérifier les factures existantes avant import.
 Les brouillons ne se mettent pas à jour après modification de la demande.
 
-Dans les nouvelles commandes, la référence fournisseur reprend Pose d’affiches, Impression de vinyle, Impression d’affiches ou Maintenance. Le numéro de fiche figure dans la note publique.
+Dans les nouvelles commandes, la référence fournisseur reprend Pose d’affiches, Impression de vinyle, Impression d’affiches ou le numéro de fiche suivi de « · Maintenance ». Le numéro de fiche figure dans la note publique.
 
 Bandeaux et PDF des devis, factures clients et commandes fournisseurs
 Le traitement couvre aussi les documents créés directement dans l’entité Dolibarr
@@ -124,3 +124,48 @@ Le modèle giachat affiche toujours la ligne Date de commande. Si elle est absen
 la date de création est indiquée séparément lorsqu’elle est disponible.
 Pour contrôler la date et le modèle enregistrés, préciser la fin du numéro, par exemple
 docker exec integral-app php /var/www/html/custom/gestionintegral/diagnostic.php 2612-0157
+
+Version 1.1.9 — Réimprimer un document déjà importé
+Les nouveaux brouillons GI conservent le modèle attribué par Dolibarr.
+Les réglages globaux de Dolibarr ne changent pas. Pour une ancienne commande,
+ouvrir GestionIntegral, choisir Commande fournisseur, saisir la référence GI
+(BC-MAINT-000001 pour la commande 0157) et cliquer sur Retrouver le PDF.
+La TVA peut rester vide. Vérifier le tiers et le numéro, sauvegarder l’ancien PDF
+puis cliquer sur Régénérer et télécharger le PDF GI. Le modèle GI est utilisé uniquement pour cette génération.
+Les lignes et les montants proviennent du document Dolibarr existant.
+Cette fonction est réservée aux documents inscrits dans gi_import.
+Les en-têtes GI affichent N°:JA/YM/ pour le préfixe N__JA_YM_ suivi de la période
+et du numéro. La référence en base et le nom du fichier ne sont pas modifiés.
+
+Diagnostic d’une validation bloquée après la version 1.1.7
+La mise à jour de 1.1.7 vers 1.1.8 ne nécessite pas de réactivation du module.
+Pour la commande 3633, lecture seule par défaut
+docker exec integral-app php /var/www/html/custom/gestionintegral/controle_commande.php 3633
+
+Si le document est un brouillon lié à GI dont le modèle est giachat,
+la commande suivante permet de remplacer uniquement ce modèle par Muscadet.
+docker exec integral-app php /var/www/html/custom/gestionintegral/controle_commande.php 3633 --muscadet
+
+Ouvrir la fiche par son identifiant sans rejouer une ancienne URL de confirmation.
+Vérifier son statut et générer un PDF Muscadet avant toute nouvelle validation.
+Une régénération GI après validation permet de retrouver la présentation adaptée.
+
+Depuis la version 1.1.8, extraire la mise à jour sans désactiver le module.
+Sur une fiche importée, le lien PDF GestionIntegral ouvre la confirmation.
+Le fichier téléchargé commence par GI-. Le PDF Dolibarr du même nom sur
+le serveur peut être remplacé, conserver une copie des documents signés.
+Une validation ou génération standard ultérieure peut réutiliser le modèle natif.
+
+Version 1.1.12
+Pour les imports GI, après génération native Muscadet, Azur ou Crabe,
+le module relance le rendu avec l’en-tête GI et les options de masquage initiales.
+Le modèle enregistré reste inchangé. Les autres modèles sont conservés.
+Sauvegarder les PDF signés avant de régénérer. Tester en recette les autres
+extensions qui interviennent après génération car elles peuvent être appelées deux fois.
+
+Version 1.1.11
+Dans Retrouver le PDF, ouvrez la commande ou recherchez sa référence Dolibarr dans la liste des commandes fournisseurs.
+
+Version 1.1.10
+Les nouvelles commandes de maintenance portent la référence « BC-MAINT-000001 · Maintenance » avec le numéro de leur fiche.
+Pour les anciennes commandes, ouvrir PDF GestionIntegral, cocher la mise à jour de la référence fournisseur puis régénérer le PDF. Une référence personnalisée reste intacte.

@@ -22,7 +22,7 @@ function giLibelle($data)
 
 function giRefFournisseur($data)
 {
-    if (strpos($data['reference'], 'BC-MAINT-') === 0) return 'Maintenance';
+    if (strpos($data['reference'], 'BC-MAINT-') === 0) return $data['reference'].' · Maintenance';
     // GI 1.1.0 place la nature avant le nom de la campagne.
     $nature = trim(explode(' · ', $data['libelle'] ?? '', 2)[0]);
     if ($nature === 'Pose') return "Pose d'affiches";
@@ -92,6 +92,80 @@ function giReserverImport($db, $table, $where, $entity, $ref, $nature)
         throw new RuntimeException('Un document de ce type existe déjà pour '.$ref.' (ID '.$id.'). Ouvrez-le dans Dolibarr.');
     }
     // Le document a disparu. Réutiliser sa ligne sans effacer le registre.
+}
+
+function giReferenceTitre($ref)
+{
+    // Masque Integral uniquement. Conserver les autres références et le nom du fichier.
+    return preg_replace('~^N__JA_YM_([0-9]{4}-[0-9]{4,})$~D', 'N°:JA/YM/$1', $ref);
+}
+
+function giModelePdf($nature)
+{
+    $modeles = [
+        'commande'=>['commande_fournisseur', 'supplier_order', 'giachat'],
+        'devis'=>['propal', 'propale', 'gidevis'],
+        'facture'=>['facture', 'facture', 'gifac'],
+    ];
+    if (!isset($modeles[$nature])) throw new RuntimeException('Type de document inconnu.');
+    return $modeles[$nature];
+}
+
+function giDocumentExistant($nature, $ref)
+{
+    global $db, $conf;
+    if (giFournisseur($ref) !== ($nature === 'commande')) {
+        throw new RuntimeException('Vérifiez le type de document et la référence GI.');
+    }
+    list($table) = giModelePdf($nature);
+    $sql = 'SELECT d.rowid FROM '.MAIN_DB_PREFIX.'gi_import i INNER JOIN '.MAIN_DB_PREFIX.$table
+        .' d ON d.rowid=i.document_id AND d.entity=i.entity WHERE i.entity='.(int) $conf->entity
+        ." AND i.nature='".$db->escape($nature)."' AND i.demande='".$db->escape($ref)."'";
+    $res = $db->query($sql);
+    if (!$res) throw new RuntimeException('Impossible de consulter le registre des imports.');
+    $row = $db->fetch_object($res);
+    if (!$row) throw new RuntimeException('Aucun document importé pour cette référence et ce type.');
+    $doc = $nature === 'commande' ? new CommandeFournisseur($db) :
+        ($nature === 'facture' ? new Facture($db) : new Propal($db));
+    if ($doc->fetch((int) $row->rowid) <= 0 || (int) $doc->entity !== (int) $conf->entity
+        || $doc->fetch_thirdparty() <= 0) {
+        throw new RuntimeException('Document ou tiers indisponible.');
+    }
+    return $doc;
+}
+
+function giCorrectionMaintenance($ref, $actuelle)
+{
+    if (!preg_match('/^BC-MAINT-[0-9]{6,18}$/D', $ref)
+        || !in_array(trim((string) $actuelle), ['', 'Maintenance', $ref], true)) return null;
+    return giRefFournisseur(['reference'=>$ref]);
+}
+
+function giRegenererPdf($doc, $nature)
+{
+    global $db, $langs, $conf;
+    list($table, $dossier, $modele) = giModelePdf($nature);
+    require_once __DIR__.'/core/modules/'.$dossier.'/doc/pdf_'.$modele.'.modules.php';
+    $classe = 'pdf_'.$modele;
+    $generateur = new $classe($db);
+    $langue = $langs;
+    if (getDolGlobalInt('MAIN_MULTILANGS', 0) && !empty($doc->thirdparty->default_lang)) {
+        $langue = new Translate('', $conf);
+        $langue->setDefaultLang($doc->thirdparty->default_lang);
+    }
+    if ($generateur->write_file($doc, $langue) <= 0) {
+        throw new RuntimeException('Génération du PDF impossible. Vérifiez les droits du dossier Documents.');
+    }
+    // Le rendu ponctuel GI ne doit pas changer le modèle de validation Dolibarr.
+    $chemin = $generateur->result['fullpath'] ?? '';
+    if (!$chemin || !is_file($chemin) || !is_readable($chemin)) {
+        throw new RuntimeException('Fichier PDF GestionIntegral introuvable après génération.');
+    }
+    $pdf = file_get_contents($chemin);
+    if ($pdf === false || strncmp($pdf, '%PDF-', 5) !== 0) {
+        throw new RuntimeException('Le fichier produit est illisible. Vérifiez le dossier Documents.');
+    }
+    return $pdf;
 }
 
 function giCreer($data, $nature, $soc)

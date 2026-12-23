@@ -7951,6 +7951,7 @@ class DemandeCreationView(StaffDemandeWizardBase):
             exclude_reservation_ids=list(reservations_liees.values_list('pk', flat=True)),
             exclude_campagne_ids=list(campagnes_liees.values_list('pk', flat=True)),
             is_edit_mode=bool(edit_demande_id),
+            allow_past_dates=True,
             locations_only=locations_only,
             show_occupant=bool(
                 request.user.is_authenticated
@@ -8023,6 +8024,7 @@ class DemandeCreationView(StaffDemandeWizardBase):
             exclude_reservation_ids=list(reservations_liees.values_list('pk', flat=True)),
             exclude_campagne_ids=list(campagnes_liees.values_list('pk', flat=True)),
             is_edit_mode=bool(edit_demande_id),
+            allow_past_dates=True,
             locations_only=locations_only,
             show_occupant=bool(
                 request.user.is_authenticated

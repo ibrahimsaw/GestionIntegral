@@ -1,5 +1,6 @@
 import datetime
 import json
+import re
 import uuid
 from unittest.mock import patch
 
@@ -319,11 +320,15 @@ class DemandHoldTests(TestCase):
         self.assertEqual(demande.jours_blocage_restants, 0)
         self.assertTrue(self.face.is_disponibles(self.start, self.end))
 
-    def test_past_start_date_is_allowed_only_when_editing_a_request(self):
+    def test_past_start_date_requires_edit_mode_or_allow_flag(self):
         previous = timezone.localdate() - datetime.timedelta(days=3)
         data = {'date_debut': previous.isoformat(), 'date_fin': self.end.isoformat()}
         creation = Etape1Form(data=data, has_external_panel=True)
         self.assertIn('date_debut', creation.errors)
+        staff_creation = Etape1Form(
+            data=data, allow_past_dates=True, has_external_panel=True,
+        )
+        self.assertTrue(staff_creation.is_valid(), staff_creation.errors)
         edition = Etape1Form(data=data, is_edit_mode=True, has_external_panel=True)
         self.assertTrue(edition.is_valid(), edition.errors)
         edition = Etape1Form(
@@ -550,6 +555,53 @@ class DemandeCreationViewTests(TestCase):
 
     def complete_step_two(self):
         return self.client.post(reverse('demande_creation_etape2'), {})
+
+    def test_staff_can_create_or_edit_a_request_with_past_dates(self):
+        create_page = self.client.get(reverse('demande_creation'))
+        self.assertEqual(create_page.status_code, 200)
+        for field_id in ('date-debut', 'date-fin'):
+            match = re.search(
+                rf'<input\b[^>]*\bid="{field_id}"[^>]*>',
+                create_page.content.decode(),
+            )
+            self.assertIsNotNone(match)
+            self.assertNotRegex(match.group(0), r'\bmin=')
+
+        start = timezone.localdate() - datetime.timedelta(days=10)
+        end = start + datetime.timedelta(days=5)
+        response = self.complete_step_one(
+            date_debut=start.isoformat(),
+            date_fin=end.isoformat(),
+        )
+        self.assertRedirects(response, reverse('demande_creation_etape2'))
+
+        demande = DemandeReservation.objects.create(
+            nom_contact='Contact demande à modifier',
+            societe='Société demande à modifier',
+            email='modification-demande@example.com',
+            telephone='70000000',
+            date_debut_souhaitee=start,
+            date_fin_souhaitee=end,
+            statut=DemandeReservation.STATUT_EN_COURS,
+        )
+        demande.faces_souhaitees.add(self.face)
+        edit_page = self.client.get(
+            reverse('demande_modifier', kwargs={'uuid': demande.uuid}),
+            follow=True,
+        )
+        self.assertEqual(edit_page.status_code, 200)
+        for field_id in ('date-debut', 'date-fin'):
+            match = re.search(
+                rf'<input\b[^>]*\bid="{field_id}"[^>]*>',
+                edit_page.content.decode(),
+            )
+            self.assertIsNotNone(match)
+            self.assertNotRegex(match.group(0), r'\bmin=')
+        response = self.complete_step_one(
+            date_debut=start.isoformat(),
+            date_fin=end.isoformat(),
+        )
+        self.assertRedirects(response, reverse('demande_creation_etape2'))
 
     def test_staff_can_add_missing_tariff_from_exploitation_detail(self):
         format_support = FormatSupport.objects.create(

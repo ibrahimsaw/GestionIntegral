@@ -24,6 +24,7 @@
  */
 // GestionIntegral, 2026-12-22. En-tête adapté du modèle muscadet de Dolibarr 20.0.2.
 // https://github.com/Dolibarr/dolibarr/blob/20.0.2/htdocs/core/modules/supplier_order/doc/pdf_muscadet.modules.php
+require_once dirname(__DIR__, 4).'/lib.php';
 require_once DOL_DOCUMENT_ROOT.'/core/modules/supplier_order/doc/pdf_muscadet.modules.php';
 
 class pdf_giachat extends pdf_muscadet
@@ -99,7 +100,7 @@ class pdf_giachat extends pdf_muscadet
         $pdf->SetFont('', 'B', $default_font_size + 3);
         $pdf->SetXY($posx, $posy);
         $pdf->SetTextColor(0, 0, 60);
-        $title = $outputlangs->transnoentities("SupplierOrder")." ".$outputlangs->convToOutputCharset($object->ref);
+        $title = $outputlangs->transnoentities("SupplierOrder")." ".$outputlangs->convToOutputCharset(giReferenceTitre($object->ref));
         if ($object->status == $object::STATUS_DRAFT) {
             $pdf->SetTextColor(128, 0, 0);
             $title .= ' - '.$outputlangs->transnoentities("NotValidated");

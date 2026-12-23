@@ -4,7 +4,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from django import forms
-from django.db.models import Case, Exists, F, OuterRef, Prefetch, Q, Sum, When
+from django.db.models import Case, Exists, F, OuterRef, Prefetch, Q, Sum, When, prefetch_related_objects
 from django.utils import timezone
 
 from inventory.models import FacePanneau, FormatSupport, Maintenance, MaintenancePurchaseOrder, Support
@@ -117,6 +117,38 @@ def supports_finance(filtres):
     return supports
 
 
+def montants_dossiers_partages(campagnes):
+    """Répartir une seule location entre campagnes, même avec un filtre de dates."""
+    from .views import recap_tarification_dossier
+
+    dossiers = {c.exploitation_id: c.exploitation for c in campagnes
+                if c.exploitation_id and c.reservation_origine_id and c.type_support == 'panneau'}
+    prefetch_related_objects(list(dossiers.values()), 'campagnes', 'demande__faces_souhaitees__support')
+    montants = {}
+    for dossier in dossiers.values():
+        groupe = [c for c in dossier.campagnes.all()
+                  if not c.est_mere and c.statut not in (Campagne.STATUT_ANNULEE, Campagne.STATUT_BROUILLON)]
+        if len(groupe) < 2 or len({c.reservation_origine_id for c in groupe}) != 1:
+            continue
+        if any(c.type_support != 'panneau' for c in groupe) or dossier.demande.configuration_ecran:
+            continue
+        recap = recap_tarification_dossier(dossier.demande, groupe)
+        if not recap['tarifs_lignes']:
+            continue
+        durees = {c.pk: (c.date_fin - c.date_debut).days + 1 for c in groupe}
+        jours = sum(durees.values())
+        if min(durees.values()) <= 0:
+            continue
+        reste, dernier = recap['total_faces'], max(durees)
+        for pk in sorted(durees):
+            part = (recap['total_faces'] * durees[pk] / jours).quantize(Decimal('0.01'))
+            if pk == dernier:
+                part = reste
+            reste -= part
+            montants[pk] = part + recap['pose_par_campagne'] + recap['impression_par_campagne']
+    return montants
+
+
 def activite_finance(campagnes, debut, fin, aujourdhui):
     """Valorise la diffusion au prorata des dates des campagnes.
 
@@ -131,14 +163,18 @@ def activite_finance(campagnes, debut, fin, aujourdhui):
     evolution = {mois: Decimal('0') for mois in range(1, 13)}
     par_campagne = {}
     cumuls_campagnes = []
-    pertinentes = campagnes.select_related('exploitation').filter(
+    pertinentes = campagnes.select_related('exploitation__demande').filter(
         date_debut__lte=max(fin, fin_annee), date_fin__gte=min(debut, debut_annee),
     ).exclude(statut=Campagne.STATUT_BROUILLON)
+    partages = montants_dossiers_partages(pertinentes)
     for campagne in pertinentes:
         jours_campagne = (campagne.date_fin - campagne.date_debut).days + 1
         if jours_campagne <= 0:
             continue
-        prix_jour = (campagne.montant_total() + campagne.montant_total_affichage() + campagne.montant_total_impression()) / jours_campagne
+        montant = partages.get(campagne.pk)
+        if montant is None:
+            montant = campagne.montant_total() + campagne.montant_total_affichage() + campagne.montant_total_impression()
+        prix_jour = montant / jours_campagne
 
         def valoriser(premier, dernier):
             jours = (min(campagne.date_fin, dernier) - max(campagne.date_debut, premier)).days + 1

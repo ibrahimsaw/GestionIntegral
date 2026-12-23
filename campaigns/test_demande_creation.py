@@ -2,6 +2,7 @@ import datetime
 import json
 import re
 import uuid
+from decimal import Decimal
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
@@ -280,6 +281,61 @@ class DemandHoldTests(TestCase):
             reservation.date_fin,
             timezone.make_aware(datetime.datetime.combine(updated_end, datetime.time.max)),
         )
+
+    def test_tarification_demande_validee_conserve_periodes_des_campagnes(self):
+        self.client.force_login(get_user_model().objects.create_user(username='tarifs-staff', role='staff'))
+        client = Client.objects.create(nom='Client des tarifs')
+        self.panel.format = FormatSupport.objects.create(code='G12', dimensions='12 m²').code
+        self.panel.save(update_fields=['format'])
+        cle = cle_tarif_ville(self.panel.ville, self.panel.format)
+        frais = cle_tarif_ville(self.panel.ville, 'parc:G12')
+        demande = DemandeReservation.objects.create(
+            client=client, nom_campagne='Nom conservé', statut=DemandeReservation.STATUT_VALIDEE,
+            date_debut_souhaitee=self.start, date_fin_souhaitee=self.end,
+            prix_faces_par_format={cle: '25000'}, tarif_mensuel_demande=True, tarif_faces_par_periode=True,
+        )
+        demande.faces_souhaitees.add(self.face)
+        reservation = Reservation.objects.create(
+            client=client, exploitation=demande.exploitation, statut=STATUT_CONFIRMEE,
+            date_debut=timezone.make_aware(datetime.datetime.combine(self.start, datetime.time.min)),
+            date_fin=timezone.make_aware(datetime.datetime.combine(self.end, datetime.time.max)),
+        )
+        ReservationLigne.objects.create(reservation=reservation, support=self.panel, face=self.face)
+        for i in range(2):
+            debut = self.start + datetime.timedelta(days=i * 3)
+            campagne = Campagne.objects.create(
+                client=client, nom=f'Campagne {i}', type_support='panneau', exploitation=demande.exploitation,
+                reservation_origine=reservation, statut=Campagne.STATUT_TERMINEE,
+                date_debut=debut, date_fin=debut + datetime.timedelta(days=2),
+            )
+            LigneCampagne.objects.create(campagne=campagne, support=self.panel, face=self.face)
+        page = self.client.get(reverse('demande_modifier', args=[demande.uuid]), follow=True)
+        self.assertContains(page, 'id="sec-tarif" open')
+        self.assertNotContains(page, 'name="contact"')
+        self.assertEqual(page.context['initial_tarifs_faces'][cle], '25000')
+        data = {
+            'date_debut': self.start.isoformat(), 'date_fin': self.end.isoformat(),
+            'faces_selectionnees': json.dumps([self.face.pk]), 'supports_selectionnees': '[]',
+            'panneaux_confreres': '[]', 'nom_campagne': 'Autre nom',
+            'tarifs_faces_par_format': json.dumps({cle: '100000'}),
+            'remises_faces_par_format': json.dumps({cle: {'unite': 'pourcentage', 'valeur': '10'}}),
+            'frais_faces_par_format': json.dumps({frais: {'prix_affichage': '5000', 'prix_impression': '15000'}}),
+        }
+        invalide = {**data, 'frais_faces_par_format': json.dumps({frais: {'prix_affichage': '-5000'}})}
+        self.assertContains(self.client.post(reverse('demande_creation'), invalide), 'Vérifiez les frais de pose')
+        self.assertEqual(self.client.post(reverse('demande_creation'), data).status_code, 302)
+        recap = reverse('demande_creation_etape2')
+        self.assertEqual(self.client.get(recap).context['total_estimatif'], 130000)
+        self.assertEqual(self.client.post(recap).status_code, 302)
+        demande.refresh_from_db()
+        reservation.refresh_from_db()
+        self.assertEqual(demande.nom_campagne, 'Nom conservé')
+        self.assertEqual(demande.prix_faces_par_format[cle], '100000')
+        self.assertEqual(Decimal(reservation.prix_faces_par_format[cle]), 90000)
+        for i, campagne in enumerate(demande.exploitation.campagnes.order_by('pk')):
+            self.assertEqual(campagne.date_debut, self.start + datetime.timedelta(days=i * 3))
+            self.assertEqual(Decimal(campagne.frais_faces_par_format[frais]['prix_affichage']), 5000)
+            self.assertEqual(Decimal(campagne.frais_faces_par_format[frais]['prix_impression']), 15000)
 
     def test_validated_request_with_only_a_finished_campaign_can_be_edited(self):
         client = Client.objects.create(nom='Client campagne terminée')
@@ -1859,8 +1915,9 @@ class DemandeCreationViewTests(TestCase):
         self.assertContains(response, 'Modifier la demande')
         self.assertContains(response, 'aria-label="Étapes de création de la demande"')
         self.assertContains(response, 'aria-current="step"')
-        self.assertContains(response, 'Client, période & emplacements')
-        self.assertContains(response, 'Récapitulatif & validation')
+        self.assertContains(response, '1. Saisie de la demande')
+        self.assertContains(response, '2. Récapitulatif et validation')
+        self.assertContains(response, 'id="sec-tarif" open')
         self.assertContains(response, 'id="initial-selected-faces"')
         self.assertContains(response, f'"id": "{self.face.pk}"')
         self.assertEqual(response.context['filtres']['categorie'], 'Standard')

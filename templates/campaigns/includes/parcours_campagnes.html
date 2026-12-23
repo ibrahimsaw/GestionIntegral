@@ -1,0 +1,39 @@
+<div class="dr-routes">
+  <div class="dr-routes-source">
+    <span><i class="bi bi-file-earmark-text" aria-hidden="true"></i> Demande <strong>{{ exploitation.demande.reference }}</strong></span>
+    {% if reservation_commune %}
+      <i class="bi bi-arrow-right" aria-hidden="true"></i>
+      <a href="#reservation-{{ reservation_commune.pk }}">Réservation <strong>{{ reservation_commune.reference }}</strong></a>
+    {% endif %}
+    <span class="dr-routes-count">{{ progression.campagnes|length }} campagnes</span>
+  </div>
+  {% for campagne, action in progression.campagnes %}
+    <div class="dr-route" id="parcours-{{ campagne.pk }}">
+      <a class="dr-wave-identity" href="#campagne-{{ campagne.pk }}">
+        <span class="dr-wave-index">{{ forloop.counter|stringformat:"02d" }}</span>
+        <span>
+          <strong>{{ campagne.nom }}</strong>
+          <small>{{ campagne.date_debut|date:"d/m/Y" }} → {{ campagne.date_fin|date:"d/m/Y" }}</small>
+          {% if not reservation_commune and campagne.reservation_parcours %}<small>Réservation {{ campagne.reservation_parcours.reference }}</small>{% endif %}
+        </span>
+      </a>
+      {% if campagne.jalons_dossier %}
+        <ol class="dr-route-track" aria-label="Parcours de {{ campagne.nom }}">
+          {% for jalon in campagne.jalons_dossier %}
+            <li class="dr-route-{{ jalon.etat }}"{% if jalon.etat == 'actif' %} aria-current="step"{% endif %}>
+              <span aria-hidden="true"><i class="bi {% if jalon.etat == 'termine' %}bi-check-lg{% elif jalon.etat == 'ignore' %}bi-dash{% elif jalon.etat == 'actif' %}bi-circle-fill{% else %}bi-circle{% endif %}"></i></span>
+              <strong>{{ jalon.label }}</strong>
+              <small>{% if jalon.etat == 'termine' %}Terminé{% elif jalon.etat == 'actif' %}En cours{% elif jalon.etat == 'ignore' %}Non requis{% else %}À venir{% endif %}</small>
+            </li>
+          {% endfor %}
+        </ol>
+      {% else %}
+        <span class="dr-wave-status">Campagne annulée</span>
+      {% endif %}
+      <div class="dr-route-links">
+        {% if campagne.type_support != 'ecran' %}<a class="dr-wave-link" href="#fiches-{{ campagne.pk }}">Fiches <i class="bi bi-arrow-down"></i></a>{% endif %}
+        <a class="dr-wave-link" href="{% url 'exploitation_detail' exploitation.pk %}?campagne={{ campagne.pk }}#piges">Piges <i class="bi bi-arrow-right"></i></a>
+      </div>
+    </div>
+  {% endfor %}
+</div>

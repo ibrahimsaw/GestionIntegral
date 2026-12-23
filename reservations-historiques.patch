@@ -1,0 +1,201 @@
+diff --git a/campaigns/exploitation_progression.py b/campaigns/exploitation_progression.py
+index dea07e5..1ca4d9d 100644
+--- a/campaigns/exploitation_progression.py
++++ b/campaigns/exploitation_progression.py
+@@ -152,20 +152,22 @@ def plages_campagne_disponibles(debut, fin, campagnes):
+ 
+ def plages_reservation_disponibles(reservation, campagnes, demande=None):
+     debut, fin = timezone.localdate(reservation.date_debut), timezone.localdate(reservation.date_fin)
+-    if demande:
+-        debut = max(debut, demande.date_debut_souhaitee)
+-        fin = min(fin, demande.date_fin_souhaitee)
++    # Une saisie historique ne réserve aucun créneau actuel ou futur.
++    if debut <= fin < timezone.localdate():
++        return [(debut, fin)]
+     return plages_campagne_disponibles(debut, fin, campagnes)
+ 
+ 
+ def verifier_periode_campagne(debut, fin, campagnes, *, demande=None, reservation=None):
+-    debut_autorise = demande.date_debut_souhaitee if demande else timezone.localdate(reservation.date_debut)
+-    fin_autorisee = demande.date_fin_souhaitee if demande else timezone.localdate(reservation.date_fin)
+     if reservation:
+-        debut_autorise = max(debut_autorise, timezone.localdate(reservation.date_debut))
+-        fin_autorisee = min(fin_autorisee, timezone.localdate(reservation.date_fin))
++        debut_autorise = timezone.localdate(reservation.date_debut)
++        fin_autorisee = timezone.localdate(reservation.date_fin)
++    else:
++        debut_autorise, fin_autorisee = demande.date_debut_souhaitee, demande.date_fin_souhaitee
+     if debut < debut_autorise or fin > fin_autorisee:
+         raise ValidationError(f'Choisissez des dates comprises entre le {debut_autorise:%d/%m/%Y} et le {fin_autorisee:%d/%m/%Y}.')
++    if reservation and fin < timezone.localdate():
++        return
+     if campagnes.exclude(statut=Campagne.STATUT_ANNULEE).filter(date_debut__lte=fin, date_fin__gte=debut).exists():
+         raise ValidationError('Cette période chevauche une autre campagne du dossier ou de la réservation.')
+ 
+@@ -173,11 +175,11 @@ def verifier_periode_campagne(debut, fin, campagnes, *, demande=None, reservatio
+ def action_reservation(reservation, aujourdhui, campagnes=None, demande=None):
+     if reservation.statut == STATUT_ANNULEE:
+         return '', ''
+-    if reservation.statut == STATUT_EXPIREE or timezone.localtime(reservation.date_fin).date() < aujourdhui:
+-        return 'expiree', 'Vérifier les disponibilités pour une nouvelle période.'
+     if reservation.statut == STATUT_EN_ATTENTE:
+         return 'confirmer', 'Confirmer la réservation.'
+-    if reservation.statut == STATUT_CONFIRMEE:
++    if reservation.statut in (STATUT_CONFIRMEE, STATUT_EXPIREE):
++        if timezone.localdate(reservation.date_fin) < aujourdhui:
++            return 'campagne', 'Enregistrer une campagne passée.'
+         if campagnes is None:
+             campagnes = reservation.exploitation.campagnes.all() if reservation.exploitation_id else reservation.campagnes_issues.all()
+             demande = reservation.exploitation.demande if reservation.exploitation_id else None
+@@ -274,15 +276,15 @@ def progression(exploitation):
+             action = 'Aucune action de campagne en attente.'
+     elif exploitation.etape == 'reservation':
+         a_confirmer = next((reservation for reservation, code, _ in reservations if code == 'confirmer'), None)
+-        confirmee = next((reservation for reservation, code, _ in reservations if code == 'campagne'), None)
++        confirmee = next(((res, libelle) for res, code, libelle in reservations if code == 'campagne'), None)
+         if a_confirmer:
+             action = 'Confirmer la réservation.'
+             lien = f'#reservation-{a_confirmer.pk}'
+         elif confirmee:
+-            action = 'Créer une campagne depuis la réservation.'
+-            lien = reverse('campagne_create', query={'reservation': confirmee.reference})
++            reservation, action = confirmee
++            lien = reverse('campagne_create', query={'reservation': reservation.reference})
+         else:
+-            action, lien = 'Vérifier les disponibilités pour une nouvelle réservation.', url_demande
++            action, lien = 'Consulter les réservations du dossier.', '#reservations'
+     elif exploitation.etape == 'demande':
+         action = {
+             demande.STATUT_NOUVELLE: 'Examiner la demande.',
+@@ -310,7 +312,7 @@ def parcours_exploitation(exploitation, suivi):
+             parcours=PARCOURS_ECRAN,
+         )
+     if exploitation.etape == 'reservation':
+-        if any(reservation.statut == STATUT_CONFIRMEE for reservation, _ in suivi['reservations']):
++        if any(reservation.peut_creer_campagne or reservation.statut == STATUT_CONFIRMEE for reservation, _ in suivi['reservations']):
+             return jalons('campagne', ['demande', 'reservation'])
+         return jalons('reservation', ['demande'])
+     return jalons('demande' if exploitation.etape != 'refusee' else '')
+diff --git a/campaigns/forms.py b/campaigns/forms.py
+index 862c2fa..8a5323a 100644
+--- a/campaigns/forms.py
++++ b/campaigns/forms.py
+@@ -343,7 +343,7 @@ class CampagneForm(forms.ModelForm):
+             )
+         reservations_qs = (
+             Reservation.objects
+-            .filter(statut__in=[STATUT_EN_ATTENTE, STATUT_CONFIRMEE], auto_generee=False)
++            .filter(statut__in=[STATUT_EN_ATTENTE, STATUT_CONFIRMEE, STATUT_EXPIREE], auto_generee=False)
+             .filter(Q(lignes__face__isnull=False) | ~Q(panneaux_confreres_reserves=[]))
+             .select_related('client')
+             .distinct()
+@@ -391,7 +391,7 @@ class CampagneForm(forms.ModelForm):
+         demande_periode = self.demande_source or (
+             self.instance.exploitation.demande if self.instance.exploitation_id else None
+         )
+-        if demande_periode:
++        if demande_periode and not self.instance.reservation_origine_id:
+             for field in ('date_debut', 'date_fin'):
+                 self.fields[field].widget.attrs.update({
+                     'min': demande_periode.date_debut_souhaitee.isoformat(),
+@@ -592,7 +592,7 @@ class CampagneForm(forms.ModelForm):
+                     .filter(
+                         reference__iexact=reservation_reference,
+                         client=client,
+-                        statut__in=[STATUT_EN_ATTENTE, STATUT_CONFIRMEE],
++                        statut__in=[STATUT_EN_ATTENTE, STATUT_CONFIRMEE, STATUT_EXPIREE],
+                         auto_generee=False,
+                     )
+                     .prefetch_related('lignes__face')
+@@ -611,7 +611,7 @@ class CampagneForm(forms.ModelForm):
+                 if not reservation:
+                     self.add_error(
+                         'reservation_reference',
+-                        "Aucune réservation active ne correspond à cette référence pour le client sélectionné.",
++                        "Aucune réservation utilisable ne correspond à cette référence pour le client sélectionné.",
+                     )
+                 elif not reservation.lignes.filter(face__isnull=False).exists() and not reservation.panneaux_confreres_reserves:
+                     self.add_error(
+diff --git a/campaigns/test_exploitations.py b/campaigns/test_exploitations.py
+index e9e8a1f..77999ce 100644
+--- a/campaigns/test_exploitations.py
++++ b/campaigns/test_exploitations.py
+@@ -1253,6 +1253,35 @@ class ExploitationWorkflowTests(TestCase):
+         self.assertEqual(self.client.get(reverse('exploitation_facture_document', args=[campagne.pk, impression.pk, facture.pk])).status_code, 403)
+         self.assertEqual(self.client.get(reverse('exploitation_pose_photo', args=[campagne.pk, pose.pk])).status_code, 403)
+ 
++    def test_saisie_historique_depuis_reservation_expiree(self):
++        debut = self.aujourdhui - datetime.timedelta(days=90)
++        fin = debut + datetime.timedelta(days=5)
++        reservation = Reservation.objects.create(
++            nom='Ancienne réservation', client=self.annonceur, statut='en_attente', created_by=self.staff,
++            date_debut=datetime.datetime.combine(debut, datetime.time.min, tzinfo=datetime.timezone.utc),
++            date_fin=datetime.datetime.combine(fin, datetime.time.max, tzinfo=datetime.timezone.utc),
++        )
++        ReservationLigne.objects.create(reservation=reservation, support=self.support, face=self.face)
++        demande = DemandeReservation.objects.create(
++            client=self.annonceur, reservation=reservation,
++            date_debut_souhaitee=self.aujourdhui, date_fin_souhaitee=self.aujourdhui + datetime.timedelta(days=3),
++        )
++        detail = reverse('exploitation_detail', args=[demande.exploitation.pk])
++        self.assertContains(self.client.get(detail), 'Confirmer la réservation.')
++        self.client.post(reverse('reservation_detail', args=[self.annonceur.pk, reservation.pk]), {'action': 'valider'})
++        url = reverse('campagne_create', query={'reservation': reservation.reference})
++        self.assertContains(self.client.get(detail), url)
++        Reservation.objects.filter(pk=reservation.pk).update(statut='expiree')
++        for i in range(2):
++            self.assertContains(self.client.get(detail), url)
++            self.assertEqual(self.client.get(url).context['form'].initial['date_debut'], debut)
++            response = self.client.post(url, {
++                'client': self.annonceur.pk, 'nom': f'Archive {i}', 'type_support': 'panneau',
++                'nombre_visuels': 1, 'date_debut': debut.isoformat(), 'date_fin': fin.isoformat(),
++            })
++            self.assertEqual(response.status_code, 302, response.context['form'].errors if response.context else '')
++        self.assertEqual(demande.exploitation.campagnes.filter(reservation_origine=reservation).count(), 2)
++
+     def test_l_exploitation_suit_la_campagne_creee_depuis_sa_reservation(self):
+         debut = self.aujourdhui + datetime.timedelta(days=20)
+         fin = debut + datetime.timedelta(days=5)
+diff --git a/campaigns/views.py b/campaigns/views.py
+index 86d0c75..dcb22b6 100644
+--- a/campaigns/views.py
++++ b/campaigns/views.py
+@@ -5358,7 +5358,7 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
+             reservation = get_object_or_404(
+                 Reservation,
+                 reference=self.request.GET['reservation'],
+-                statut=STATUT_CONFIRMEE,
++                statut__in=(STATUT_CONFIRMEE, STATUT_EXPIREE),
+                 auto_generee=False,
+             )
+             self.reservation_initiale = reservation
+@@ -5510,7 +5510,7 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
+                 return self.form_invalid(form)
+         if reservation:
+             reservation = Reservation.objects.select_for_update().get(pk=reservation.pk)
+-            if is_create and reservation.statut not in (STATUT_EN_ATTENTE, STATUT_CONFIRMEE):
++            if is_create and reservation.statut not in (STATUT_EN_ATTENTE, STATUT_CONFIRMEE, STATUT_EXPIREE):
+                 form.add_error(None, 'Cette réservation ne peut plus être utilisée pour créer la campagne.')
+                 return self.form_invalid(form)
+         if dossier or reservation:
+@@ -5864,6 +5864,7 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
+                 (visuel, Path(visuel.fichier.name).suffix.lower())
+                 for visuel in self.object.visuels.exclude(fichier='').order_by('numero_affiche')
+             ]
++        context['reservation_historique'] = bool(reservation and timezone.localdate(reservation.date_fin) < timezone.localdate())
+         context['plages_disponibles'] = getattr(self, 'plages_disponibles', None)
+         context['tarifs_demande_par_format'] = self.tarification_demande.get('lignes', [])
+         context['totaux_tarifs_categories'] = self.tarification_demande.get('totaux_categories', [])
+diff --git a/templates/campaigns/campagne_form.html b/templates/campaigns/campagne_form.html
+index 90e9bb9..79fcd9a 100644
+--- a/templates/campaigns/campagne_form.html
++++ b/templates/campaigns/campagne_form.html
+@@ -127,7 +127,7 @@
+               {% if plages_disponibles is not None %}
+                 {% if plages_disponibles %}
+                   <div class="mb-3">
+-                    <p class="small fw-semibold mb-1">Créneaux disponibles</p>
++                    <p class="small fw-semibold mb-1">{% if reservation_historique %}Période de la réservation passée · Les chevauchements sont autorisés.{% else %}Créneaux disponibles{% endif %}</p>
+                     <ul class="list-unstyled d-flex flex-wrap gap-1 mb-0">
+                       {% for debut, fin in plages_disponibles %}
+                         <li><span class="dr-pill">{{ debut|date:"d/m/Y" }} au {{ fin|date:"d/m/Y" }}</span></li>

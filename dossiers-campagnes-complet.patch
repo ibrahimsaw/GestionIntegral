@@ -1,0 +1,558 @@
+diff --git a/campaigns/exploitation_progression.py b/campaigns/exploitation_progression.py
+index dea07e5..1ca4d9d 100644
+--- a/campaigns/exploitation_progression.py
++++ b/campaigns/exploitation_progression.py
+@@ -152,20 +152,22 @@ def plages_campagne_disponibles(debut, fin, campagnes):
+ 
+ def plages_reservation_disponibles(reservation, campagnes, demande=None):
+     debut, fin = timezone.localdate(reservation.date_debut), timezone.localdate(reservation.date_fin)
+-    if demande:
+-        debut = max(debut, demande.date_debut_souhaitee)
+-        fin = min(fin, demande.date_fin_souhaitee)
++    # Une saisie historique ne réserve aucun créneau actuel ou futur.
++    if debut <= fin < timezone.localdate():
++        return [(debut, fin)]
+     return plages_campagne_disponibles(debut, fin, campagnes)
+ 
+ 
+ def verifier_periode_campagne(debut, fin, campagnes, *, demande=None, reservation=None):
+-    debut_autorise = demande.date_debut_souhaitee if demande else timezone.localdate(reservation.date_debut)
+-    fin_autorisee = demande.date_fin_souhaitee if demande else timezone.localdate(reservation.date_fin)
+     if reservation:
+-        debut_autorise = max(debut_autorise, timezone.localdate(reservation.date_debut))
+-        fin_autorisee = min(fin_autorisee, timezone.localdate(reservation.date_fin))
++        debut_autorise = timezone.localdate(reservation.date_debut)
++        fin_autorisee = timezone.localdate(reservation.date_fin)
++    else:
++        debut_autorise, fin_autorisee = demande.date_debut_souhaitee, demande.date_fin_souhaitee
+     if debut < debut_autorise or fin > fin_autorisee:
+         raise ValidationError(f'Choisissez des dates comprises entre le {debut_autorise:%d/%m/%Y} et le {fin_autorisee:%d/%m/%Y}.')
++    if reservation and fin < timezone.localdate():
++        return
+     if campagnes.exclude(statut=Campagne.STATUT_ANNULEE).filter(date_debut__lte=fin, date_fin__gte=debut).exists():
+         raise ValidationError('Cette période chevauche une autre campagne du dossier ou de la réservation.')
+ 
+@@ -173,11 +175,11 @@ def verifier_periode_campagne(debut, fin, campagnes, *, demande=None, reservatio
+ def action_reservation(reservation, aujourdhui, campagnes=None, demande=None):
+     if reservation.statut == STATUT_ANNULEE:
+         return '', ''
+-    if reservation.statut == STATUT_EXPIREE or timezone.localtime(reservation.date_fin).date() < aujourdhui:
+-        return 'expiree', 'Vérifier les disponibilités pour une nouvelle période.'
+     if reservation.statut == STATUT_EN_ATTENTE:
+         return 'confirmer', 'Confirmer la réservation.'
+-    if reservation.statut == STATUT_CONFIRMEE:
++    if reservation.statut in (STATUT_CONFIRMEE, STATUT_EXPIREE):
++        if timezone.localdate(reservation.date_fin) < aujourdhui:
++            return 'campagne', 'Enregistrer une campagne passée.'
+         if campagnes is None:
+             campagnes = reservation.exploitation.campagnes.all() if reservation.exploitation_id else reservation.campagnes_issues.all()
+             demande = reservation.exploitation.demande if reservation.exploitation_id else None
+@@ -274,15 +276,15 @@ def progression(exploitation):
+             action = 'Aucune action de campagne en attente.'
+     elif exploitation.etape == 'reservation':
+         a_confirmer = next((reservation for reservation, code, _ in reservations if code == 'confirmer'), None)
+-        confirmee = next((reservation for reservation, code, _ in reservations if code == 'campagne'), None)
++        confirmee = next(((res, libelle) for res, code, libelle in reservations if code == 'campagne'), None)
+         if a_confirmer:
+             action = 'Confirmer la réservation.'
+             lien = f'#reservation-{a_confirmer.pk}'
+         elif confirmee:
+-            action = 'Créer une campagne depuis la réservation.'
+-            lien = reverse('campagne_create', query={'reservation': confirmee.reference})
++            reservation, action = confirmee
++            lien = reverse('campagne_create', query={'reservation': reservation.reference})
+         else:
+-            action, lien = 'Vérifier les disponibilités pour une nouvelle réservation.', url_demande
++            action, lien = 'Consulter les réservations du dossier.', '#reservations'
+     elif exploitation.etape == 'demande':
+         action = {
+             demande.STATUT_NOUVELLE: 'Examiner la demande.',
+@@ -310,7 +312,7 @@ def parcours_exploitation(exploitation, suivi):
+             parcours=PARCOURS_ECRAN,
+         )
+     if exploitation.etape == 'reservation':
+-        if any(reservation.statut == STATUT_CONFIRMEE for reservation, _ in suivi['reservations']):
++        if any(reservation.peut_creer_campagne or reservation.statut == STATUT_CONFIRMEE for reservation, _ in suivi['reservations']):
+             return jalons('campagne', ['demande', 'reservation'])
+         return jalons('reservation', ['demande'])
+     return jalons('demande' if exploitation.etape != 'refusee' else '')
+diff --git a/campaigns/exploitation_views.py b/campaigns/exploitation_views.py
+index c8ff985..b35a220 100644
+--- a/campaigns/exploitation_views.py
++++ b/campaigns/exploitation_views.py
+@@ -433,13 +433,13 @@ def liste(request, exploitation_parent=None):
+     page = Paginator(elements, 20).get_page(request.GET.get('page'))
+     tarifs = {}
+     if exploitation_parent:
+-        from .views import recap_tarification_demande
++        from .views import recap_tarification_dossier
+ 
+         dossiers = list(page)
+         prefetch_related_objects(dossiers, 'demande__faces_souhaitees__support')
+         codes = {face.support.format for dossier in dossiers for face in dossier.demande.faces_souhaitees.all()}
+         formats = FormatSupport.objects.filter(code__in=codes).in_bulk(field_name='code')
+-        tarifs = {dossier.pk: recap_tarification_demande(dossier.demande, formats=formats) for dossier in dossiers}
++        tarifs = {dossier.pk: recap_tarification_dossier(dossier.demande, dossier.campagnes.all(), formats=formats) for dossier in dossiers}
+     return render(request, 'campaigns/exploitation_list.html', {
+         'exploitations': [(exploitation, progression(exploitation), tarifs.get(exploitation.pk)) for exploitation in page],
+         'page': page, 'recherche': recherche, 'etape': etape,
+@@ -508,14 +508,14 @@ def contrat_dossier_ecran(demande, campagne=None):
+ 
+ @staff_required
+ def dossier_prix(request, pk):
+-    from .views import recap_tarification_demande
++    from .views import recap_tarification_dossier
+ 
+     dossier = get_object_or_404(avec_progression(exploitations()).prefetch_related(
+         'demande__faces_souhaitees__support', 'demande__supports_souhaites',
+     ), pk=pk)
+     demande = dossier.demande
+     suivi = progression(dossier)
+-    tarification = recap_tarification_demande(demande)
++    tarification = recap_tarification_dossier(demande, dossier.campagnes.all())
+     tarifs = {(ligne['ville'], ligne['code']): ligne['total'] / ligne['quantite'] for ligne in tarification['tarifs_lignes']}
+     campagnes = dossier.campagnes.all()
+     taxes_faces = taxes_faces_dossier(dossier, campagnes)
+@@ -628,7 +628,7 @@ def detail(request, pk):
+ 
+ 
+ def afficher_detail_exploitation(request, exploitation, bon_client_form=None, campagne_suivie=None, contexte_suivi=None):
+-    from .views import recap_tarification_demande, reservations_client_pendant_demande
++    from .views import recap_tarification_demande, recap_tarification_dossier, reservations_client_pendant_demande
+ 
+     if bon_client_form is None:
+         bon_client_form = BonClientExploitationForm(instance=exploitation)
+@@ -672,7 +672,7 @@ def afficher_detail_exploitation(request, exploitation, bon_client_form=None, ca
+         contexte_suivi = contexte_suivi_campagne(campagne_suivie)
+     contrat_dossier = contrat_dossier_ecran(demande, campagne_suivie)
+     nombre_spots_demande = (demande.configuration_ecran or {}).get('nombre_spots')
+-    tarification = recap_tarification_demande(demande)
++    tarification = recap_tarification_dossier(demande, exploitation.campagnes.all())
+     tarification_form = (contexte_suivi or {}).get('tarification_form')
+     tarifs_editables = bool((contexte_suivi or {}).get('tarifs_editables'))
+     if (
+@@ -688,6 +688,10 @@ def afficher_detail_exploitation(request, exploitation, bon_client_form=None, ca
+     if tarification_form is not None and campagne_suivie is not None:
+         tarification['tarifs_lignes'] = tarification_form.lignes_tarifs
+         tarification['frais_lignes'] = tarification_form.lignes_frais
++        for ligne in tarification_form.table_rows:
++            location = ligne['tarif']['total'] if ligne['tarif'] else Decimal('0')
++            frais = ligne['frais']['total_affichage'] + ligne['frais']['total_impression']
++            ligne['total'] = location + frais * tarification.get('passages', 1)
+     campagnes = exploitation.campagnes.all()
+     total_bons_actifs, total_taxes = totaux_depenses_dossier(
+         bons_chiffres_dossier(campagnes),
+diff --git a/campaigns/finance_dashboard.py b/campaigns/finance_dashboard.py
+index cb7555f..5573eff 100644
+--- a/campaigns/finance_dashboard.py
++++ b/campaigns/finance_dashboard.py
+@@ -4,7 +4,7 @@ from datetime import date, timedelta
+ from decimal import Decimal
+ 
+ from django import forms
+-from django.db.models import Case, Exists, F, OuterRef, Prefetch, Q, Sum, When
++from django.db.models import Case, Exists, F, OuterRef, Prefetch, Q, Sum, When, prefetch_related_objects
+ from django.utils import timezone
+ 
+ from inventory.models import FacePanneau, FormatSupport, Maintenance, MaintenancePurchaseOrder, Support
+@@ -117,6 +117,38 @@ def supports_finance(filtres):
+     return supports
+ 
+ 
++def montants_dossiers_partages(campagnes):
++    """Répartir une seule location entre campagnes, même avec un filtre de dates."""
++    from .views import recap_tarification_dossier
++
++    dossiers = {c.exploitation_id: c.exploitation for c in campagnes
++                if c.exploitation_id and c.reservation_origine_id and c.type_support == 'panneau'}
++    prefetch_related_objects(list(dossiers.values()), 'campagnes', 'demande__faces_souhaitees__support')
++    montants = {}
++    for dossier in dossiers.values():
++        groupe = [c for c in dossier.campagnes.all()
++                  if not c.est_mere and c.statut not in (Campagne.STATUT_ANNULEE, Campagne.STATUT_BROUILLON)]
++        if len(groupe) < 2 or len({c.reservation_origine_id for c in groupe}) != 1:
++            continue
++        if any(c.type_support != 'panneau' for c in groupe) or dossier.demande.configuration_ecran:
++            continue
++        recap = recap_tarification_dossier(dossier.demande, groupe)
++        if not recap['tarifs_lignes']:
++            continue
++        durees = {c.pk: (c.date_fin - c.date_debut).days + 1 for c in groupe}
++        jours = sum(durees.values())
++        if min(durees.values()) <= 0:
++            continue
++        reste, dernier = recap['total_faces'], max(durees)
++        for pk in sorted(durees):
++            part = (recap['total_faces'] * durees[pk] / jours).quantize(Decimal('0.01'))
++            if pk == dernier:
++                part = reste
++            reste -= part
++            montants[pk] = part + recap['pose_par_campagne'] + recap['impression_par_campagne']
++    return montants
++
++
+ def activite_finance(campagnes, debut, fin, aujourdhui):
+     """Valorise la diffusion au prorata des dates des campagnes.
+ 
+@@ -131,14 +163,18 @@ def activite_finance(campagnes, debut, fin, aujourdhui):
+     evolution = {mois: Decimal('0') for mois in range(1, 13)}
+     par_campagne = {}
+     cumuls_campagnes = []
+-    pertinentes = campagnes.select_related('exploitation').filter(
++    pertinentes = campagnes.select_related('exploitation__demande').filter(
+         date_debut__lte=max(fin, fin_annee), date_fin__gte=min(debut, debut_annee),
+     ).exclude(statut=Campagne.STATUT_BROUILLON)
++    partages = montants_dossiers_partages(pertinentes)
+     for campagne in pertinentes:
+         jours_campagne = (campagne.date_fin - campagne.date_debut).days + 1
+         if jours_campagne <= 0:
+             continue
+-        prix_jour = (campagne.montant_total() + campagne.montant_total_affichage() + campagne.montant_total_impression()) / jours_campagne
++        montant = partages.get(campagne.pk)
++        if montant is None:
++            montant = campagne.montant_total() + campagne.montant_total_affichage() + campagne.montant_total_impression()
++        prix_jour = montant / jours_campagne
+ 
+         def valoriser(premier, dernier):
+             jours = (min(campagne.date_fin, dernier) - max(campagne.date_debut, premier)).days + 1
+diff --git a/campaigns/forms.py b/campaigns/forms.py
+index 862c2fa..8a5323a 100644
+--- a/campaigns/forms.py
++++ b/campaigns/forms.py
+@@ -343,7 +343,7 @@ class CampagneForm(forms.ModelForm):
+             )
+         reservations_qs = (
+             Reservation.objects
+-            .filter(statut__in=[STATUT_EN_ATTENTE, STATUT_CONFIRMEE], auto_generee=False)
++            .filter(statut__in=[STATUT_EN_ATTENTE, STATUT_CONFIRMEE, STATUT_EXPIREE], auto_generee=False)
+             .filter(Q(lignes__face__isnull=False) | ~Q(panneaux_confreres_reserves=[]))
+             .select_related('client')
+             .distinct()
+@@ -391,7 +391,7 @@ class CampagneForm(forms.ModelForm):
+         demande_periode = self.demande_source or (
+             self.instance.exploitation.demande if self.instance.exploitation_id else None
+         )
+-        if demande_periode:
++        if demande_periode and not self.instance.reservation_origine_id:
+             for field in ('date_debut', 'date_fin'):
+                 self.fields[field].widget.attrs.update({
+                     'min': demande_periode.date_debut_souhaitee.isoformat(),
+@@ -592,7 +592,7 @@ class CampagneForm(forms.ModelForm):
+                     .filter(
+                         reference__iexact=reservation_reference,
+                         client=client,
+-                        statut__in=[STATUT_EN_ATTENTE, STATUT_CONFIRMEE],
++                        statut__in=[STATUT_EN_ATTENTE, STATUT_CONFIRMEE, STATUT_EXPIREE],
+                         auto_generee=False,
+                     )
+                     .prefetch_related('lignes__face')
+@@ -611,7 +611,7 @@ class CampagneForm(forms.ModelForm):
+                 if not reservation:
+                     self.add_error(
+                         'reservation_reference',
+-                        "Aucune réservation active ne correspond à cette référence pour le client sélectionné.",
++                        "Aucune réservation utilisable ne correspond à cette référence pour le client sélectionné.",
+                     )
+                 elif not reservation.lignes.filter(face__isnull=False).exists() and not reservation.panneaux_confreres_reserves:
+                     self.add_error(
+diff --git a/campaigns/test_exploitations.py b/campaigns/test_exploitations.py
+index e9e8a1f..9868804 100644
+--- a/campaigns/test_exploitations.py
++++ b/campaigns/test_exploitations.py
+@@ -832,6 +832,46 @@ class ExploitationWorkflowTests(TestCase):
+         self.client.force_login(get_user_model().objects.create_user(username='client-finance', role='client'))
+         self.assertEqual(self.client.get(url).status_code, 403)
+ 
++    def test_location_mensuelle_et_frais_par_campagne_du_dossier(self):
++        from .finance_dashboard import activite_finance
++        from integrations.demandes import ajouter_panneaux
++
++        debut, fin = datetime.date(2025, 1, 1), datetime.date(2025, 2, 28)
++        reservation = Reservation.objects.create(
++            nom='Deux mois', client=self.annonceur, created_by=self.staff, statut=STATUT_CONFIRMEE,
++            date_debut=datetime.datetime.combine(debut, datetime.time.min, tzinfo=datetime.timezone.utc),
++            date_fin=datetime.datetime.combine(fin, datetime.time.max, tzinfo=datetime.timezone.utc),
++        )
++        ReservationLigne.objects.create(reservation=reservation, support=self.support, face=self.face)
++        demande = DemandeReservation.objects.create(
++            client=self.annonceur, reservation=reservation,
++            date_debut_souhaitee=debut, date_fin_souhaitee=fin, tarif_mensuel_demande=True,
++            prix_faces_par_format={self.format.code: '100000'}, prix_affichage=5000, prix_impression=20000,
++        )
++        demande.faces_souhaitees.add(self.face)
++        dossier = demande.exploitation
++        url = reverse('exploitation_detail', args=[dossier.pk])
++        self.assertEqual(self.client.get(url).context['prix_client'], 225000)
++        for i in range(4):
++            campagne = Campagne.objects.create(
++                exploitation=dossier, reservation_origine=reservation, client=self.annonceur,
++                nom=f'Visuel {i}', type_support='panneau',
++                statut=Campagne.STATUT_TERMINEE if i < 3 else Campagne.STATUT_ANNULEE,
++                date_debut=debut + datetime.timedelta(days=10*i),
++                date_fin=debut + datetime.timedelta(days=10*i+9),
++            )
++            LigneCampagne.objects.create(campagne=campagne, face=self.face, support=self.support)
++        page = self.client.get(url)
++        self.assertEqual(page.context['prix_client'], 275000)
++        self.assertContains(page, 'Impression × 3')
++        self.assertContains(page, 'Pose × 3')
++        self.assertEqual(self.client.get(reverse('exploitation_dossier_prix', args=[dossier.pk])).context['prix_client'], 275000)
++        lignes = []
++        self.assertEqual(ajouter_panneaux(demande, lambda *args: lignes.append(args)), 275000)
++        self.assertEqual([(q, p) for _, q, p in lignes], [(2, 100000), (3, 5000), (3, 20000)])
++        actives = dossier.campagnes.exclude(statut=Campagne.STATUT_ANNULEE)
++        self.assertEqual(activite_finance(actives, debut, fin, fin)[0]['periode'], 275000)
++
+     def test_dossiers_dans_exploitation_affichent_les_prix_de_la_demande(self):
+         dossier = self.ouvrir_exploitation()
+         demande = dossier.demande
+@@ -1253,6 +1293,35 @@ class ExploitationWorkflowTests(TestCase):
+         self.assertEqual(self.client.get(reverse('exploitation_facture_document', args=[campagne.pk, impression.pk, facture.pk])).status_code, 403)
+         self.assertEqual(self.client.get(reverse('exploitation_pose_photo', args=[campagne.pk, pose.pk])).status_code, 403)
+ 
++    def test_saisie_historique_depuis_reservation_expiree(self):
++        debut = self.aujourdhui - datetime.timedelta(days=90)
++        fin = debut + datetime.timedelta(days=5)
++        reservation = Reservation.objects.create(
++            nom='Ancienne réservation', client=self.annonceur, statut='en_attente', created_by=self.staff,
++            date_debut=datetime.datetime.combine(debut, datetime.time.min, tzinfo=datetime.timezone.utc),
++            date_fin=datetime.datetime.combine(fin, datetime.time.max, tzinfo=datetime.timezone.utc),
++        )
++        ReservationLigne.objects.create(reservation=reservation, support=self.support, face=self.face)
++        demande = DemandeReservation.objects.create(
++            client=self.annonceur, reservation=reservation,
++            date_debut_souhaitee=self.aujourdhui, date_fin_souhaitee=self.aujourdhui + datetime.timedelta(days=3),
++        )
++        detail = reverse('exploitation_detail', args=[demande.exploitation.pk])
++        self.assertContains(self.client.get(detail), 'Confirmer la réservation.')
++        self.client.post(reverse('reservation_detail', args=[self.annonceur.pk, reservation.pk]), {'action': 'valider'})
++        url = reverse('campagne_create', query={'reservation': reservation.reference})
++        self.assertContains(self.client.get(detail), url)
++        Reservation.objects.filter(pk=reservation.pk).update(statut='expiree')
++        for i in range(2):
++            self.assertContains(self.client.get(detail), url)
++            self.assertEqual(self.client.get(url).context['form'].initial['date_debut'], debut)
++            response = self.client.post(url, {
++                'client': self.annonceur.pk, 'nom': f'Archive {i}', 'type_support': 'panneau',
++                'nombre_visuels': 1, 'date_debut': debut.isoformat(), 'date_fin': fin.isoformat(),
++            })
++            self.assertEqual(response.status_code, 302, response.context['form'].errors if response.context else '')
++        self.assertEqual(demande.exploitation.campagnes.filter(reservation_origine=reservation).count(), 2)
++
+     def test_l_exploitation_suit_la_campagne_creee_depuis_sa_reservation(self):
+         debut = self.aujourdhui + datetime.timedelta(days=20)
+         fin = debut + datetime.timedelta(days=5)
+diff --git a/campaigns/views.py b/campaigns/views.py
+index 86d0c75..e6293f7 100644
+--- a/campaigns/views.py
++++ b/campaigns/views.py
+@@ -5358,7 +5358,7 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
+             reservation = get_object_or_404(
+                 Reservation,
+                 reference=self.request.GET['reservation'],
+-                statut=STATUT_CONFIRMEE,
++                statut__in=(STATUT_CONFIRMEE, STATUT_EXPIREE),
+                 auto_generee=False,
+             )
+             self.reservation_initiale = reservation
+@@ -5510,7 +5510,7 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
+                 return self.form_invalid(form)
+         if reservation:
+             reservation = Reservation.objects.select_for_update().get(pk=reservation.pk)
+-            if is_create and reservation.statut not in (STATUT_EN_ATTENTE, STATUT_CONFIRMEE):
++            if is_create and reservation.statut not in (STATUT_EN_ATTENTE, STATUT_CONFIRMEE, STATUT_EXPIREE):
+                 form.add_error(None, 'Cette réservation ne peut plus être utilisée pour créer la campagne.')
+                 return self.form_invalid(form)
+         if dossier or reservation:
+@@ -5864,6 +5864,7 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
+                 (visuel, Path(visuel.fichier.name).suffix.lower())
+                 for visuel in self.object.visuels.exclude(fichier='').order_by('numero_affiche')
+             ]
++        context['reservation_historique'] = bool(reservation and timezone.localdate(reservation.date_fin) < timezone.localdate())
+         context['plages_disponibles'] = getattr(self, 'plages_disponibles', None)
+         context['tarifs_demande_par_format'] = self.tarification_demande.get('lignes', [])
+         context['totaux_tarifs_categories'] = self.tarification_demande.get('totaux_categories', [])
+@@ -8676,6 +8677,27 @@ def recap_tarification_demande(demande, *, formats=None, inclure_tarifs_vides=Fa
+     )
+ 
+ 
++def recap_tarification_dossier(demande, campagnes, *, formats=None, inclure_tarifs_vides=False):
++    # Garder les lignes unitaires pour l'édition et le détail par face.
++    recap = recap_tarification_demande(demande, formats=formats, inclure_tarifs_vides=inclure_tarifs_vides)
++    if demande.configuration_ecran:
++        return recap
++    campagnes = [c for c in campagnes if c.type_support == 'panneau' and not c.est_mere]
++    nombre = sum(c.statut != Campagne.STATUT_ANNULEE for c in campagnes)
++    # Avant la première campagne, le devis prévoit une pose et une impression.
++    passages = nombre if campagnes else 1
++    recap.update(
++        nombre_campagnes=nombre, passages=passages,
++        pose_par_campagne=recap['total_affichage'],
++        impression_par_campagne=recap['total_impression'],
++        mois_location=demande.coefficient_tarification if demande.tarif_mensuel_demande else None,
++    )
++    recap['total_affichage'] *= passages
++    recap['total_impression'] *= passages
++    recap['total_estimatif'] = recap['total_faces'] + recap['total_affichage'] + recap['total_impression']
++    return recap
++
++
+ def reservations_client_pendant_demande(demande):
+     client_reservations = (
+         demande.client
+diff --git a/integrations/demandes.py b/integrations/demandes.py
+index 77f12c5..7e7ae85 100644
+--- a/integrations/demandes.py
++++ b/integrations/demandes.py
+@@ -14,7 +14,7 @@ from branding.models import BrandingDevis
+ from campaigns.exploitation_models import CommandeExploitation
+ from campaigns.models import DemandeReservation
+ from inventory.models import MaintenancePurchaseOrder
+-from campaigns.views import recap_tarification_demande
++from campaigns.views import recap_tarification_dossier
+ from .api import DolibarrError, configuration
+ from .models import ClientDolibarr, TiersSynchronise
+ 
+@@ -112,7 +112,9 @@ def donnees_demande(demande, source):
+ 
+ 
+ def ajouter_panneaux(demande, ajouter):
+-    recap = recap_tarification_demande(demande, inclure_tarifs_vides=True)
++    dossier = getattr(demande, 'exploitation', None)
++    campagnes = dossier.campagnes.all() if dossier else ()
++    recap = recap_tarification_dossier(demande, campagnes, inclure_tarifs_vides=True)
+     coefficient = demande.coefficient_tarification
+     for ligne in recap["tarifs_lignes"]:
+         if ligne["prix"] is None or ligne["prix"] <= 0:
+@@ -124,13 +126,18 @@ def ajouter_panneaux(demande, ajouter):
+         if ligne["remise"]:
+             detail += f" · tarif brut {ligne['prix']}, net {ligne['prix_net']}"
+         ajouter("Location · " + detail, ligne["quantite"] * coefficient, ligne["prix_net"])
++    passages = recap["passages"]
++    if not passages:
++        return recap["total_estimatif"]
+     for ligne in recap["frais_lignes"]:
+         detail = ligne["label"].split(" — ", 1)[-1]
+-        for cle, titre in (("affichage", "Affichage"), ("impression", "Impression")):
++        if passages > 1:
++            detail += f" · {passages} campagnes"
++        for cle, titre in (("affichage", "Pose"), ("impression", "Impression")):
+             if ligne[cle]:
+-                ajouter(f"{titre} · {detail}", ligne["quantite"], ligne[cle])
++                ajouter(f"{titre} · {detail}", ligne["quantite"] * passages, ligne[cle])
+         for item in ligne["impressions"]:
+-            ajouter(f"Impression {item['label']} · {detail}", item["quantite"], item["prix"])
++            ajouter(f"Impression {item['label']} · {detail}", item["quantite"] * passages, item["prix"])
+     return recap["total_estimatif"]
+ 
+ 
+diff --git a/templates/campaigns/campagne_form.html b/templates/campaigns/campagne_form.html
+index 90e9bb9..79fcd9a 100644
+--- a/templates/campaigns/campagne_form.html
++++ b/templates/campaigns/campagne_form.html
+@@ -127,7 +127,7 @@
+               {% if plages_disponibles is not None %}
+                 {% if plages_disponibles %}
+                   <div class="mb-3">
+-                    <p class="small fw-semibold mb-1">Créneaux disponibles</p>
++                    <p class="small fw-semibold mb-1">{% if reservation_historique %}Période de la réservation passée · Les chevauchements sont autorisés.{% else %}Créneaux disponibles{% endif %}</p>
+                     <ul class="list-unstyled d-flex flex-wrap gap-1 mb-0">
+                       {% for debut, fin in plages_disponibles %}
+                         <li><span class="dr-pill">{{ debut|date:"d/m/Y" }} au {{ fin|date:"d/m/Y" }}</span></li>
+diff --git a/templates/campaigns/exploitation_detail.html b/templates/campaigns/exploitation_detail.html
+index f7ff80e..d62d97c 100644
+--- a/templates/campaigns/exploitation_detail.html
++++ b/templates/campaigns/exploitation_detail.html
+@@ -267,9 +267,9 @@
+               {% if not demande_ecran and tarification.tarifs_lignes or not demande_ecran and tarification.frais_lignes %}
+                 <div class="dr-place dr-place-total">
+                   <strong>Total par prestation</strong><span></span>
+-                  <div class="dr-place-price"><span class="dr-price-label">Diffusion</span>{{ tarification.total_faces|floatformat:"-2g" }} FCFA</div>
+-                  <div class="dr-place-price"><span class="dr-price-label">Impression</span>{{ tarification.total_impression|floatformat:"-2g" }} FCFA</div>
+-                  <div class="dr-place-price"><span class="dr-price-label">Pose</span>{{ tarification.total_affichage|floatformat:"-2g" }} FCFA</div>
++                  <div class="dr-place-price"><span class="dr-price-label">Location{% if tarification.mois_location %} · {{ tarification.mois_location }} mois{% endif %}</span>{{ tarification.total_faces|floatformat:"-2g" }} FCFA</div>
++                  <div class="dr-place-price"><span class="dr-price-label">Impression × {{ tarification.passages }}</span>{{ tarification.total_impression|floatformat:"-2g" }} FCFA</div>
++                  <div class="dr-place-price"><span class="dr-price-label">Pose × {{ tarification.passages }}</span>{{ tarification.total_affichage|floatformat:"-2g" }} FCFA</div>
+                 </div>
+               {% endif %}
+               {% endif %}
+@@ -280,6 +280,9 @@
+             {% if not reservation_emplacements and not demande_ecran %}
+               <div class="dr-emplacements-total">
+                 {% if tarification.tarifs_lignes or tarification.frais_lignes %}
++                  {% if tarification.nombre_campagnes > 1 and tarification.frais_lignes %}
++                  <div><span>Par campagne</span><span>Impression {{ tarification.impression_par_campagne|floatformat:"-2g" }} FCFA · Pose {{ tarification.pose_par_campagne|floatformat:"-2g" }} FCFA</span></div>
++                  {% endif %}
+                   <div><strong>Total estimatif</strong><strong>{{ tarification.total_estimatif|floatformat:"-2g" }} FCFA</strong></div>
+                 {% endif %}
+                 <div><span>Total des taxes sur la période</span><strong>{{ total_taxes|floatformat:"-2g" }} FCFA</strong></div>
+@@ -502,6 +505,9 @@
+                 </td>
+                 <td class="text-end pe-3 text-nowrap">
+                   <div class="d-inline-flex flex-wrap justify-content-end gap-1">
++                    {% if campagne.type_support == 'panneau' %}
++                      <a class="btn btn-sm btn-outline-primary" href="{% url 'exploitation_detail' exploitation.pk %}?campagne={{ campagne.pk }}#impression" aria-label="Fiches de pose et d’impression de {{ campagne.nom }}">Fiches</a>
++                    {% endif %}
+                     {% if action == progression.action_depot_piges %}
+                       <a href="{% url 'piges:upload_lot' campagne.pk %}" class="btn btn-sm btn-primary"><i class="bi bi-images me-1" aria-hidden="true"></i></a>
+                     {% endif %}
+diff --git a/templates/campaigns/exploitation_dossier_prix.html b/templates/campaigns/exploitation_dossier_prix.html
+index db53b42..42034f7 100644
+--- a/templates/campaigns/exploitation_dossier_prix.html
++++ b/templates/campaigns/exploitation_dossier_prix.html
+@@ -104,6 +104,8 @@
+               {% endfor %}
+             </div>
+             <div class="dr-line"><span>Total des emplacements</span><strong>{{ tarification.total_faces|floatformat:'-2g' }} FCFA</strong></div>
++            {% if tarification.total_impression %}<div class="dr-line"><span>Impression × {{ tarification.passages }}</span><strong>{{ tarification.total_impression|floatformat:'-2g' }} FCFA</strong></div>{% endif %}
++            {% if tarification.total_affichage %}<div class="dr-line"><span>Pose × {{ tarification.passages }}</span><strong>{{ tarification.total_affichage|floatformat:'-2g' }} FCFA</strong></div>{% endif %}
+             <div class="dr-line"><span>Total des taxes sur la période</span><strong>{{ total_taxes|floatformat:'-2g' }} FCFA</strong></div>
+           {% else %}
+             <p class="dr-empty mb-0">Aucun emplacement demandé.</p>
+diff --git a/templates/campaigns/includes/tarification_villes.html b/templates/campaigns/includes/tarification_villes.html
+index d0f6c2a..a9a1d32 100644
+--- a/templates/campaigns/includes/tarification_villes.html
++++ b/templates/campaigns/includes/tarification_villes.html
+@@ -40,7 +40,7 @@
+           </tr>
+         </thead>
+         <tbody>
+-          <tr data-tarif-row="{{ tarif.index }}" data-face-count="{{ tarif.quantite }}" data-tarif-coefficient="{{ tarif.coefficient }}">
++          <tr data-tarif-row="{{ tarif.index }}" data-face-count="{{ tarif.quantite }}" data-tarif-coefficient="{{ tarif.coefficient }}" data-passages="{{ tarification.passages|default_if_none:1 }}">
+             <td>
+               <label class="visually-hidden" for="{{ tarif.tarif_form.id_for_label }}">{{ tarif.tarif_form.label }}</label>
+               {{ tarif.tarif_form }}
+@@ -111,27 +111,28 @@
+         const remise = number(row.querySelector(`[name="remise_${index}"]`));
+         const uniteRemise = row.querySelector(`[name="remise_unite_${index}"]`).value;
+         const reduction = uniteRemise === 'fcfa' ? remise : tariff * Math.min(100, remise) / 100;
+-        let total = Math.max(0, tariff - reduction) * Number(row.dataset.tarifCoefficient || 1) * quantity;
+-        total += number(row.querySelector(`[name="affichage_${index}"]`)) * quantity;
++        const location = Math.max(0, tariff - reduction) * Number(row.dataset.tarifCoefficient || 1) * quantity;
++        let frais = number(row.querySelector(`[name="affichage_${index}"]`)) * quantity;
+ 
+         if (select.value === 'existant') {
+           controls.forEach(control => {
+             if (control.dataset.impressionExisting === 'true') {
+-              total += number(control.querySelector('input')) * Number(control.dataset.impressionQuantity || 0);
++              frais += number(control.querySelector('input')) * Number(control.dataset.impressionQuantity || 0);
+             }
+           });
+         } else if (select.value === 'legacy') {
+-          total += number(legacy.querySelector('input')) * quantity;
++          frais += number(legacy.querySelector('input')) * quantity;
+         } else if (select.value) {
+           const control = row.querySelector(`[data-impression-input="${index}:${select.value}"]`);
+           if (control) {
+             const impressionQuantity = control.dataset.impressionExisting === 'true'
+               ? Number(control.dataset.impressionQuantity) || quantity
+               : quantity;
+-            total += number(control.querySelector('input')) * impressionQuantity;
++            frais += number(control.querySelector('input')) * impressionQuantity;
+           }
+         }
+ 
++        const total = location + frais * Number(row.dataset.passages || 1);
+         row.querySelector('[data-montant]').textContent =
+           `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 }).format(total)} FCFA`;
+       }

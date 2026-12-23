@@ -5358,7 +5358,7 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
             reservation = get_object_or_404(
                 Reservation,
                 reference=self.request.GET['reservation'],
-                statut=STATUT_CONFIRMEE,
+                statut__in=(STATUT_CONFIRMEE, STATUT_EXPIREE),
                 auto_generee=False,
             )
             self.reservation_initiale = reservation
@@ -5510,7 +5510,7 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
                 return self.form_invalid(form)
         if reservation:
             reservation = Reservation.objects.select_for_update().get(pk=reservation.pk)
-            if is_create and reservation.statut not in (STATUT_EN_ATTENTE, STATUT_CONFIRMEE):
+            if is_create and reservation.statut not in (STATUT_EN_ATTENTE, STATUT_CONFIRMEE, STATUT_EXPIREE):
                 form.add_error(None, 'Cette réservation ne peut plus être utilisée pour créer la campagne.')
                 return self.form_invalid(form)
         if dossier or reservation:
@@ -5864,6 +5864,7 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
                 (visuel, Path(visuel.fichier.name).suffix.lower())
                 for visuel in self.object.visuels.exclude(fichier='').order_by('numero_affiche')
             ]
+        context['reservation_historique'] = bool(reservation and timezone.localdate(reservation.date_fin) < timezone.localdate())
         context['plages_disponibles'] = getattr(self, 'plages_disponibles', None)
         context['tarifs_demande_par_format'] = self.tarification_demande.get('lignes', [])
         context['totaux_tarifs_categories'] = self.tarification_demande.get('totaux_categories', [])
@@ -7685,6 +7686,11 @@ class StaffDemandeWizardBase(StaffRequiredMixin, View):
         edit_demande = DemandeReservation.objects.filter(uuid=edit_uuid).first() if edit_uuid else None
         project = request.session.get(self.session_project_key, {}) or {}
         context.update(self.template_context)
+        dossier = getattr(edit_demande, 'exploitation', None)
+        if dossier and not edit_demande.configuration_ecran:
+            appliquer_passages(context, dossier.campagnes.all())
+        else:
+            context['passages'] = 1
         camp = project.get('nom_campagne', '')
         context.update({
             'step1_url': reverse('demande_creation'),
@@ -7991,8 +7997,6 @@ class DemandeCreationView(StaffDemandeWizardBase):
             return redirect('demande_detail', uuid=edit_uuid)
         edit_demande_id = edit_demande.pk if edit_demande else None
         locations_only = bool(edit_demande and not edit_demande.peut_etre_traitee)
-        tarifs_demande = request.session.get(self.session_prices_key, {})
-        remises_demande = request.session.get(self.session_discounts_key, {})
         reservations_liees = _reservations_liees_a_demande(edit_demande) if edit_demande else Reservation.objects.none()
         campagnes_liees = (
             _campagnes_liees_a_demande(edit_demande, reservations_liees)
@@ -8053,7 +8057,8 @@ class DemandeCreationView(StaffDemandeWizardBase):
             ignore_account_pks=self.editing_account_pks(request),
         )
         frais_valid = True
-        if locations_only:
+        frais_par_format = {}
+        if locations_only and 'frais_faces_par_format' not in request.POST:
             frais_valid = True
         elif 'frais_faces_par_format' in request.POST:
             try:
@@ -8107,7 +8112,6 @@ class DemandeCreationView(StaffDemandeWizardBase):
                 request.session[self.session_frais_key] = {
                     field: str(value or 0) for field, value in frais_form.cleaned_data.items()
                 }
-        frais_par_format = {}
         selection_valid = selection_form.is_valid()
         if not confrere_valid:
             selection_form.add_error(None, "Vérifiez les champs de chaque panneau du réseau confrère.")
@@ -8154,7 +8158,7 @@ class DemandeCreationView(StaffDemandeWizardBase):
             for panneau in panneaux_confreres:
                 cle = cle_tarif_ville(panneau.get('ville'), f"confrere:{panneau['format']}")
                 faces_par_groupe[cle] = faces_par_groupe.get(cle, 0) + panneau['nombre_faces']
-            if not locations_only and frais_valid and 'frais_faces_par_format' in request.POST and any(
+            if frais_valid and 'frais_faces_par_format' in request.POST and any(
                 sum(article['quantite'] for article in ligne.get('impressions', []))
                 > faces_par_groupe.get(cle, 0)
                 for cle, ligne in frais_par_format.items()
@@ -8171,7 +8175,9 @@ class DemandeCreationView(StaffDemandeWizardBase):
                     request.POST.get('tarifs_faces_par_format', '').strip() or '{}'
                 )
             except (TypeError, ValueError):
-                posted_tarifs = {}
+                posted_tarifs = None
+            if locations_only and 'tarifs_faces_par_format' not in request.POST:
+                posted_tarifs = request.session.get(self.session_prices_key, {})
             tarifs = {}
             tarifs_valides = isinstance(posted_tarifs, dict)
             for code in formats_attendus:
@@ -8190,9 +8196,12 @@ class DemandeCreationView(StaffDemandeWizardBase):
                         tarifs_valides = False
                 except (InvalidOperation, ValueError):
                     tarifs_valides = False
-            request.session[self.session_prices_key] = tarifs
+            if tarifs_valides:
+                request.session[self.session_prices_key] = tarifs
             try:
                 posted_remises = json.loads(request.POST.get('remises_faces_par_format') or '{}')
+                if locations_only and 'remises_faces_par_format' not in request.POST:
+                    posted_remises = request.session.get(self.session_discounts_key, {})
                 if not isinstance(posted_remises, dict):
                     raise ValueError
                 remises = {}
@@ -8229,10 +8238,6 @@ class DemandeCreationView(StaffDemandeWizardBase):
                     "Un tarif renseigné doit être un montant mensuel valide (positif ou nul).",
                 )
                 forms_valid = False
-
-        if locations_only:
-            request.session[self.session_prices_key] = tarifs_demande
-            request.session[self.session_discounts_key] = remises_demande
 
         if 'date_debut' in selection and 'date_fin' in selection:
             request.session[self.session_period_key] = {
@@ -8519,19 +8524,28 @@ class DemandeCreationEtape2View(StaffDemandeWizardBase):
                 ) if demande.pk else []
                 reservation_ids = [reservation.pk for reservation in reservations_liees]
                 campagne_ids = [campagne.pk for campagne in campagnes_liees]
-                if demande.jours_blocage_restants:
-                    verifier_faces_parc_demande(
-                        demande,
-                        debut,
-                        fin,
-                        context['faces'],
-                        exclude_reservation_ids=reservation_ids,
-                        exclude_campagne_ids=campagne_ids,
-                    )
-                verifier_disponibilite_confreres(
-                    context['panneaux_confreres'], debut, fin, demande_id=demande.pk,
+                # Un changement de prix seul ne doit pas réaffecter les faces de chaque campagne.
+                dates_modifiees = (debut, fin) != (demande.date_debut_souhaitee, demande.date_fin_souhaitee)
+                synchroniser_selection = (
+                    not locations_only or dates_modifiees
+                    or {f.pk for f in context['faces']} != set(demande.faces_souhaitees.values_list('pk', flat=True))
+                    or {s.pk for s in context['supports']} != set(demande.supports_souhaites.values_list('pk', flat=True))
+                    or context['panneaux_confreres'] != demande.panneaux_confreres
                 )
-                verifier_supports_confreres(demande, context['panneaux_confreres'])
+                if synchroniser_selection:
+                    if demande.jours_blocage_restants:
+                        verifier_faces_parc_demande(
+                            demande,
+                            debut,
+                            fin,
+                            context['faces'],
+                            exclude_reservation_ids=reservation_ids,
+                            exclude_campagne_ids=campagne_ids,
+                        )
+                    verifier_disponibilite_confreres(
+                        context['panneaux_confreres'], debut, fin, demande_id=demande.pk,
+                    )
+                    verifier_supports_confreres(demande, context['panneaux_confreres'])
                 if not locations_only:
                     # En modification d'un prospect, on met à jour sa fiche plutôt
                     # que d'en créer une seconde (compte principal uniquement).
@@ -8595,9 +8609,24 @@ class DemandeCreationEtape2View(StaffDemandeWizardBase):
                 else:
                     demande.date_debut_souhaitee = debut
                     demande.date_fin_souhaitee = fin
+                    demande.prix_faces_par_format = request.session.get(self.session_prices_key, {})
+                    demande.remises_faces_par_format = request.session.get(self.session_discounts_key, {})
+                    demande.frais_faces_par_format = context['frais_faces_par_format']
+                    demande.tarif_faces_par_periode = True
                     demande.save(update_fields=[
                         'date_debut_souhaitee', 'date_fin_souhaitee', 'updated_at',
+                        'prix_faces_par_format', 'remises_faces_par_format',
+                        'frais_faces_par_format', 'tarif_faces_par_periode',
                     ])
+                    tarifs_lies = {
+                        'prix_faces_par_format': demande.tarifs_pour_transfert,
+                        'frais_faces_par_format': demande.frais_faces_par_format,
+                        'tarif_faces_par_periode': demande.tarif_faces_par_periode,
+                        'prix_impression': demande.prix_impression,
+                        'prix_affichage': demande.prix_affichage,
+                    }
+                    Reservation.objects.filter(pk__in=reservation_ids).update(**tarifs_lies)
+                    Campagne.objects.filter(pk__in=campagne_ids, type_support='panneau').update(**tarifs_lies)
                     reservation_debut = timezone.make_aware(
                         datetime.combine(debut, time.min)
                     )
@@ -8605,7 +8634,7 @@ class DemandeCreationEtape2View(StaffDemandeWizardBase):
                         datetime.combine(fin, time.max)
                     )
                     for reservation in reservations_liees:
-                        if (
+                        if dates_modifiees and (
                             reservation.date_debut != reservation_debut
                             or reservation.date_fin != reservation_fin
                         ):
@@ -8615,17 +8644,18 @@ class DemandeCreationEtape2View(StaffDemandeWizardBase):
                                 'date_debut', 'date_fin', 'updated_at',
                             ])
                     for campagne in campagnes_liees:
-                        if campagne.date_debut != debut or campagne.date_fin != fin:
+                        if dates_modifiees and (campagne.date_debut != debut or campagne.date_fin != fin):
                             campagne.date_debut = debut
                             campagne.date_fin = fin
                             campagne.save(update_fields=['date_debut', 'date_fin'])
-                synchroniser_emplacements_demande(
-                    demande,
-                    context['faces'],
-                    context['supports'],
-                    context['panneaux_confreres'],
-                )
-                synchroniser_dossiers_confreres(demande)
+                if synchroniser_selection:
+                    synchroniser_emplacements_demande(
+                        demande,
+                        context['faces'],
+                        context['supports'],
+                        context['panneaux_confreres'],
+                    )
+                    synchroniser_dossiers_confreres(demande)
         except DemandeReservation.DoesNotExist:
             messages.error(
                 request,
@@ -8674,6 +8704,34 @@ def recap_tarification_demande(demande, *, formats=None, inclure_tarifs_vides=Fa
         formats=formats, multiplicateur=demande.coefficient_tarification,
         inclure_tarifs_vides=inclure_tarifs_vides,
     )
+
+
+def recap_tarification_dossier(demande, campagnes, *, formats=None, inclure_tarifs_vides=False):
+    # Garder les lignes unitaires pour l'édition et le détail par face.
+    recap = recap_tarification_demande(demande, formats=formats, inclure_tarifs_vides=inclure_tarifs_vides)
+    if demande.configuration_ecran:
+        return recap
+    appliquer_passages(recap, campagnes)
+    recap['mois_location'] = demande.coefficient_tarification if demande.tarif_mensuel_demande else None
+    return recap
+
+
+def appliquer_passages(recap, campagnes):
+    campagnes = [c for c in campagnes if c.type_support == 'panneau' and not c.est_mere]
+    nombre = sum(c.statut != Campagne.STATUT_ANNULEE for c in campagnes)
+    # Avant la première campagne, le devis prévoit une pose et une impression.
+    passages = nombre if campagnes else 1
+    recap['passages'] = passages
+    if 'total_faces' not in recap:
+        return
+    recap.update(
+        nombre_campagnes=nombre,
+        pose_par_campagne=recap['total_affichage'],
+        impression_par_campagne=recap['total_impression'],
+    )
+    recap['total_affichage'] *= passages
+    recap['total_impression'] *= passages
+    recap['total_estimatif'] = recap['total_faces'] + recap['total_affichage'] + recap['total_impression']
 
 
 def reservations_client_pendant_demande(demande):

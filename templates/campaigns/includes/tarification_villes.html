@@ -40,7 +40,7 @@
           </tr>
         </thead>
         <tbody>
-          <tr data-tarif-row="{{ tarif.index }}" data-face-count="{{ tarif.quantite }}" data-tarif-coefficient="{{ tarif.coefficient }}">
+          <tr data-tarif-row="{{ tarif.index }}" data-face-count="{{ tarif.quantite }}" data-tarif-coefficient="{{ tarif.coefficient }}" data-passages="{{ tarification.passages|default_if_none:1 }}">
             <td>
               <label class="visually-hidden" for="{{ tarif.tarif_form.id_for_label }}">{{ tarif.tarif_form.label }}</label>
               {{ tarif.tarif_form }}
@@ -111,27 +111,28 @@
         const remise = number(row.querySelector(`[name="remise_${index}"]`));
         const uniteRemise = row.querySelector(`[name="remise_unite_${index}"]`).value;
         const reduction = uniteRemise === 'fcfa' ? remise : tariff * Math.min(100, remise) / 100;
-        let total = Math.max(0, tariff - reduction) * Number(row.dataset.tarifCoefficient || 1) * quantity;
-        total += number(row.querySelector(`[name="affichage_${index}"]`)) * quantity;
+        const location = Math.max(0, tariff - reduction) * Number(row.dataset.tarifCoefficient || 1) * quantity;
+        let frais = number(row.querySelector(`[name="affichage_${index}"]`)) * quantity;
 
         if (select.value === 'existant') {
           controls.forEach(control => {
             if (control.dataset.impressionExisting === 'true') {
-              total += number(control.querySelector('input')) * Number(control.dataset.impressionQuantity || 0);
+              frais += number(control.querySelector('input')) * Number(control.dataset.impressionQuantity || 0);
             }
           });
         } else if (select.value === 'legacy') {
-          total += number(legacy.querySelector('input')) * quantity;
+          frais += number(legacy.querySelector('input')) * quantity;
         } else if (select.value) {
           const control = row.querySelector(`[data-impression-input="${index}:${select.value}"]`);
           if (control) {
             const impressionQuantity = control.dataset.impressionExisting === 'true'
               ? Number(control.dataset.impressionQuantity) || quantity
               : quantity;
-            total += number(control.querySelector('input')) * impressionQuantity;
+            frais += number(control.querySelector('input')) * impressionQuantity;
           }
         }
 
+        const total = location + frais * Number(row.dataset.passages || 1);
         row.querySelector('[data-montant]').textContent =
           `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 }).format(total)} FCFA`;
       }

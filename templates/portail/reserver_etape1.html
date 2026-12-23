@@ -1509,7 +1509,7 @@
           {% if editing_request or shared_edit_mode %}
             <span class="cf-pill">Modification</span>
             <h1 class="cf-title">Modifier la demande.</h1>
-            <p class="cf-lead">{% if locations_only %}Modifiez les dates et les emplacements demandés; les autres informations restent inchangées.{% else %}Ajustez les informations de votre demande avant de passer à la vérification.{% endif %}</p>
+            <p class="cf-lead">{% if locations_only %}Modifiez les dates et les emplacements demandés ainsi que les tarifs de location, de pose et d’impression.{% else %}Ajustez les informations de votre demande avant de passer à la vérification.{% endif %}</p>
           {% elif staff_mode %}
             <span class="cf-pill">Demande client</span>
             <h1 class="cf-title">Créer une demande</h1>
@@ -1631,7 +1631,7 @@
       <details class="nd-acc" id="sec-diffusion" open>
         <summary class="nd-head">
           <span class="nd-head-ico"><i class="bi bi-display"></i></span>
-          <span class="nd-head-title">2. Diffusion et emplacements</span>
+          <span class="nd-head-title">{% if locations_only %}1{% else %}2{% endif %}. Diffusion et emplacements</span>
           <i class="bi bi-chevron-up nd-chevron" aria-hidden="true"></i>
         </summary>
         <div class="nd-body">
@@ -1853,10 +1853,11 @@
           </div>
         </div>
       </details>
-      <details class="nd-acc" id="sec-tarif">
+      {% endif %}
+      <details class="nd-acc" id="sec-tarif"{% if editing_request %} open{% endif %}>
         <summary class="nd-head">
           <span class="nd-head-ico"><i class="bi bi-coin"></i></span>
-          <span class="nd-head-title">4. Tarification</span>
+          <span class="nd-head-title">{% if locations_only %}2{% else %}4{% endif %}. Tarification</span>
           <i class="bi bi-chevron-up nd-chevron" aria-hidden="true"></i>
         </summary>
         <div class="nd-body">
@@ -1879,12 +1880,13 @@
             <div class="nd-tarif-total"><span>Montant total estimatif</span><span class="v" id="tarifs-total-value">0 FCFA</span></div>
             <div id="tarifs-estimation" class="nd-tarif-note"></div>
             {% comment %} 
-            <div class="nd-tarif-note">{% if tarif_mensuel_demande %}Saisissez le tarif mensuel par face et indiquez la remise éventuelle. Les frais de pose et d’impression sont comptés une seule fois.{% else %}Le tarif et la remise s’appliquent par face sur toute la période choisie.{% endif %}</div>
+            <div class="nd-tarif-note">{% if tarif_mensuel_demande %}Saisissez le tarif mensuel par face et indiquez la remise éventuelle.{% else %}Le tarif et la remise s’appliquent par face sur toute la période choisie.{% endif %} La pose et l’impression sont comptées par campagne{% if passages > 1 %} ({{ passages }} campagnes){% endif %}.</div>
             {% endcomment %}
           </div>
           <div class="nd-tarif-empty"><i class="bi bi-info-circle me-1"></i>Sélectionnez des emplacements et des dates pour renseigner les tarifs.</div>
         </div>
       </details>
+      {% if not locations_only %}
       <details class="nd-acc" id="sec-obs">
         <summary class="nd-head">
           <span class="nd-head-ico"><i class="bi bi-paperclip"></i></span>
@@ -2847,7 +2849,8 @@
         const frais = { ...fraisDefaut, ...(fraisSaisis[cle] ?? fraisSaisis[format.ancienneCle]) };
         const fraisParFace = Math.max(0, toNum(frais.prix_affichage)) + Math.max(0, toNum(frais.prix_impression));
         const impression = (frais.impressions ?? []).reduce((total, ligne) => total + toNum(ligne.prix) * ligne.quantite, 0);
-        const montant = (prixNet * coefficient + fraisParFace) * format.count + impression;
+        const passages = {% if staff_mode %}{{ passages }}{% else %}1{% endif %};
+        const montant = prixNet * coefficient * format.count + (fraisParFace * format.count + impression) * passages;
         total += montant;
         if (recap && valeurTarif !== undefined && valeurTarif !== '') {
           const ligne = document.createElement('div');

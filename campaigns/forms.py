@@ -343,7 +343,7 @@ class CampagneForm(forms.ModelForm):
             )
         reservations_qs = (
             Reservation.objects
-            .filter(statut__in=[STATUT_EN_ATTENTE, STATUT_CONFIRMEE], auto_generee=False)
+            .filter(statut__in=[STATUT_EN_ATTENTE, STATUT_CONFIRMEE, STATUT_EXPIREE], auto_generee=False)
             .filter(Q(lignes__face__isnull=False) | ~Q(panneaux_confreres_reserves=[]))
             .select_related('client')
             .distinct()
@@ -391,7 +391,7 @@ class CampagneForm(forms.ModelForm):
         demande_periode = self.demande_source or (
             self.instance.exploitation.demande if self.instance.exploitation_id else None
         )
-        if demande_periode:
+        if demande_periode and not self.instance.reservation_origine_id:
             for field in ('date_debut', 'date_fin'):
                 self.fields[field].widget.attrs.update({
                     'min': demande_periode.date_debut_souhaitee.isoformat(),
@@ -592,7 +592,7 @@ class CampagneForm(forms.ModelForm):
                     .filter(
                         reference__iexact=reservation_reference,
                         client=client,
-                        statut__in=[STATUT_EN_ATTENTE, STATUT_CONFIRMEE],
+                        statut__in=[STATUT_EN_ATTENTE, STATUT_CONFIRMEE, STATUT_EXPIREE],
                         auto_generee=False,
                     )
                     .prefetch_related('lignes__face')
@@ -611,7 +611,7 @@ class CampagneForm(forms.ModelForm):
                 if not reservation:
                     self.add_error(
                         'reservation_reference',
-                        "Aucune réservation active ne correspond à cette référence pour le client sélectionné.",
+                        "Aucune réservation utilisable ne correspond à cette référence pour le client sélectionné.",
                     )
                 elif not reservation.lignes.filter(face__isnull=False).exists() and not reservation.panneaux_confreres_reserves:
                     self.add_error(

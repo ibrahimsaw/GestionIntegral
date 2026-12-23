@@ -14,7 +14,7 @@ from branding.models import BrandingDevis
 from campaigns.exploitation_models import CommandeExploitation
 from campaigns.models import DemandeReservation
 from inventory.models import MaintenancePurchaseOrder
-from campaigns.views import recap_tarification_demande
+from campaigns.views import recap_tarification_dossier
 from .api import DolibarrError, configuration
 from .models import ClientDolibarr, TiersSynchronise
 
@@ -112,7 +112,9 @@ def donnees_demande(demande, source):
 
 
 def ajouter_panneaux(demande, ajouter):
-    recap = recap_tarification_demande(demande, inclure_tarifs_vides=True)
+    dossier = getattr(demande, 'exploitation', None)
+    campagnes = dossier.campagnes.all() if dossier else ()
+    recap = recap_tarification_dossier(demande, campagnes, inclure_tarifs_vides=True)
     coefficient = demande.coefficient_tarification
     for ligne in recap["tarifs_lignes"]:
         if ligne["prix"] is None or ligne["prix"] <= 0:
@@ -124,13 +126,18 @@ def ajouter_panneaux(demande, ajouter):
         if ligne["remise"]:
             detail += f" · tarif brut {ligne['prix']}, net {ligne['prix_net']}"
         ajouter("Location · " + detail, ligne["quantite"] * coefficient, ligne["prix_net"])
+    passages = recap["passages"]
+    if not passages:
+        return recap["total_estimatif"]
     for ligne in recap["frais_lignes"]:
         detail = ligne["label"].split(" — ", 1)[-1]
-        for cle, titre in (("affichage", "Affichage"), ("impression", "Impression")):
+        if passages > 1:
+            detail += f" · {passages} campagnes"
+        for cle, titre in (("affichage", "Pose"), ("impression", "Impression")):
             if ligne[cle]:
-                ajouter(f"{titre} · {detail}", ligne["quantite"], ligne[cle])
+                ajouter(f"{titre} · {detail}", ligne["quantite"] * passages, ligne[cle])
         for item in ligne["impressions"]:
-            ajouter(f"Impression {item['label']} · {detail}", item["quantite"], item["prix"])
+            ajouter(f"Impression {item['label']} · {detail}", item["quantite"] * passages, item["prix"])
     return recap["total_estimatif"]
 
 

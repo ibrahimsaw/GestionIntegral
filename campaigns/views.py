@@ -892,7 +892,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             face_id__in=face_ids,
             reservation__statut=STATUT_CONFIRMEE,
             reservation__date_fin__gte=timezone.make_aware(
-                datetime.combine(tomorrow, time.min)
+                datetime.combine(year_start, time.min)
             ),
             reservation__date_debut__lt=timezone.make_aware(
                 datetime.combine(year_end + timedelta(days=1), time.min)
@@ -900,15 +900,20 @@ class DashboardView(LoginRequiredMixin, TemplateView):
         ).values_list('face_id', 'reservation__date_debut', 'reservation__date_fin'):
             start = timezone.localtime(start).date() if timezone.is_aware(start) else start.date()
             end = timezone.localtime(end).date() if timezone.is_aware(end) else end.date()
-            resa_intervals.setdefault(face_id, []).append((max(start, tomorrow), end))
+            resa_intervals.setdefault(face_id, []).append((start, end))
 
         rows = []
         for face in faces:
             fid = face.pk
             support = face.support
             campagnes = camp_intervals.get(fid, [])
-            realise = [(s, min(e, today)) for s, e in campagnes if s <= today]
-            securise = campagnes + resa_intervals.get(fid, [])
+            reservations = resa_intervals.get(fid, [])
+            realise = [
+                (start, min(end, today))
+                for start, end in campagnes + reservations
+                if start <= today
+            ]
+            securise = campagnes + reservations
 
             jours_realises = cls._count_occupied_days(realise, year_start, today)
             jours_secures = cls._count_occupied_days(securise, year_start, year_end)
@@ -2227,11 +2232,20 @@ class DashboardView(LoginRequiredMixin, TemplateView):
                 )
             ).values_list('face_id', flat=True)
         )
+        today_start = timezone.make_aware(datetime.combine(today, time.min))
+        tomorrow_start = timezone.make_aware(
+            datetime.combine(today + timedelta(days=1), time.min)
+        )
+        faces_occupees_ids.update(
+            ReservationLigne.objects.filter(
+                reservation__date_debut__lt=tomorrow_start,
+                reservation__date_fin__gte=today_start,
+                reservation__statut=STATUT_CONFIRMEE,
+            ).values_list('face_id', flat=True)
+        )
         faces_reservees_ids = set(
             ReservationLigne.objects.filter(
-                reservation__date_fin__gte=timezone.make_aware(
-                    datetime.combine(today, time.min)
-                ),
+                reservation__date_fin__gte=today_start,
                 reservation__statut__in=[STATUT_EN_ATTENTE, STATUT_CONFIRMEE],
             ).values_list('face_id', flat=True)
         )

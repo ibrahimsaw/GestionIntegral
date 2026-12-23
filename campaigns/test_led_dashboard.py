@@ -21,6 +21,7 @@ from campaigns.models import (
     LigneCampagne,
     PackageEcran,
     Reservation,
+    ReservationLigne,
 )
 from campaigns.views import DashboardView
 from inventory.models import (
@@ -162,6 +163,76 @@ class LedDashboardDataTests(TestCase):
         self.assertEqual(category['nb_supports_occupe'], 1)
         self.assertContains(response, '3 <small>faces</small> / 2 <small>supports</small>')
         self.assertContains(response, '2 <small>faces</small> / 1 <small>supports</small>')
+
+    def test_dashboard_counts_confirmed_active_reservations_as_occupied(self):
+        client = Client.objects.create(
+            nom='Client réservations actives',
+            telephone='00000000',
+            email='active-reservation-dashboard@example.com',
+        )
+        format_support = FormatSupport.objects.create(
+            code='ACTIVE-RESERVATION-12',
+            categorie='12m²',
+            dimensions='4m × 3m',
+        )
+        support = Support.objects.create(
+            code='ACTIVE-RESERVATION-A',
+            nom='Support réservations actives',
+            type_support=Support.TYPE_PANNEAU,
+            format=format_support.code,
+            latitude=12.34,
+            longitude=-1.52,
+            ville='Ouagadougou',
+        )
+        active_face = FacePanneau.objects.create(support=support, label='A')
+        future_face = FacePanneau.objects.create(support=support, label='B')
+        now = timezone.now()
+        active_reservation = Reservation.objects.create(
+            client=client,
+            nom='Réservation active',
+            date_debut=now - datetime.timedelta(days=1),
+            date_fin=now + datetime.timedelta(days=1),
+            statut='confirmee',
+        )
+        future_reservation = Reservation.objects.create(
+            client=client,
+            nom='Réservation future',
+            date_debut=now + datetime.timedelta(days=2),
+            date_fin=now + datetime.timedelta(days=3),
+            statut='confirmee',
+        )
+        ReservationLigne.objects.create(
+            reservation=active_reservation,
+            support=support,
+            face=active_face,
+        )
+        ReservationLigne.objects.create(
+            reservation=future_reservation,
+            support=support,
+            face=future_face,
+        )
+        user = get_user_model().objects.create_user(
+            username='active-reservation-dashboard-admin',
+            password='test-password',
+            role='admin',
+        )
+        self.client.force_login(user)
+        cache.clear()
+
+        response = self.client.get(reverse('dashboard'), {'ville': 'Ouagadougou'})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['total_faces_occupe'], 1)
+        self.assertEqual(response.context['total_faces_reserve'], 1)
+        category = response.context['parc_categories'][0]
+        faces_by_id = {face['id']: face for face in category['faces']}
+        self.assertEqual(faces_by_id[active_face.pk]['statut'], 'occupee')
+        self.assertGreaterEqual(faces_by_id[active_face.pk]['jours'], 1)
+        self.assertEqual(faces_by_id[future_face.pk]['statut'], 'reservee')
+        self.assertEqual(category['nb_occupe'], 1)
+        self.assertEqual(category['nb_reserve'], 1)
+        self.assertEqual(response.context['parc_global']['nb_occupe'], 1)
+        self.assertEqual(response.context['parc_global']['nb_reserve'], 1)
 
     def test_dashboard_month_details_expose_campaigns_and_face_status(self):
         today = timezone.localdate()

@@ -4,14 +4,18 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from django import forms
-from django.db.models import Case, Exists, F, OuterRef, Prefetch, Q, Sum, When, prefetch_related_objects
+from django.db.models import Case, Count, Exists, F, OuterRef, Prefetch, Q, Sum, When, prefetch_related_objects
 from django.utils import timezone
 
 from inventory.models import FacePanneau, FormatSupport, Maintenance, MaintenancePurchaseOrder, Support
 
 from .charges_faces import montant_taxe_face, regles_taxe_par_format, taxe_sur_periode, taxes_ecrans_sur_periodes
 from .exploitation_models import Amortissement, ChargeExploitation, Exploitation, FactureClient
-from .models import Campagne, Client, EcranBilanMensuel, LigneCampagne
+from .models import (
+    Campagne, Client, EcranBilanMensuel, LigneCampagne, Reservation,
+    STATUT_CONFIRMEE, STATUT_EXPIREE,
+)
+from .tarification import lignes_impression
 
 
 MOIS_FINANCE = (
@@ -149,7 +153,21 @@ def montants_dossiers_partages(campagnes):
     return montants
 
 
-def activite_finance(campagnes, debut, fin, aujourdhui):
+def montant_reservation_finance(reservation, supports=None):
+    if supports is None:
+        return reservation.montant_total()
+    lignes = [ligne for ligne in reservation.lignes.all() if ligne.support_id in supports]
+    total = sum((ligne.montant_total or Decimal('0') for ligne in lignes), Decimal('0'))
+    groupes = {(ligne.support.ville, f'parc:{ligne.support.format or ""}') for ligne in lignes}
+    total += sum(
+        (article['total'] for ville, code in groupes
+         for article in lignes_impression(reservation.frais_faces_par_format, ville, code)),
+        Decimal('0'),
+    )
+    return total.quantize(Decimal('0.01'))
+
+
+def activite_finance(campagnes, debut, fin, aujourdhui, reservations=(), supports_reservation=None):
     """Valorise la diffusion au prorata des dates des campagnes.
 
     Retourne les totaux, les clients classés par CA cumulé (liste complète), l'évolution
@@ -191,6 +209,37 @@ def activite_finance(campagnes, debut, fin, aujourdhui):
             cumuls_campagnes.append((campagne, cumule))
         for mois in evolution:
             evolution[mois] += valoriser(date(annee, mois, 1), min(reference, date(annee, mois, monthrange(annee, mois)[1])))
+    reservations = [
+        reservation for reservation in reservations
+        if reservation.statut in (STATUT_CONFIRMEE, STATUT_EXPIREE)
+        and not any(
+            campagne.statut not in (Campagne.STATUT_ANNULEE, Campagne.STATUT_BROUILLON)
+            for campagne in reservation.campagnes_issues.all()
+        )
+    ]
+    for reservation in reservations:
+        premier = reservation.date_debut.date()
+        dernier = reservation.date_fin.date()
+        jours_reservation = (dernier - premier).days + 1
+        if jours_reservation <= 0:
+            continue
+        montant = montant_reservation_finance(reservation, supports_reservation)
+        prix_jour = montant / jours_reservation
+
+        def valoriser_reservation(date_debut, date_fin):
+            jours = (min(dernier, date_fin) - max(premier, date_debut)).days + 1
+            return prix_jour * max(0, jours)
+
+        totaux['periode'] += valoriser_reservation(debut, reference)
+        cumule = valoriser_reservation(debut_annee, reference)
+        totaux['cumule'] += cumule
+        totaux['securise'] += valoriser_reservation(debut_annee, fin_annee)
+        if cumule:
+            clients[reservation.client] += cumule
+        for mois in evolution:
+            evolution[mois] += valoriser_reservation(
+                date(annee, mois, 1), min(reference, date(annee, mois, monthrange(annee, mois)[1])),
+            )
     classement = sorted(clients.items(), key=lambda ligne: ligne[1], reverse=True)
     maximum = max(evolution.values()) or Decimal('1')
     courbe = [(date(annee, mois, 1), montant, int(montant * 100 / maximum)) for mois, montant in evolution.items()]
@@ -227,6 +276,17 @@ def comparaison_ca_annuelle(evolution_actuelle, evolution_precedente, mois_refer
         [*courant.values(), *precedent.values()],
         default=zero,
     )
+
+    def montant_graphique(montant):
+        if not montant:
+            return '—'
+        montant = Decimal(montant)
+        if abs(montant) >= Decimal('1000000'):
+            return f"{(montant / Decimal('1000000')).quantize(Decimal('0.1'))} M".replace('.', ',')
+        if abs(montant) >= Decimal('1000'):
+            return f"{(montant / Decimal('1000')).quantize(Decimal('1'))} k"
+        return f'{montant.quantize(Decimal("1"))}'
+
     graphique = []
     for mois in range(1, 13):
         actuel = courant.get(mois, zero)
@@ -235,6 +295,8 @@ def comparaison_ca_annuelle(evolution_actuelle, evolution_precedente, mois_refer
             'mois': date(2000, mois, 1),
             'ca_actuel': actuel,
             'ca_precedent': reference,
+            'ca_actuel_court': montant_graphique(actuel),
+            'ca_precedent_court': montant_graphique(reference),
             'hauteur_actuel': actuel * 100 / maximum if maximum else 0,
             'hauteur_precedent': reference * 100 / maximum if maximum else 0,
         })
@@ -284,7 +346,10 @@ def repartir_pondere(montant, entrees):
     return repartition
 
 
-def repartitions_ca(cumuls_campagnes, charges_campagnes, charges_support=None):
+def repartitions_ca(
+    cumuls_campagnes, charges_campagnes, charges_support=None,
+    reservations=(), date_reference=None, supports_reservation=None,
+):
     """Répartit le CA et les charges selon la valeur réelle des lignes de campagne."""
     from .views import build_support_rows
 
@@ -316,6 +381,20 @@ def repartitions_ca(cumuls_campagnes, charges_campagnes, charges_support=None):
                 if support.type_support == Support.TYPE_ECRAN and hasattr(support, 'ecran_info'):
                     codes.add(support.ecran_info.cellule or '')
         codes.update(panneau.get('format', '') for panneau in campagne.panneaux_confreres)
+    reservations = [
+        reservation for reservation in reservations
+        if reservation.statut in (STATUT_CONFIRMEE, STATUT_EXPIREE)
+        and not any(
+            campagne.statut not in (Campagne.STATUT_ANNULEE, Campagne.STATUT_BROUILLON)
+            for campagne in reservation.campagnes_issues.all()
+        )
+    ]
+    for reservation in reservations:
+        for ligne in reservation.lignes.all():
+            if supports_reservation is None or ligne.support_id in supports_reservation:
+                codes.add(ligne.support.format or '')
+        codes.update(panneau.get('format', '') for panneau in reservation.panneaux_confreres_reserves)
+
     for support in supports_charges.values():
         codes.add(support.format or '')
         if support.type_support == Support.TYPE_ECRAN and hasattr(support, 'ecran_info'):
@@ -451,6 +530,80 @@ def repartitions_ca(cumuls_campagnes, charges_campagnes, charges_support=None):
                 'client': campagne.client, 'campagne_id': campagne.pk,
             })
 
+    if date_reference:
+        debut_annee = date(date_reference.year, 1, 1)
+        for reservation in reservations:
+            montant_total = montant_reservation_finance(reservation, supports_reservation)
+            premier = reservation.date_debut.date()
+            dernier = reservation.date_fin.date()
+            jours_total = (dernier - premier).days + 1
+            jours_cumules = (min(dernier, date_reference) - max(premier, debut_annee)).days + 1
+            if montant_total <= 0 or jours_total <= 0 or jours_cumules <= 0:
+                continue
+            montant = montant_total * min(jours_cumules, jours_total) / jours_total
+            lignes_reservation = [
+                ligne for ligne in reservation.lignes.all()
+                if supports_reservation is None or ligne.support_id in supports_reservation
+            ]
+            entrees = []
+            groupes = defaultdict(list)
+            for ligne in lignes_reservation:
+                groupes[(ligne.support.ville, f'parc:{ligne.support.format or ""}')].append(ligne)
+            poids_lignes = {}
+            for (ville, code), lignes_groupe in groupes.items():
+                supplement = sum(
+                    (article['total'] for article in lignes_impression(
+                        reservation.frais_faces_par_format, ville, code,
+                    )),
+                    Decimal('0'),
+                ) / len(lignes_groupe)
+                for ligne in lignes_groupe:
+                    poids_lignes[ligne.pk] = (ligne.montant_total or Decimal('0')) + supplement
+            for ligne in lignes_reservation:
+                support = ligne.support
+                categories = categories_par_code.get(support.format or '')
+                if not categories:
+                    categories = categories_par_dimensions.get(support.format or '', set())
+                entrees.append({
+                    'support': f'{support.code} · {support.nom} · Face {ligne.face.label}' if ligne.face_id else f'{support.code} · {support.nom}',
+                    'support_id': support.pk,
+                    'categorie': next(iter(sorted(categories)), 'Non renseignée'),
+                    'ville': (support.ville or '').strip() or 'Non renseignée',
+                    'poids': poids_lignes.get(ligne.pk, Decimal('0')),
+                    'quantite': Decimal('1'),
+                })
+            for panneau in reservation.panneaux_confreres_reserves:
+                nombre = Decimal(str(panneau.get('nombre_faces') or 0))
+                if nombre <= 0:
+                    continue
+                format_code = panneau.get('format', '')
+                code = f'confrere:{format_code}'
+                ville = panneau.get('ville') or ''
+                tarif = Decimal(str(tarif_par_ville(
+                    reservation.tarifs_faces_effectifs(), ville, code, 0,
+                ) or 0)) * reservation.multiplicateur_tarif_faces()
+                frais = sum(reservation.frais_pour_format(format_code, ville))
+                categories = categories_par_code.get(format_code)
+                if not categories:
+                    categories = categories_par_dimensions.get(format_code, set())
+                entrees.append({
+                    'support': panneau.get('reference') or 'Support confrère non renseigné',
+                    'support_id': None,
+                    'categorie': next(iter(sorted(categories)), 'Non renseignée'),
+                    'ville': ville.strip() or 'Non renseignée',
+                    'poids': (tarif + frais) * nombre,
+                    'quantite': nombre,
+                })
+            if not entrees:
+                entrees.append({
+                    'support': 'Support non renseigné', 'support_id': None,
+                    'categorie': 'Non renseignée', 'ville': 'Non renseignée',
+                    'poids': Decimal('1'), 'quantite': Decimal('1'),
+                })
+            for entree, montant_entree in repartir_pondere(montant, entrees):
+                for axe in ('support', 'categorie', 'ville'):
+                    axes[axe][entree[axe]] += montant_entree
+
     graphiques = []
     for titre, montants in (('CA par ville', par_ville), ('CA par catégorie', par_categorie)):
         tries = sorted(montants.items(), key=lambda item: (-item[1], item[0]))
@@ -584,20 +737,84 @@ def ajouter(total, montant):
     return total if montant is None else (total or 0) + montant
 
 
-def charges_inventaire(supports, debut, fin):
+def taxes_municipales_inventaire(supports, debut, fin):
+    """Calcule le montant complet des taxes de l'inventaire sur une période."""
     supports = supports.filter(actif=True)
     faces = FacePanneau.objects.filter(support__in=supports).select_related('support')
     regles = regles_taxe_par_format({face.support.format for face in faces})
     par_support = defaultdict(lambda: Decimal('0'))
-    taxes = []
+    montants = []
     for face in faces:
-        montant = montant_taxe_face(regles[face.support.ville.strip().casefold(), face.support.format], [(debut, fin)])
-        taxes.append(montant)
+        montant = montant_taxe_face(
+            regles[face.support.ville.strip().casefold(), face.support.format],
+            [(debut, fin)],
+        )
+        montants.append(montant)
         par_support[face.support_id] += montant or 0
-    ecrans = {support.pk: support for support in supports.filter(ecran_info__isnull=False).select_related('ecran_info')}
-    for pk, (_, montant) in taxes_ecrans_sur_periodes(ecrans, dict.fromkeys(ecrans, [(debut, fin)])).items():
-        taxes.append(montant)
+    ecrans = {
+        support.pk: support
+        for support in supports.filter(ecran_info__isnull=False).select_related('ecran_info')
+    }
+    for pk, (_, montant) in taxes_ecrans_sur_periodes(
+        ecrans, dict.fromkeys(ecrans, [(debut, fin)]),
+    ).items():
+        montants.append(montant)
         par_support[pk] += montant or 0
+    total = sum((montant or 0 for montant in montants), Decimal('0'))
+    return (total if any(montant is not None for montant in montants) else None,
+            montants.count(None), par_support)
+
+
+def details_taxes_municipales(supports, taxes_par_support):
+    """Ventile les taxes annuelles renseignÃ©es par ville et format/catÃ©gorie."""
+    if not taxes_par_support:
+        return []
+    supports_par_id = {
+        support.pk: support
+        for support in Support.objects.filter(pk__in=taxes_par_support).select_related('ecran_info')
+    }
+    codes = {
+        (support.ecran_info.cellule if support.type_support == Support.TYPE_ECRAN and hasattr(support, 'ecran_info') else support.format) or ''
+        for support in supports_par_id.values()
+    }
+    formats = {
+        format_support.code: format_support
+        for format_support in FormatSupport.objects.filter(code__in=codes)
+    }
+    faces_par_support = dict(
+        FacePanneau.objects.filter(support_id__in=taxes_par_support)
+        .order_by().values('support_id').annotate(total=Count('pk'))
+        .values_list('support_id', 'total')
+    )
+    regroupes = defaultdict(lambda: {'quantite': 0, 'montant': Decimal('0')})
+    for support_id, montant in taxes_par_support.items():
+        if not montant:
+            continue
+        support = supports_par_id.get(support_id)
+        if not support:
+            continue
+        code = support.ecran_info.cellule if support.type_support == Support.TYPE_ECRAN and hasattr(support, 'ecran_info') else support.format
+        format_support = formats.get(code or '')
+        categorie = (format_support.categorie or '').strip() if format_support else ''
+        categorie = categorie or (code or 'Format non renseignÃ©')
+        quantite = 1 if support.type_support == Support.TYPE_ECRAN else faces_par_support.get(support_id, 0)
+        cle = ((support.ville or '').strip() or 'Ville non renseignÃ©e', categorie)
+        regroupes[cle]['quantite'] += quantite
+        regroupes[cle]['montant'] += montant
+    return [
+        {'ville': ville, 'categorie': categorie, **valeurs}
+        for (ville, categorie), valeurs in sorted(
+            regroupes.items(), key=lambda item: (-item[1]['montant'], item[0]),
+        )
+    ]
+
+
+def charges_inventaire(supports, debut, fin):
+    supports = supports.filter(actif=True)
+    par_support = defaultdict(lambda: Decimal('0'))
+    total_taxes, taxes_manquantes, taxes_par_support = taxes_municipales_inventaire(supports, debut, fin)
+    par_support.update(taxes_par_support)
+    ecrans = {support.pk: support for support in supports.filter(ecran_info__isnull=False).select_related('ecran_info')}
 
     depenses = Maintenance.objects.filter(
         support__in=supports,
@@ -639,8 +856,8 @@ def charges_inventaire(supports, debut, fin):
     interventions = total_interventions if has_interventions else None
     led = [montant for montant in (electricite, maintenance_led, autres_led) if montant is not None]
     return {
-        'taxes': sum(montant or 0 for montant in taxes) if any(montant is not None for montant in taxes) else None,
-        'taxes_manquantes': taxes.count(None),
+        'taxes': total_taxes,
+        'taxes_manquantes': taxes_manquantes,
         'led': sum(led) if led else None,
         'electricite': electricite, 'maintenance_led': maintenance_led, 'autres_led': autres_led,
         'interventions': interventions,
@@ -658,11 +875,14 @@ def prestations_par_mois(bons, annee, reference):
     return mois
 
 
-def composer_charges(inventaire, prestations, manuelles):
+def composer_charges(inventaire, prestations, manuelles, taxes_municipales_annuelles=None):
     """Les huit rubriques de la maquette, le total et les résultats avant et après amortissements."""
     inventaire = inventaire or {}
     rubriques = [
-        ('Taxes municipales', inventaire.get('taxes')),
+        (
+            'Taxes municipales annuelles' if taxes_municipales_annuelles is not None else 'Taxes municipales',
+            taxes_municipales_annuelles if taxes_municipales_annuelles is not None else inventaire.get('taxes'),
+        ),
         ('Amortissements', manuelles['amortissements']),
         ('Impression', prestations['impression']),
         ('Pose', prestations['pose']),

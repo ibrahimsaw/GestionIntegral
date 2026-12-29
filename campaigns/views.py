@@ -9333,8 +9333,11 @@ class DemandeValiderView(LoginRequiredMixin, View):
                 if not demande.peut_etre_traitee:
                     messages.error(request, "Cette demande a déjà été traitée.")
                     return redirect('demande_detail', uuid=uuid)
-                dossier = demande.exploitation
-                if dossier.reservations.exclude(statut=STATUT_ANNULEE).exists():
+                # Une demande publique peut ne pas encore avoir de dossier
+                # d'exploitation. Celui-ci sera créé par marquer_validee()
+                # quand la réservation sera associée à la demande.
+                dossier = getattr(demande, 'exploitation', None)
+                if dossier and dossier.reservations.exclude(statut=STATUT_ANNULEE).exists():
                     messages.error(request, "Une réservation existe déjà pour cette demande.")
                     return redirect('demande_detail', uuid=uuid)
 
@@ -9431,6 +9434,7 @@ class DemandeValiderView(LoginRequiredMixin, View):
                     )
 
                 demande.marquer_validee(client=client, reservation=reservation, user=request.user)
+                dossier = dossier or Exploitation.objects.get(demande=demande)
                 from .exploitation_views import enregistrer_evenement
 
                 enregistrer_evenement(

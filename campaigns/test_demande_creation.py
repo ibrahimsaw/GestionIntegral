@@ -2223,6 +2223,7 @@ class DemandeCreationViewTests(TestCase):
         self.assertEqual(demande.statut, DemandeReservation.STATUT_VALIDEE)
         reservation = demande.reservation
         self.assertEqual(reservation.nb_faces(), 1)
+        self.assertEqual(reservation.nb_supports(), len(reservation.panneaux_confreres_reserves))
         self.assertEqual(reservation.montant_total(), 207500)
         self.assertFalse(reservation.lignes.exists())
         self.assertEqual(reservation.panneaux_confreres_reserves, dossier.lignes)

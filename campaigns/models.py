@@ -598,26 +598,46 @@ class Reservation(models.Model):
     def nb_faces(self) -> int:
         return self.lignes.count() + sum(ligne['nombre_faces'] for ligne in self.panneaux_confreres_reserves)
 
+    def nb_supports(self) -> int:
+        supports_integral = self.lignes.filter(support__isnull=False).values('support_id').distinct().count()
+        return supports_integral + len(self.panneaux_confreres_reserves)
+
     def nombre_mois_factures(self):
         jours = self.duree_jours()
         return math.ceil(jours / 30) if jours else 0
 
     def multiplicateur_tarif_faces(self):
+        demande = self.demande_tarifaire_mensuelle()
+        if demande:
+            return demande.coefficient_tarification
         return 1 if self.tarif_faces_par_periode else self.nombre_mois_factures()
+
+    def demande_tarifaire_mensuelle(self):
+        """Demande source dont les prix sont exprimés par mois, s'il y en a une."""
+        if not hasattr(self, '_demande_tarifaire_mensuelle_cache'):
+            self._demande_tarifaire_mensuelle_cache = self.demande_origine.filter(
+                tarif_mensuel_demande=True,
+            ).order_by('pk').first()
+        return self._demande_tarifaire_mensuelle_cache
+
+    def tarifs_faces_effectifs(self):
+        demande = self.demande_tarifaire_mensuelle()
+        return demande.prix_nets_faces_par_format if demande else self.prix_faces_par_format
 
     def montant_total(self):
         multiplicateur = self.multiplicateur_tarif_faces()
+        tarifs_faces = self.tarifs_faces_effectifs()
         total = Decimal('0.00')
         groupes = set()
         for ligne in self.lignes.select_related('support'):
             code = ligne.support.format
             groupes.add((ligne.support.ville, f"parc:{code or ''}"))
-            tarif = tarif_par_ville(self.prix_faces_par_format, ligne.support.ville, code)
+            tarif = tarif_par_ville(tarifs_faces, ligne.support.ville, code)
             total += sum(self.frais_pour_format(code, ligne.support.ville)) + Decimal(str(tarif or 0)) * multiplicateur
         for ligne in self.panneaux_confreres_reserves:
             code = f"confrere:{ligne['format']}"
             groupes.add((ligne.get('ville'), code))
-            tarif = tarif_par_ville(self.prix_faces_par_format, ligne.get('ville'), code)
+            tarif = tarif_par_ville(tarifs_faces, ligne.get('ville'), code)
             frais = frais_unitaires_format(
                 self.frais_faces_par_format, code, self.prix_affichage, self.prix_impression, ville=ligne.get('ville'),
             )
@@ -674,7 +694,7 @@ class ReservationLigne(models.Model):
 
     @property
     def tarif_mensuel(self):
-        tarif = tarif_par_ville(self.reservation.prix_faces_par_format, self.support.ville, self.support.format)
+        tarif = tarif_par_ville(self.reservation.tarifs_faces_effectifs(), self.support.ville, self.support.format)
         return Decimal(str(tarif)) if tarif not in (None, '') else None
 
     @property
@@ -1604,7 +1624,16 @@ class Campagne(models.Model):
         return math.ceil(jours / 30)
 
     def multiplicateur_tarif_faces(self):
+        reservation = self.reservation_origine if self.reservation_origine_id else None
+        demande = reservation.demande_tarifaire_mensuelle() if reservation else None
+        if demande:
+            return coefficient_tarif_mensuel(self.date_debut, self.date_fin)
         return 1 if self.tarif_faces_par_periode else self.nombre_mois_factures()
+
+    def tarifs_faces_effectifs(self):
+        reservation = self.reservation_origine if self.reservation_origine_id else None
+        demande = reservation.demande_tarifaire_mensuelle() if reservation else None
+        return demande.prix_nets_faces_par_format if demande else self.prix_faces_par_format
 
     def montant_total(self):
         """Montant total de la campagne.
@@ -1620,9 +1649,10 @@ class Campagne(models.Model):
             return total
 
         multiplicateur = self.multiplicateur_tarif_faces()
+        tarifs_faces = self.tarifs_faces_effectifs()
         total_confreres = sum(
             (
-                Decimal(str(tarif_par_ville(self.prix_faces_par_format, ligne.get('ville'), f"confrere:{ligne['format']}", 0) or 0))
+                Decimal(str(tarif_par_ville(tarifs_faces, ligne.get('ville'), f"confrere:{ligne['format']}", 0) or 0))
                 * ligne['nombre_faces'] * multiplicateur
                 for ligne in self.panneaux_confreres
             ),
@@ -1640,12 +1670,12 @@ class Campagne(models.Model):
             emplacements = self.nombre_emplacements() * multiplicateur
             return (prix * Decimal(emplacements) + total_confreres).quantize(Decimal('0.01'))
 
-        if self.prix_faces_par_format:
+        if tarifs_faces:
             total = sum(
                 (
                     Decimal(str(
                         tarif_par_ville(
-                            self.prix_faces_par_format, ligne.face.support.ville, ligne.face.support.format,
+                            tarifs_faces, ligne.face.support.ville, ligne.face.support.format,
                             self.prix or 0,
                         ) or 0
                     ))

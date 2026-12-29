@@ -36,7 +36,7 @@
   {% with mensuel=periode_mensuelle %}
   <section class="finance-chapter" aria-labelledby="finance-commercial">
     <h2 class="finance-chapter-title" id="finance-commercial"><i class="bi bi-graph-up-arrow me-2" aria-hidden="true"></i>1 — Chiffre d’affaires</h2>
-    <p class="finance-ca-note">Comparaison basée sur la valorisation des campagnes enregistrées. L’année {{ annee_precedente }} sert de référence, sur le mois complet et le cumul jusqu’à la fin du mois correspondant; l’année {{ annee_finance }} est calculée à la date de référence.</p>
+    <p class="finance-ca-note">Le chiffre d’affaires comprend les campagnes et les réservations confirmées qui ne sont pas encore rattachées à une campagne. L’année {{ annee_precedente }} sert de référence, sur le mois complet et le cumul jusqu’à la fin du mois correspondant; l’année {{ annee_finance }} est calculée à la date de référence.</p>
     <div class="finance-ca-layout">
       <section class="finance-ca-group" aria-labelledby="finance-ca-mensuel">
         <h3 id="finance-ca-mensuel">A — Performance mensuelle <span>{{ date_reference_ca|date:'F Y' }}</span></h3>
@@ -83,9 +83,10 @@
             {% for ligne in comparaison_ca.graphique_mensuel %}
               <div class="finance-ca-chart-month" title="{{ ligne.mois|date:'F' }} — {{ annee_precedente }} : {{ ligne.ca_precedent|fcfa }} · {{ annee_finance }} : {{ ligne.ca_actuel|fcfa }}">
                 <div class="finance-ca-chart-bars">
-                  <span class="is-previous" style="height: {{ ligne.hauteur_precedent|floatformat:'1' }}%"></span>
-                  <span class="is-current" style="height: {{ ligne.hauteur_actuel|floatformat:'1' }}%"></span>
+                  {% if ligne.ca_precedent %}<span class="is-previous" style="height: {{ ligne.hauteur_precedent|floatformat:'1' }}%"></span>{% endif %}
+                  {% if ligne.ca_actuel %}<span class="is-current" style="height: {{ ligne.hauteur_actuel|floatformat:'1' }}%"></span>{% endif %}
                 </div>
+                <span class="finance-ca-chart-values"><span>{{ ligne.ca_precedent_court }}</span><span>{{ ligne.ca_actuel_court }}</span></span>
                 <span class="finance-ca-chart-label">{{ ligne.mois|date:'M'|capfirst }}</span>
               </div>
             {% endfor %}
@@ -130,7 +131,20 @@
             {% endfor %}
             <li class="fin-total"><span>Total des charges</span><strong>{{ detail_charges.total|fcfa }}</strong></li>
           </ul>
+          {% if not analyse_client and taxes_municipales_annuelles is not None %}
+          <div class="p-3 border-top" aria-label="Détail annuel des taxes municipales">
+            <h4 class="h6 mb-2">Détail des taxes municipales · {{ annee_finance }}</h4>
+            <ul class="fin-lines mb-0">
+              <li class="fin-total"><span>Somme annuelle des taxes renseignées</span><strong>{{ taxes_municipales_annuelles|fcfa }}</strong></li>
+              {% for ligne in taxes_municipales_detail %}
+              <li><span>{{ ligne.ville }} · {{ ligne.categorie }} ({{ ligne.quantite }} faces/écrans)</span><strong>{{ ligne.montant|fcfa }}</strong></li>
+              {% endfor %}
+              {% if charges.taxes_manquantes %}<li><span>Faces/écrans sans règle de taxe</span><strong>{{ charges.taxes_manquantes }}</strong></li>{% endif %}
+            </ul>
+          </div>
+          {% endif %}
           {% if analyse_client %}<p class="fin-note">Les charges de parc ne sont pas ventilées par client.</p>{% endif %}
+          {% if not analyse_client %}<p class="fin-note">Les taxes municipales sont affichées sur l’année complète, sans proratisation à la date du jour.</p>{% endif %}
           {% if charges.taxes is None and not analyse_client %}<p class="fin-note">Taxes municipales non renseignées pour cette sélection.</p>{% endif %}
         </section>
   </section>

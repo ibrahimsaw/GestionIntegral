@@ -1230,7 +1230,7 @@
       </div>
       <div class="pg-metric is-green">
         <span class="pg-mdot"></span>
-        <div class="pg-label">Occupées aujourd'hui</div>
+        <div class="pg-label">Occupées ou réservées</div>
         <div class="pg-num">{{ total_faces_occupe }} 
           <small>faces</small> 
         </div>
@@ -1238,7 +1238,7 @@
       </div>
       <div class="pg-metric is-orange">
         <span class="pg-mdot"></span>
-        <div class="pg-label">Occupation du jour</div>
+        <div class="pg-label">Occupation et réservations</div>
         <div class="pg-num">{{ taux_jour_global }} %</div>
         <div class="pg-foot">Photo instantanée au {% now "d/m" %}</div>
       </div>
@@ -1287,10 +1287,10 @@
         <p class="pg-desc">Occupation instantanée des {{ parc_global.nb_faces }} faces</p>
         <div class="pg-donutrow">
           <div class="pg-donut" style="--occ: {{ parc_global.taux_jour|unlocalize }}%;">
-            <div class="pg-donutinner"><strong>{{ parc_global.taux_jour }} %</strong><span>occupées</span></div>
+            <div class="pg-donutinner"><strong>{{ parc_global.taux_jour }} %</strong><span>occupées / réservées</span></div>
           </div>
           <div class="pg-donutlegend">
-            <div><span style="color:#11876b">●</span> Occupées <b>{{ parc_global.nb_occupe }}</b></div>
+            <div><span style="color:#11876b">●</span> Occupées / réservées <b>{{ parc_global.nb_occupe }}</b></div>
             <div><span style="color:#b6c0d0">●</span> Disponibles <b>{{ parc_global.nb_disponibles }}</b></div>
             <div><span style="color:#c94a55">●</span> Libres +60 j <b>{{ parc_global.libres_60 }}</b></div>
           </div>
@@ -1373,7 +1373,7 @@
       </div>
       <div class="pg-metric is-green">
         <span class="pg-mdot"></span>
-        <div class="pg-label">Occupées aujourd'hui</div>
+        <div class="pg-label">Occupées ou réservées</div>
         <div class="pg-num"><span data-market-analytics="nb_occupe">{{ cat.nb_occupe }}</span>
           {% comment %} <small>/{{ cat.nb_supports_occupe }} supports</small> {% endcomment %}
         </div>
@@ -1381,7 +1381,7 @@
       </div>
       <div class="pg-metric is-orange">
         <span class="pg-mdot"></span>
-        <div class="pg-label">Occupation du jour</div>
+        <div class="pg-label">Occupation et réservations</div>
         <div class="pg-num"><span data-market-analytics="taux_jour">{{ cat.taux_jour }}</span> %</div>
         <div class="pg-foot">Photo instantanée au {% now "d/m" %}</div>
       </div>
@@ -1433,10 +1433,10 @@
         <p class="pg-desc">Occupation instantanée des <span data-market-analytics="nb_faces">{{ cat.nb_faces }}</span> faces</p>
         <div class="pg-donutrow">
           <div class="pg-donut" data-market-donut style="--occ: {{ cat.taux_jour|unlocalize }}%;">
-            <div class="pg-donutinner"><strong><span data-market-analytics="taux_jour">{{ cat.taux_jour }}</span> %</strong><span>occupées</span></div>
+            <div class="pg-donutinner"><strong><span data-market-analytics="taux_jour">{{ cat.taux_jour }}</span> %</strong><span>occupées / réservées</span></div>
           </div>
           <div class="pg-donutlegend">
-            <div><span style="color:#11876b">●</span> Occupées <b><span data-market-analytics="nb_occupe">{{ cat.nb_occupe }}</span></b></div>
+            <div><span style="color:#11876b">●</span> Occupées / réservées <b><span data-market-analytics="nb_occupe">{{ cat.nb_occupe }}</span></b></div>
             <div><span style="color:#b6c0d0">●</span> Disponibles <b><span data-market-analytics="nb_disponibles">{{ cat.nb_disponibles }}</span></b></div>
             <div><span style="color:#c94a55">●</span> Libres +60 j <b><span data-market-analytics="libres_60">{{ cat.libres_60 }}</span></b></div>
           </div>
@@ -2463,6 +2463,7 @@
             occupiedSupportIds[supportId] = true;
           } else if (face.statut === 'reservee') {
             totals.nb_reserve += 1;
+            occupiedSupportIds[supportId] = true;
           } else if (face.statut === 'libre') {
             totals.nb_libre += 1;
           } else if (face.statut === 'panne') {
@@ -2498,7 +2499,8 @@
               : 0;
           });
         }
-        var occupiedRate = nbFaces ? totals.nb_occupe / nbFaces * 100 : 0;
+        var occupiedCount = totals.nb_occupe + totals.nb_reserve;
+        var occupiedRate = nbFaces ? occupiedCount / nbFaces * 100 : 0;
         var monthly = monthlyPercent(monthlyDays, nbFaces);
         var formats = Object.keys(formatsByCode).map(function (code) {
           var format = formatsByCode[code];
@@ -2517,8 +2519,8 @@
           nb_faces: nbFaces,
           nb_supports: Object.keys(supportIds).length,
           nb_supports_occupe: Object.keys(occupiedSupportIds).length,
-          nb_occupe: totals.nb_occupe,
-          nb_disponibles: nbFaces - totals.nb_occupe,
+          nb_occupe: occupiedCount,
+          nb_disponibles: totals.nb_libre,
           nb_reserve: totals.nb_reserve,
           nb_libre: totals.nb_libre,
           nb_panne: totals.nb_panne,

@@ -1004,7 +1004,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             if not n:
                 continue
 
-            nb_occ = sum(1 for r, _ in cat_rows if r['statut'] == 'occupee')
+            nb_occ = sum(1 for r, _ in cat_rows if r['statut'] in ('occupee', 'reservee'))
             nb_res = sum(1 for r, _ in cat_rows if r['statut'] == 'reservee')
             nb_lib = sum(1 for r, _ in cat_rows if r['statut'] == 'libre')
             nb_pan = sum(1 for r, _ in cat_rows if r['statut'] == 'panne')
@@ -1012,7 +1012,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             support_ids_occupe = {
                 r['support_id']
                 for r, _ in cat_rows
-                if r['statut'] == 'occupee'
+                if r['statut'] in ('occupee', 'reservee')
             }
             jours_realises = sum(r['jours'] for r, _ in cat_rows)
             jours_secures = sum(r['jours_secures'] for r, _ in cat_rows)
@@ -1040,7 +1040,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
                 'nb_reserve': nb_res,
                 'nb_libre': nb_lib,
                 'nb_panne': nb_pan,
-                'nb_disponibles': n - nb_occ,
+                'nb_disponibles': nb_lib,
                 'capacite': capacite,
                 'jours_realises': jours_realises,
                 'jours_secures': jours_secures,
@@ -2435,7 +2435,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
         ]
         total_faces = len(parc_global_faces)
         total_faces_occupe = sum(
-            face['statut'] == 'occupee' for face in parc_global_faces
+            face['statut'] in ('occupee', 'reservee') for face in parc_global_faces
         )
         total_supports = len({
             face['support_id'] for face in parc_global_faces
@@ -2468,7 +2468,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             'nb_reserve': total_faces_reserve,
             'nb_libre': total_faces_libre,
             'nb_panne': total_faces_panne,
-            'nb_disponibles': max(total_faces - total_faces_occupe, 0),
+            'nb_disponibles': total_faces_libre,
             'capacite': total_faces * parc_meta['year_days'],
             'jours_realises': jours_realises_total,
             'jours_secures': jours_secures_total,
@@ -2532,7 +2532,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
                 )
             ],
         }
-        total_faces_disponibles = max(total_faces - total_faces_occupe, 0)
+        total_faces_disponibles = total_faces_libre
         capacite_annuelle_totale = parc_global['capacite']
         taux_jour_global = round(total_faces_occupe / total_faces * 100, 1) if total_faces else 0
         taux_cumule_global = parc_global['taux_cumule']
@@ -2996,7 +2996,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             face_counts = faces_by_format.get(format_support.code, {})
             nb_faces = face_counts.get('total', 0)
             nb_faces_bon = face_counts.get('bon', 0)
-            nb_occupe = face_counts.get('occupe', 0)
+            nb_occupe = face_counts.get('occupe', 0) + face_counts.get('reserve', 0)
             stats.append({
                 'code': format_support.code,
                 'categorie': format_support.categorie or 'Sans catégorie',
@@ -3010,7 +3010,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
                 'nb_faces': nb_faces,
                 'nb_faces_libres': max(
                     0,
-                    nb_faces_bon - nb_occupe - face_counts.get('reserve', 0),
+                    nb_faces_bon - nb_occupe,
                 ),
                 'nb_faces_occupees': nb_occupe,
                 'nb_faces_reservees': face_counts.get('reserve', 0),
@@ -3074,9 +3074,9 @@ class DashboardView(LoginRequiredMixin, TemplateView):
 
             faces_ids_bon = [fid for code in codes for fid in bon_par_format.get(code, [])]
             nb_bon = len(faces_ids_bon)
-            nb_occupe = sum(1 for fid in faces_ids_bon if fid in faces_occupees_ids)
             nb_reserve = sum(1 for fid in faces_ids_bon if fid in faces_reservees_ids and fid not in faces_occupees_ids)
-            nb_libre = nb_bon - nb_occupe - nb_reserve
+            nb_occupe = sum(1 for fid in faces_ids_bon if fid in faces_occupees_ids or fid in faces_reservees_ids)
+            nb_libre = nb_bon - nb_occupe
 
             stats.append({
                 'categorie': categorie,
@@ -7564,6 +7564,40 @@ from datetime import datetime, time
 
 
 
+def montant_ca_demande_liste(demande):
+    """CA contractuel ou estimÃ© affichÃ© pour une demande dans la liste."""
+    campagne = demande.campagne if demande.campagne_id else None
+    if campagne:
+        factures = list(campagne.factures_clients.all())
+        if factures:
+            return sum((facture.montant for facture in factures), Decimal('0.00'))
+
+    configuration = demande.configuration_ecran or {}
+    if configuration:
+        if demande.campagne_id:
+            return campagne.montant_total() + campagne.montant_total_affichage() + campagne.montant_total_impression()
+        mode = configuration.get('mode_chiffre_affaires')
+        if mode == 'cible':
+            montant = configuration.get('prix_global') or configuration.get('chiffre_affaires_cible')
+        else:
+            montant = configuration.get('chiffre_affaires_estime')
+            if montant in (None, '') and configuration.get('prix_unitaire_spot') not in (None, ''):
+                montant = Decimal(str(configuration['prix_unitaire_spot'])) * Decimal(str(configuration.get('nombre_spots') or 0))
+        return Decimal(str(montant)) if montant not in (None, '') else None
+
+    if demande.reservation_id and demande.reservation.statut != STATUT_ANNULEE:
+        montant = demande.reservation.montant_total()
+        return montant if montant > 0 else None
+    exploitation = getattr(demande, 'exploitation', None)
+    if exploitation:
+        campagnes = list(exploitation.campagnes.exclude(statut=Campagne.STATUT_ANNULEE))
+        if campagnes:
+            montant = recap_tarification_dossier(demande, campagnes)['total_estimatif']
+            return montant if montant > 0 else None
+    montant = recap_tarification_demande(demande)['total_estimatif']
+    return montant if montant > 0 else None
+
+
 class DemandesListView(LoginRequiredMixin, SortableListMixin, View):
     """Liste des demandes de réservation à traiter par le gestionnaire."""
     template_name = 'campaigns/demandes_liste.html'
@@ -7582,7 +7616,8 @@ class DemandesListView(LoginRequiredMixin, SortableListMixin, View):
         statut = request.GET.get('statut', '')
         qs = (
             DemandeReservation.objects
-            .select_related('client', 'reservation', 'traite_par')
+            .select_related('client', 'reservation', 'traite_par', 'campagne', 'exploitation')
+            .prefetch_related('faces_souhaitees__support', 'campagne__factures_clients')
         )
 
         if statut:
@@ -7599,8 +7634,12 @@ class DemandesListView(LoginRequiredMixin, SortableListMixin, View):
             'refusee':  DemandeReservation.objects.filter(statut=DemandeReservation.STATUT_REFUSEE).count(),
         }
 
+        demandes = list(qs)
+        for demande in demandes:
+            demande.ca_liste = montant_ca_demande_liste(demande)
+
         context = {
-            'demandes': qs,
+            'demandes': demandes,
             'statut_actif': statut,
             'compteurs': compteurs,
         }

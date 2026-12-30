@@ -819,7 +819,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
     @classmethod
     def _build_parc_analytics(
         cls, format_category_stats, format_categories_codes, ville_active, today,
-        faces_occupees_ids, faces_reservees_ids,
+        faces_occupees_ids, faces_reservees_ids, include_occupant_client=False,
     ):
         """Indicateurs détaillés par catégorie au format du tableau de bord de démonstration."""
         year_start = date(today.year, 1, 1)
@@ -860,6 +860,50 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             faces_qs = faces_qs.filter(support__ville__iexact=ville_active)
         faces = list(faces_qs)
         face_ids = [face.pk for face in faces]
+        occupants_by_face = {}
+        if include_occupant_client and face_ids:
+            occupant_rows = LigneCampagne.objects.filter(
+                face_id__in=face_ids,
+            ).filter(
+                Q(
+                    campagne__statut__in=[
+                        Campagne.STATUT_EN_COURS,
+                        Campagne.STATUT_A_VENIR,
+                    ],
+                    campagne__date_debut__lte=today,
+                    campagne__date_fin__gte=today,
+                )
+                | Q(
+                    campagne__statut=Campagne.STATUT_EN_PAUSE,
+                    campagne__date_debut__lte=today,
+                    campagne__date_mise_en_pause__lte=today,
+                )
+            ).values_list(
+                'face_id', 'campagne__client__nom',
+            ).order_by('face_id', 'campagne__client__nom').distinct()
+            client_names_by_face = {}
+            for face_id, client_name in occupant_rows:
+                if client_name:
+                    client_names_by_face.setdefault(face_id, set()).add(client_name)
+            today_start = timezone.make_aware(datetime.combine(today, time.min))
+            tomorrow_start = timezone.make_aware(
+                datetime.combine(today + timedelta(days=1), time.min)
+            )
+            reservation_rows = ReservationLigne.objects.filter(
+                face_id__in=face_ids,
+                reservation__date_debut__lt=tomorrow_start,
+                reservation__date_fin__gte=today_start,
+                reservation__statut=STATUT_CONFIRMEE,
+            ).values_list(
+                'face_id', 'reservation__client__nom',
+            ).order_by('face_id', 'reservation__client__nom').distinct()
+            for face_id, client_name in reservation_rows:
+                if client_name:
+                    client_names_by_face.setdefault(face_id, set()).add(client_name)
+            occupants_by_face = {
+                face_id: ' · '.join(sorted(client_names, key=str.casefold))
+                for face_id, client_names in client_names_by_face.items()
+            }
 
         statuts_campagne = [
             Campagne.STATUT_EN_COURS,
@@ -962,6 +1006,9 @@ class DashboardView(LoginRequiredMixin, TemplateView):
                 'format_code': support.format,
                 'format': (fmt.dimensions if fmt else '') or support.format or '',
                 'statut': statut,
+                'client_occupe': (
+                    occupants_by_face.get(fid, '') if statut == 'occupee' else ''
+                ),
                 'jours': jours_realises,
                 'jours_secures': jours_secures,
                 'taux': round(jours_realises / elapsed_days * 100, 1),
@@ -2259,6 +2306,9 @@ class DashboardView(LoginRequiredMixin, TemplateView):
         parc_categories, parc_meta = self._build_parc_analytics(
             format_category_stats, format_categories_codes, ville_active, today,
             faces_occupees_ids, faces_reservees_ids,
+            include_occupant_client=bool(
+                getattr(self.request.user, 'is_staff_regie_role', False)
+            ),
         )
         parc_meta['lecture_seule'] = bool(
             getattr(self.request.user, 'is_technicien', False)

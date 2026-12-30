@@ -22,6 +22,7 @@ from campaigns.models import (
     PackageEcran,
     Reservation,
     ReservationLigne,
+    STATUT_CONFIRMEE,
 )
 from campaigns.views import DashboardView
 from inventory.models import (
@@ -163,6 +164,103 @@ class LedDashboardDataTests(TestCase):
         self.assertEqual(category['nb_supports_occupe'], 1)
         self.assertContains(response, '3 <small>faces</small> / 2 <small>supports</small>')
         self.assertContains(response, '2 <small>faces</small> / 1 <small>supports</small>')
+
+    def test_occupied_face_displays_client_only_to_regie_staff(self):
+        client_obj = Client.objects.create(
+            nom='Client face occupée',
+            telephone='00000000',
+            email='occupied-face-client@example.com',
+        )
+        format_support = FormatSupport.objects.create(
+            code='OCCUPIED-CLIENT-12',
+            categorie='12m²',
+            dimensions='4m × 3m',
+        )
+        support = Support.objects.create(
+            code='OCCUPIED-CLIENT-A',
+            nom='Support client occupé',
+            type_support=Support.TYPE_PANNEAU,
+            format=format_support.code,
+            latitude=12.34,
+            longitude=-1.52,
+            ville='Ouagadougou',
+        )
+        face = FacePanneau.objects.create(support=support, label='A')
+        reservation_face = FacePanneau.objects.create(support=support, label='B')
+        today = timezone.localdate()
+        campaign = Campagne.objects.create(
+            client=client_obj,
+            nom='Campagne face occupée',
+            date_debut=today,
+            date_fin=today,
+            statut=Campagne.STATUT_EN_COURS,
+        )
+        LigneCampagne.objects.create(campagne=campaign, face=face)
+        reservation_client = Client.objects.create(
+            nom='Client réservation active',
+            telephone='00000001',
+            email='active-reservation-occupied-face@example.com',
+        )
+        now = timezone.now()
+        reservation = Reservation.objects.create(
+            client=reservation_client,
+            nom='Réservation face occupée',
+            date_debut=now - datetime.timedelta(days=1),
+            date_fin=now + datetime.timedelta(days=1),
+            statut=STATUT_CONFIRMEE,
+        )
+        ReservationLigne.objects.create(
+            reservation=reservation,
+            support=support,
+            face=reservation_face,
+        )
+
+        staff_user = get_user_model().objects.create_user(
+            username='occupied-face-dashboard-staff',
+            password='test-password',
+            role='staff',
+        )
+        self.client.force_login(staff_user)
+        cache.clear()
+        staff_response = self.client.get(
+            reverse('dashboard'),
+            {'ville': 'Ouagadougou'},
+        )
+        self.assertEqual(staff_response.status_code, 200)
+        staff_face = next(
+            row
+            for category in staff_response.context['parc_categories']
+            for row in category['faces']
+            if row['id'] == face.pk
+        )
+        self.assertEqual(staff_face['client_occupe'], client_obj.nom)
+        staff_reservation_face = next(
+            row
+            for category in staff_response.context['parc_categories']
+            for row in category['faces']
+            if row['id'] == reservation_face.pk
+        )
+        self.assertEqual(staff_reservation_face['client_occupe'], reservation_client.nom)
+
+        client_user = get_user_model().objects.create_user(
+            username='occupied-face-dashboard-client',
+            password='test-password',
+            role='client',
+        )
+        self.client.force_login(client_user)
+        cache.clear()
+        client_response = self.client.get(
+            reverse('dashboard'),
+            {'ville': 'Ouagadougou'},
+        )
+        self.assertEqual(client_response.status_code, 200)
+        client_face = next(
+            row
+            for category in client_response.context['parc_categories']
+            for row in category['faces']
+            if row['id'] == face.pk
+        )
+        self.assertEqual(client_face['client_occupe'], '')
 
     def test_dashboard_counts_confirmed_active_reservations_as_occupied(self):
         client = Client.objects.create(

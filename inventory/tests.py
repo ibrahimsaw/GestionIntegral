@@ -16,7 +16,14 @@ from django.utils import timezone
 from unittest.mock import patch
 
 from campaigns.forms import LigneCampagneForm
-from campaigns.models import Campagne, Client, LigneCampagne
+from campaigns.models import (
+    Campagne,
+    Client,
+    LigneCampagne,
+    Reservation,
+    ReservationLigne,
+    STATUT_CONFIRMEE,
+)
 from accounts.models import AuditLog
 from inventory.forms import (
     EcranNumeriqueForm,
@@ -547,6 +554,47 @@ class EcranAnnualObjectiveManagementTests(TestCase):
             response.context['ecran_stats'],
         )
         self.assertContains(response, 'Objectifs annuels')
+
+
+class SupportDetailReservationDisplayTests(TestCase):
+    def test_support_detail_shows_reserving_client(self):
+        support = Support.objects.create(
+            code='SUPPORT-RESERVATION-CLIENT',
+            nom='Support avec réservation',
+            type_support=Support.TYPE_PANNEAU,
+            latitude=12.34,
+            longitude=-1.52,
+        )
+        face = FacePanneau.objects.create(support=support, label='A')
+        client = Client.objects.create(
+            nom='Client réservation support',
+            telephone='00000000',
+            email='support-reservation-client@example.com',
+        )
+        now = timezone.now()
+        reservation = Reservation.objects.create(
+            client=client,
+            nom='Réservation panneau test',
+            date_debut=now - datetime.timedelta(days=1),
+            date_fin=now + datetime.timedelta(days=1),
+            statut=STATUT_CONFIRMEE,
+        )
+        ReservationLigne.objects.create(
+            reservation=reservation,
+            support=support,
+            face=face,
+        )
+        staff = get_user_model().objects.create_user(
+            username='support-reservation-staff',
+            password='test-password',
+            role='staff',
+        )
+        self.client.force_login(staff)
+
+        response = self.client.get(reverse('support_detail', args=[support.uuid]))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, client.nom)
 
 
 class PanelOccupancyRateTests(TestCase):

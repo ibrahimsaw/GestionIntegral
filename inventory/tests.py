@@ -596,7 +596,6 @@ class SupportDetailReservationDisplayTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, client.nom)
 
-
 class PanelOccupancyRateTests(TestCase):
     def test_panel_detail_shows_current_and_annual_occupancy_rates(self):
         today = timezone.localdate()

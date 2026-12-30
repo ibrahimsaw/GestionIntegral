@@ -2476,8 +2476,7 @@
 
     function occupiedFaceLabel(faceId) {
       const info = datesOk && REQUIRE_CATEGORY ? facesInfo[String(faceId)]?.info : '';
-      const label = datesOk ? 'Occupé' : 'Occupé';
-      return info && info !== label ? `${label} · ${escHtml(info)}` : label;
+      return info || 'Occupé';
     }
 
     function renderMarkers(features) {
@@ -3279,7 +3278,7 @@
         const canToggle = statut === 'libre' || inPanier;
         const cls = inPanier ? 'selected' : statut;
         const icon = inPanier ? 'bi-dash-circle-fill' : (canToggle ? 'bi-plus-circle' : 'bi-lock-fill');
-        const badge = inPanier ? '' : statut === 'occupe' ? 'Occupé' : 'Disponible';
+        const badge = inPanier ? '' : statut === 'occupe' ? occupiedFaceLabel(key) : 'Disponible';
         const disabled = (!canToggle && !inPanier) ? 'disabled' : '';
         const onclick = (canToggle || inPanier)
           ? `onclick="toggleFace('${key}','${escQ(p.code)}','${face.label}','${escQ(p.quartier||p.ville||'')}','${p.id}','${escQ(p.format||'')}','${escQ(p.format_display||p.format||'')}','${escQ(p.categorie||'Autres')}','${escQ(p.ville||'')}');renderListe()"`
@@ -3289,7 +3288,7 @@
         return `<div class="face-row">
           <button class="face-btn ${cls}" aria-pressed="${inPanier}" ${disabled} ${onclick}>
             <span class="fb-left"><i class="bi ${icon}"></i> ${face.label}</span>
-            ${badge ? '<span class="fb-badge">' + badge + '</span>' : ''}
+            ${badge ? '<span class="fb-badge">' + escapeAvailabilityText(badge) + '</span>' : ''}
           </button>
           ${photoTrigger}
         </div>`;

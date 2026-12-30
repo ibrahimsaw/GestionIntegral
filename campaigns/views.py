@@ -8921,13 +8921,13 @@ class DemandeDetailView(LoginRequiredMixin, View):
         faces_souhaitees_triees = sorted(
             demande.faces_souhaitees.all(),
             key=lambda face: (
-                cle_code_support(face.support.code),
+                cle_code_naturelle(face.support.code),
                 cle_code_naturelle(face.label),
             ),
         )
         supports_souhaites_tries = sorted(
             demande.supports_souhaites.all(),
-            key=lambda support: cle_code_support(support.code),
+            key=lambda support: cle_code_naturelle(support.code),
         )
         context = {
             'demande': demande,

@@ -613,24 +613,18 @@ class DemandeCreationViewTests(TestCase):
         return self.client.post(reverse('demande_creation_etape2'), {})
 
     def test_demand_detail_sorts_requested_faces_and_screens_by_code(self):
-        support_10 = Support.objects.create(
-            code='SORT-010',
-            nom='Panneau 10',
-            type_support=Support.TYPE_PANNEAU,
-            latitude=12.34,
-            longitude=-1.52,
-            ville='Ouagadougou',
-        )
-        support_2 = Support.objects.create(
-            code='SORT-002',
-            nom='Panneau 2',
-            type_support=Support.TYPE_PANNEAU,
-            latitude=12.35,
-            longitude=-1.53,
-            ville='Ouagadougou',
-        )
-        face_10 = FacePanneau.objects.create(support=support_10, label='A')
-        face_2 = FacePanneau.objects.create(support=support_2, label='A')
+        face_codes = ['OUA-013', 'BOB-019', 'OUA-008', 'BOB-014', 'BOB-021', 'OUA-024']
+        faces = {}
+        for code in face_codes:
+            support = Support.objects.create(
+                code=code,
+                nom=f'Panneau {code}',
+                type_support=Support.TYPE_PANNEAU,
+                latitude=12.34,
+                longitude=-1.52,
+                ville='Ouagadougou',
+            )
+            faces[code] = FacePanneau.objects.create(support=support, label='A')
         screen_10 = Support.objects.create(
             code='SCREEN-010',
             nom='Écran 10',
@@ -656,7 +650,7 @@ class DemandeCreationViewTests(TestCase):
             date_fin_souhaitee=self.end,
             statut=DemandeReservation.STATUT_EN_COURS,
         )
-        demande.faces_souhaitees.add(face_10, face_2)
+        demande.faces_souhaitees.add(*(faces[code] for code in face_codes))
         demande.supports_souhaites.add(screen_10, screen_2)
 
         response = self.client.get(
@@ -665,16 +659,20 @@ class DemandeCreationViewTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
+        codes_ordonnes = ['BOB-014', 'BOB-019', 'BOB-021', 'OUA-008', 'OUA-013', 'OUA-024']
         self.assertEqual(
             [face.support.code for face, _, _ in response.context['faces_chiffrees']],
-            ['SORT-002', 'SORT-010'],
+            codes_ordonnes,
         )
         self.assertEqual(
             [support.code for support in response.context['supports_souhaites_tries']],
             ['SCREEN-002', 'SCREEN-010'],
         )
         content = response.content.decode()
-        self.assertLess(content.index('SORT-002'), content.index('SORT-010'))
+        self.assertEqual(
+            [content.index(code) for code in codes_ordonnes],
+            sorted(content.index(code) for code in codes_ordonnes),
+        )
         self.assertLess(content.index('SCREEN-002'), content.index('SCREEN-010'))
 
     def test_staff_can_create_or_edit_a_request_with_past_dates(self):

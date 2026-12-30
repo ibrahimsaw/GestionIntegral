@@ -8918,8 +8918,21 @@ class DemandeDetailView(LoginRequiredMixin, View):
         if request.user.is_staff_regie_role and (dossier := getattr(demande, 'exploitation', None)):
             return redirect('exploitation_detail', pk=dossier.pk)
 
+        faces_souhaitees_triees = sorted(
+            demande.faces_souhaitees.all(),
+            key=lambda face: (
+                cle_code_support(face.support.code),
+                cle_code_naturelle(face.label),
+            ),
+        )
+        supports_souhaites_tries = sorted(
+            demande.supports_souhaites.all(),
+            key=lambda support: cle_code_support(support.code),
+        )
         context = {
             'demande': demande,
+            'faces_souhaitees_triees': faces_souhaitees_triees,
+            'supports_souhaites_tries': supports_souhaites_tries,
             'faces_indisponibles': demande.ids_faces_indisponibles(),
             'statut_validation_confreres': statut_validation_confreres(demande),
             'confreres_lignes': lignes_recap_confreres(demande.panneaux_confreres, demande.tarifs_pour_transfert),

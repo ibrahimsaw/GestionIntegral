@@ -642,6 +642,7 @@ class DemandeCreationViewTests(TestCase):
             tarif_mensuel_demande=False,
         )
         source.faces_souhaitees.add(self.face)
+        source.visuels.create(nom='visuel-source.png', contenu=b'visuel source')
         snapshot = {
             'dates': (source.date_debut_souhaitee, source.date_fin_souhaitee),
             'projet': (source.nom_campagne, source.message),
@@ -681,6 +682,7 @@ class DemandeCreationViewTests(TestCase):
         self.assertEqual(reconduction.context['form'].initial['date_debut'], self.start.isoformat())
         self.assertEqual(reconduction.context['nom_campagne'], source.nom_campagne)
         self.assertEqual(reconduction.context['message'], source.message)
+        self.assertEqual([visuel['nom'] for visuel in reconduction.context['visuels_demande']], ['visuel-source.png'])
         session = self.client.session
         self.assertEqual(session['gestion_demande_prix_faces'], source.prix_faces_par_format)
         self.assertEqual(session['gestion_demande_remises_faces'], source.remises_faces_par_format)
@@ -710,6 +712,8 @@ class DemandeCreationViewTests(TestCase):
         self.assertEqual(copie.remises_faces_par_format, source.remises_faces_par_format)
         self.assertEqual(copie.frais_faces_par_format, source.frais_faces_par_format)
         self.assertEqual(copie.tarif_mensuel_demande, source.tarif_mensuel_demande)
+        self.assertEqual(copie.visuels.get().contenu, b'visuel source')
+        self.assertEqual(source.visuels.count(), 1)
         source.refresh_from_db()
         self.assertEqual((source.date_debut_souhaitee, source.date_fin_souhaitee), snapshot['dates'])
         self.assertEqual((source.nom_campagne, source.message), snapshot['projet'])

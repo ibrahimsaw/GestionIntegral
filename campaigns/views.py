@@ -8132,6 +8132,15 @@ class DemandeCreationView(StaffDemandeWizardBase):
                 }
                 request.session[self.session_frais_format_key] = source.frais_faces_par_format
                 request.session[self.session_tarif_mensuel_key] = source.tarif_mensuel_demande
+                visuels_source = DemandeVisuel.sans_doublons(source.visuels.all()).order_by('pk')[:5]
+                visuels_copies = DemandeVisuel.objects.bulk_create([
+                    DemandeVisuel(nom=visuel.nom, contenu=visuel.contenu)
+                    for visuel in visuels_source
+                ])
+                if visuels_copies:
+                    request.session[self.session_visuels_key] = [
+                        visuel.pk for visuel in visuels_copies
+                    ]
             return redirect('demande_creation')
 
         if request.session.get(self.session_edit_key) and request.GET.get('edit') != '1':

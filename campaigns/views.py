@@ -1098,7 +1098,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
                     1,
                 )
                 for i in range(12)
-            ]
+            ] 
 
         month_labels = [
             'Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin',

@@ -99,7 +99,7 @@ with transaction.atomic():
     demande.prix_faces_par_format = prix
     demande.frais_faces_par_format = frais
     demande.faces_souhaitees.set(all_faces)
-    demande.supports_souhaites.set({face.support_id for face in all_faces})
+    demande.supports_souhaites.clear()
     demande.save()
 
     reservation.date_debut = timezone.make_aware(datetime.combine(DATE_DEBUT, dt_time.min))

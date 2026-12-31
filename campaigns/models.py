@@ -998,20 +998,6 @@ class DemandeReservation(models.Model):
         blank=True,
         verbose_name="Message libre",
     )
-    date_debut_blocage = models.DateField(
-        null=True,
-        blank=True,
-        verbose_name="Début du blocage temporaire",
-        help_text="Date à partir de laquelle la demande bloque les faces sélectionnées.",
-    )
-    date_fin_blocage = models.DateField(
-        null=True,
-        blank=True,
-        verbose_name="Fin du blocage temporaire",
-        help_text="Date jusqu'à laquelle les faces restent bloquées avant relance/validation.",
-    )
-    expiration_blocage = models.DateTimeField(null=True, blank=True)
-
     # ── Traitement staff ──────────────────────────────────────────────────────
     statut = models.CharField(
         max_length=20,
@@ -1186,14 +1172,6 @@ class DemandeReservation(models.Model):
                     _("La durée souhaitée ne peut pas dépasser 1 an.")
                 )
 
-        if self.date_debut_blocage and self.date_fin_blocage:
-            if self.date_fin_blocage < self.date_debut_blocage:
-                raise ValidationError({
-                    'date_fin_blocage': _(
-                        "La date de fin du blocage ne peut pas être avant la date de début."
-                    )
-                })
-
         # ── NOUVEAU : référence obligatoire si "client existant" ────────────
         if self.type_client == self.TYPE_CLIENT_EXISTANT and not self.reference_client_saisie.strip():
             raise ValidationError({
@@ -1367,58 +1345,6 @@ class DemandeReservation(models.Model):
         ])
         if changement:
             self._enregistrer_evenement(user, 'Demande refusée')
-
-    @classmethod
-    def blocages_sur_periode(cls, debut, fin):
-        maintenant = timezone.now()
-        aujourd_hui = timezone.localdate(maintenant)
-        return cls.objects.filter(
-            Q(expiration_blocage__gt=maintenant)
-            | Q(expiration_blocage__isnull=True, date_fin_blocage__gt=aujourd_hui),
-            statut__in=[cls.STATUT_BROUILLON, cls.STATUT_NOUVELLE, cls.STATUT_EN_COURS],
-            date_debut_blocage__lte=aujourd_hui,
-            date_debut_souhaitee__lte=fin,
-            date_fin_souhaitee__gte=debut,
-        )
-
-    def prolonger_blocage(self, jours):
-        """Ajoute des jours au blocage actif ou démarre un nouveau blocage."""
-        maintenant = timezone.now()
-        aujourd_hui = timezone.localdate(maintenant)
-        expiration = self.echeance_blocage
-        if not expiration or expiration <= maintenant or not self.date_debut_blocage or self.date_debut_blocage > aujourd_hui:
-            self.date_debut_blocage = aujourd_hui
-            expiration = maintenant
-        self.expiration_blocage = expiration + datetime.timedelta(days=max(1, int(jours)))
-        self.date_fin_blocage = timezone.localdate(self.expiration_blocage)
-        return self.date_fin_blocage
-
-    def is_hold_active_on(self, target_date=None):
-        """Vrai si les faces de cette demande sont encore bloquées à la date donnée."""
-        if not self.date_debut_blocage or not self.date_fin_blocage:
-            return False
-        if target_date is None:
-            maintenant = timezone.now()
-            return self.date_debut_blocage <= timezone.localdate(maintenant) and self.echeance_blocage > maintenant
-        if self.expiration_blocage:
-            fin = timezone.localtime(self.expiration_blocage)
-            if fin.time() != datetime.time.min:
-                return self.date_debut_blocage <= target_date <= fin.date()
-        return self.date_debut_blocage <= target_date < self.date_fin_blocage
-
-    @property
-    def echeance_blocage(self):
-        if self.expiration_blocage:
-            return self.expiration_blocage
-        if self.date_fin_blocage:
-            return timezone.make_aware(datetime.datetime.combine(self.date_fin_blocage, datetime.time.min))
-        return None
-
-    @property
-    def jours_blocage_restants(self):
-        if not self.is_hold_active_on():
-            return 0
-        return math.ceil(max(0, (self.echeance_blocage - timezone.now()).total_seconds()) / 86400)
 
     def get_resume_emplacements(self) -> str:
         """

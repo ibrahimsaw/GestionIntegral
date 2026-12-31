@@ -1409,11 +1409,8 @@ class SupportListView(TechnicienStaffRequiredMixin, ClientSidePaginationMixin, S
             if support_id and type_support != Support.TYPE_PANNEAU:
                 reserves.add(support_id)
 
-        blocages = DemandeReservation.blocages_sur_periode(jour, jour).filter(
-            faces_souhaitees__isnull=False,
-        ).values('faces_souhaitees')
         libres = set(FacePanneau.objects.exclude(pk__in=campagnes.exclude(face_id=None).values('face_id'))
-                    .exclude(pk__in=blocages).values_list('support_id', flat=True).distinct())
+                    .values_list('support_id', flat=True).distinct())
         return occupes, reserves, libres, faces_occupees, faces_reservees
 
     def get_context_data(self, **kwargs):

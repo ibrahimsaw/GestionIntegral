@@ -32,7 +32,6 @@ class Etape1Form(forms.Form):
         self.exclude_reservation_ids = kwargs.pop('exclude_reservation_ids', ())
         self.exclude_campagne_ids = kwargs.pop('exclude_campagne_ids', ())
         self.locations_only = kwargs.pop('locations_only', False)
-        self.show_occupant = kwargs.pop('show_occupant', False)
         self.has_external_panel = kwargs.pop('has_external_panel', False)
         super().__init__(*args, **kwargs)
 
@@ -100,7 +99,11 @@ class Etape1Form(forms.Form):
         if len(faces) != len(set(faces_ids)):
             raise forms.ValidationError("Une ou plusieurs faces sélectionnées sont introuvables.")
 
-        supports = list(Support.objects.filter(pk__in=supports_ids, actif=True))
+        supports = list(Support.objects.filter(
+            pk__in=supports_ids,
+            actif=True,
+            type_support=Support.TYPE_ECRAN,
+        ))
         if len(supports) != len(set(supports_ids)):
             raise forms.ValidationError("Un ou plusieurs écrans sélectionnés sont introuvables.")
 
@@ -117,24 +120,6 @@ class Etape1Form(forms.Form):
                 ):
                     continue
                 detail = f"{face.support.code} Face {face.label}"
-                if self.show_occupant:
-                    demandes_occupantes = DemandeReservation.blocages_sur_periode(
-                        date_debut, date_fin,
-                    ).filter(faces_souhaitees=face)
-                    if self.exclude_demande_id:
-                        demandes_occupantes = demandes_occupantes.exclude(
-                            pk=self.exclude_demande_id,
-                        )
-                    demande = demandes_occupantes.order_by(
-                        'date_debut_souhaitee', 'pk',
-                    ).first()
-                    if demande:
-                        detail += (
-                            f" — Demande {demande.reference} · "
-                            f"{demande.societe or 'Blocage temporaire'} · "
-                            f"du {demande.date_debut_souhaitee:%d/%m/%Y} "
-                            f"au {demande.date_fin_souhaitee:%d/%m/%Y}"
-                        )
                 indisponibles.append(detail)
             if indisponibles:
                 if self.is_edit_mode:
@@ -373,7 +358,11 @@ class ReserverUniquForm(forms.Form):
         )
         if len(faces) != len(set(faces_ids)):
             raise forms.ValidationError("Une ou plusieurs faces sélectionnées sont introuvables.")
-        supports = list(Support.objects.filter(pk__in=supports_ids, actif=True))
+        supports = list(Support.objects.filter(
+            pk__in=supports_ids,
+            actif=True,
+            type_support=Support.TYPE_ECRAN,
+        ))
         if len(supports) != len(set(supports_ids)):
             raise forms.ValidationError("Un ou plusieurs écrans sélectionnés sont introuvables.")
         if date_debut and date_fin and not self.errors:

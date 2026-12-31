@@ -459,9 +459,6 @@ class CampagneForm(forms.ModelForm):
             reservation__date_debut__date__lte=date_fin,
             reservation__date_fin__date__gte=date_debut,
         )
-        demandes_en_conflit = DemandeReservation.blocages_sur_periode(date_debut, date_fin).filter(
-            faces_souhaitees=OuterRef('pk'),
-        )
         faces_disponibles = (
             FacePanneau.objects
             .filter(
@@ -473,12 +470,10 @@ class CampagneForm(forms.ModelForm):
             .annotate(
                 _campagne_en_conflit=Exists(campagnes_en_conflit),
                 _reservation_en_conflit=Exists(reservations_en_conflit),
-                _demande_en_conflit=Exists(demandes_en_conflit),
             )
             .filter(
                 _campagne_en_conflit=False,
                 _reservation_en_conflit=False,
-                _demande_en_conflit=False,
             )
             .select_related('support')
         )

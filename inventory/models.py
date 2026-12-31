@@ -1076,7 +1076,7 @@ class FacePanneau(models.Model):
 
     def is_disponible(self, date_debut=None, date_fin=None, exclude_demande_id=None):
         """Vérifie si la face est libre sur une période donnée."""
-        from campaigns.models import DemandeReservation, LigneCampagne
+        from campaigns.models import LigneCampagne
         from django.utils import timezone
 
         if self.support.etat == ETAT_DEPLACEMENT:
@@ -1090,14 +1090,6 @@ class FacePanneau(models.Model):
             date_debut = date_debut.date()
         if hasattr(date_fin, 'date'):
             date_fin = date_fin.date()
-        qs = DemandeReservation.blocages_sur_periode(date_debut, date_fin).filter(faces_souhaitees=self)
-        if exclude_demande_id is not None:
-            qs = qs.exclude(pk=exclude_demande_id)
-        blocage_actif = qs.exists()
-
-        if blocage_actif:
-            return False
-
         return not LigneCampagne.objects.filter(
             face=self,
         ).filter(
@@ -1121,7 +1113,7 @@ class FacePanneau(models.Model):
         exclude_campagne_ids=None,
     ):
         """Vérifie si la face est libre sur une période donnée (campagnes + réservations)."""
-        from campaigns.models import DemandeReservation, LigneCampagne, ReservationLigne
+        from campaigns.models import LigneCampagne, ReservationLigne
         from datetime import datetime, time, timedelta
         from django.utils import timezone
 
@@ -1145,11 +1137,6 @@ class FacePanneau(models.Model):
             timezone.get_current_timezone(),
         )
  
-        qs = DemandeReservation.blocages_sur_periode(date_debut, date_fin).filter(faces_souhaitees=self)
-        if exclude_demande_id is not None:
-            qs = qs.exclude(pk=exclude_demande_id)
-        blocage_actif = qs.exists()
-
         # 1. Vérification via les LigneCampagne (campagnes actives/à venir)
         campagnes = LigneCampagne.objects.filter(face=self).filter(
             Q(
@@ -1183,7 +1170,7 @@ class FacePanneau(models.Model):
             reservations = reservations.exclude(reservation_id__in=exclude_reservation_ids)
         occupee_reservation = reservations.exists()
  
-        return not blocage_actif and not occupee_campagne and not occupee_reservation
+        return not occupee_campagne and not occupee_reservation
  
     def get_campagne_active(self):
         from campaigns.models import LigneCampagne

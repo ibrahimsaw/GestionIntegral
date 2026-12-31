@@ -234,17 +234,11 @@
                 <a href="{% url 'campagne_create' %}?demande={{ demande.uuid }}" class="dr-btn dr-btn-back">
                   <i class="bi bi-megaphone"></i>Examiner et créer la campagne
                 </a>
-              {% elif statut_validation_confreres == 'attente' %}
-                <div class="dr-warn"><i class="bi bi-exclamation-triangle-fill"></i><span>En attente de la confirmation de tous les confrères.</span></div>
-              {% elif statut_validation_confreres == 'refuse' %}
-                <div class="dr-warn"><i class="bi bi-exclamation-triangle-fill"></i><span>Un confrère a refusé la demande. Modifiez la sélection avant de continuer.</span></div>
-              {% elif statut_validation_confreres == 'manuel' %}
-                <div class="dr-warn"><i class="bi bi-exclamation-triangle-fill"></i><span>Les supports saisis manuellement doivent être traités auprès du confrère.</span></div>
               {% elif demande.supports_souhaites.exists %}
                 <div class="dr-warn"><i class="bi bi-exclamation-triangle-fill"></i><span>Cette demande comprend un écran numérique. Son traitement doit être fait manuellement.</span></div>
               {% else %}
-                {% if statut_validation_confreres == 'confirme' %}
-                <p class="text-success mb-2"><i class="bi bi-check-circle"></i> Disponibilité confirmée pour les supports confrères.</p>
+                {% if demande.panneaux_confreres %}
+                <p class="small text-body-secondary mb-2">La réponse du fournisseur n’est pas requise ; la disponibilité reste vérifiée contre les réservations et campagnes.</p>
                 {% endif %}
                 <a href="{% url 'campagne_create' %}?demande={{ demande.uuid }}" class="dr-btn dr-btn-back">
                   <i class="bi bi-megaphone"></i>Créer une campagne
@@ -280,7 +274,7 @@
           <a href="{% url 'reservation_detail_direct' pk=demande.reservation.pk %}" class="dr-btn dr-btn-back dr-btn-sm">
             <i class="bi bi-arrow-up-right-square"></i>Voir la réservation {{ demande.reservation.reference }}
           </a>
-          {% if statut_validation_confreres == 'confirme' and not demande.campagne_id and demande.statut == 'validee' and user.is_staff_regie_role %}
+          {% if not demande.campagne_id and demande.statut == 'validee' and user.is_staff_regie_role %}
           <a href="{% url 'campagne_create' %}?demande={{ demande.uuid }}" class="dr-btn dr-btn-back dr-btn-sm">
             <i class="bi bi-megaphone"></i>Créer une campagne
           </a>
@@ -293,40 +287,6 @@
           {% endif %}
         {% endif %}
       </section>
-
-      {% if user.is_staff_regie_role and not demande.configuration_ecran and demande.statut != 'validee' and demande.statut != 'refusee' %}
-      <section class="dr-panel" id="blocage-temporaire">
-        <div class="dr-panel-head">
-          <div class="dr-panel-heading">
-            <span class="dr-panel-icon"><i class="bi bi-shield-lock"></i></span>
-            <div>
-              <h2 class="dr-panel-title">Blocage temporaire</h2>
-            </div>
-          </div>
-        </div>
-        <div class="dr-panel-body">
-          <div class="dr-line"><span>Début du blocage</span><strong>{{ demande.date_debut_blocage|date:"d/m/Y"|default:"—" }}</strong></div>
-          <div class="dr-line"><span>Fin du blocage</span><strong>{% if demande.expiration_blocage %}{{ demande.expiration_blocage|date:"d/m/Y à H:i" }}{% else %}{{ demande.date_fin_blocage|date:"d/m/Y"|default:"—" }}{% endif %}</strong></div>
-          {% with jours=demande.jours_blocage_restants expiration=demande.echeance_blocage %}
-          <div class="dr-line">
-            <span>Temps restant</span>
-            <strong class="dr-hold-countdown" id="dr-hold-countdown"{% if jours and expiration %} data-expiration="{{ expiration|date:'c' }}"{% endif %}>{{ jours }} jour{{ jours|pluralize }}</strong>
-          </div>
-          {% endwith %}
-          <form method="post" action="{% url 'demande_prolonger_blocage' demande.uuid %}">
-            {% csrf_token %}
-            <div class="dr-extend">
-              <button type="submit" name="jours" value="3" class="dr-btn dr-btn-back">+3 jours</button>
-              <button type="submit" name="jours" value="5" class="dr-btn dr-btn-back">+5 jours</button>
-              <button type="submit" name="jours" value="7" class="dr-btn dr-btn-back">+7 jours</button>
-              <button type="submit" name="action" value="lever" class="dr-btn dr-btn-danger" {% if not demande.date_debut_blocage %}disabled{% endif %}>
-                Lever le blocage
-              </button>
-            </div>
-          </form>
-        </div>
-      </section>
-      {% endif %}
 
       {% if reservations_client_periode %}
       <section class="dr-panel">
@@ -481,27 +441,6 @@
 {% endblock %}
 
 {% block extra_js %}
-<script>
-  (() => {
-    const compteur = document.getElementById('dr-hold-countdown');
-    if (!compteur?.dataset.expiration) return;
-    const expiration = Date.parse(compteur.dataset.expiration);
-
-    function actualiser() {
-      const minutesRestantes = Math.max(0, Math.ceil((expiration - Date.now()) / 60000));
-      const jours = Math.floor(minutesRestantes / 1440);
-      const heures = Math.floor(minutesRestantes % 1440 / 60);
-      const minutes = minutesRestantes % 60;
-      const unite = (valeur, nom) => `${valeur} ${nom}${valeur > 1 ? 's' : ''}`;
-      compteur.textContent = minutesRestantes
-        ? [unite(jours, 'jour'), unite(heures, 'heure'), unite(minutes, 'minute')].join(' ')
-        : '0 jour';
-      if (minutesRestantes) setTimeout(actualiser, 1000);
-    }
-
-    if (Number.isFinite(expiration)) actualiser();
-  })();
-</script>
 {% if share_url %}
 <script>
   document.getElementById('copy-demande-link').addEventListener('click', async function () {

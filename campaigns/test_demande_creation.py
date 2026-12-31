@@ -3,10 +3,10 @@ import json
 import re
 import uuid
 from decimal import Decimal
-from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client as TestClient, TestCase
 from django.urls import reverse
@@ -14,6 +14,7 @@ from django.utils import timezone
 
 from campaigns.forms import DemandeGestionContactForm
 from campaigns.tarification import cle_tarif_ville, coefficient_tarif_mensuel
+from campaigns.confrere_disponibilite import verifier_disponibilite_confreres
 from campaigns.models import (
     Campagne,
     Client,
@@ -25,10 +26,10 @@ from campaigns.models import (
 )
 from inventory.confrere_catalogue import ligne_support_confrere
 from inventory.models import Confrere, FacePanneau, FormatSupport, Support, SupportConfrere
-from portail.forms import Etape1Form
+from portail.forms import Etape1Form, ReserverUniquForm
 
 
-class DemandHoldTests(TestCase):
+class DemandAvailabilityTests(TestCase):
     def setUp(self):
         self.panel = Support.objects.create(
             code='HOLD-FACE-PANEL',
@@ -45,7 +46,52 @@ class DemandHoldTests(TestCase):
         self.start = datetime.date.today() + datetime.timedelta(days=12)
         self.end = self.start + datetime.timedelta(days=6)
 
-    def test_active_demand_hold_blocks_face_for_other_requests(self):
+    def test_panel_support_cannot_be_saved_as_digital_screen(self):
+        common_data = {
+            'faces_selectionnees': '[]',
+            'supports_selectionnees': json.dumps([self.panel.pk]),
+            'date_debut': self.start.isoformat(),
+            'date_fin': self.end.isoformat(),
+        }
+        forms = (
+            Etape1Form(data=common_data),
+            ReserverUniquForm(data={
+                **common_data,
+                'type_client': DemandeReservation.TYPE_CLIENT_NOUVEAU,
+            }),
+        )
+
+        for form in forms:
+            with self.subTest(form=form.__class__.__name__):
+                self.assertFalse(form.is_valid())
+                self.assertIn('écrans sélectionnés', form.non_field_errors()[0])
+
+        screen = Support.objects.create(
+            code='HOLD-FACE-SCREEN',
+            nom='Écran de validation',
+            type_support=Support.TYPE_ECRAN,
+            latitude=12.41,
+            longitude=-1.51,
+            ville='Ouagadougou',
+        )
+        screen_data = {
+            **common_data,
+            'supports_selectionnees': json.dumps([screen.pk]),
+            'type_client': DemandeReservation.TYPE_CLIENT_NOUVEAU,
+            'nom_contact': 'Prospect écran',
+            'societe': 'Société écran',
+            'email': 'screen@example.com',
+            'telephone': '70000002',
+        }
+        valid_forms = (
+            Etape1Form(data=screen_data),
+            ReserverUniquForm(data=screen_data),
+        )
+        for form in valid_forms:
+            with self.subTest(valid_form=form.__class__.__name__):
+                self.assertTrue(form.is_valid(), form.errors)
+
+    def test_pending_demand_does_not_block_face_for_other_requests(self):
         demande = DemandeReservation.objects.create(
             nom_contact='Prospect A',
             societe='Société A',
@@ -53,14 +99,11 @@ class DemandHoldTests(TestCase):
             telephone='70000000',
             date_debut_souhaitee=self.start,
             date_fin_souhaitee=self.end,
-            date_debut_blocage=timezone.localdate(),
-            date_fin_blocage=timezone.localdate() + datetime.timedelta(days=3),
             statut=DemandeReservation.STATUT_EN_COURS,
         )
         demande.faces_souhaitees.add(self.face)
 
-        self.assertTrue(demande.is_hold_active_on(demande.date_debut_blocage))
-        self.assertFalse(self.face.is_disponibles(self.start, self.end))
+        self.assertTrue(self.face.is_disponibles(self.start, self.end))
 
         form = Etape1Form(
             data={
@@ -69,42 +112,10 @@ class DemandHoldTests(TestCase):
                 'date_debut': self.start.isoformat(),
                 'date_fin': self.end.isoformat(),
             },
-            show_occupant=True,
         )
-        self.assertFalse(form.is_valid())
-        self.assertIn('plus disponibles', form.non_field_errors()[0])
-        self.assertIn(self.start.strftime('%d/%m/%Y'), form.non_field_errors()[0])
-        self.assertIn(self.end.strftime('%d/%m/%Y'), form.non_field_errors()[0])
-        public_form = Etape1Form(data={
-            'faces_selectionnees': json.dumps([self.face.pk]),
-            'supports_selectionnees': '[]',
-            'date_debut': self.start.isoformat(),
-            'date_fin': self.end.isoformat(),
-        })
-        self.assertFalse(public_form.is_valid())
-        self.assertNotIn(demande.societe, public_form.non_field_errors()[0])
+        self.assertTrue(form.is_valid(), form.errors)
 
-    def test_demand_hold_can_be_extended(self):
-        demande = DemandeReservation.objects.create(
-            nom_contact='Prospect B',
-            societe='Société B',
-            email='b@example.com',
-            telephone='70000001',
-            date_debut_souhaitee=self.start,
-            date_fin_souhaitee=self.end,
-            date_debut_blocage=timezone.localdate(),
-            date_fin_blocage=timezone.localdate() + datetime.timedelta(days=3),
-            statut=DemandeReservation.STATUT_EN_COURS,
-        )
-        demande.faces_souhaitees.add(self.face)
-
-        original_end = demande.date_fin_blocage
-        demande.prolonger_blocage(4)
-
-        self.assertGreater(demande.date_fin_blocage, original_end)
-        self.assertTrue(demande.is_hold_active_on(original_end + datetime.timedelta(days=1)))
-
-    def test_staff_can_enable_extend_and_release_hold_from_demand_detail(self):
+    def test_staff_demand_detail_has_no_temporary_hold_controls(self):
         staff = get_user_model().objects.create_user(
             username='hold-staff',
             password='test-password',
@@ -122,34 +133,12 @@ class DemandHoldTests(TestCase):
             statut=DemandeReservation.STATUT_EN_COURS,
         )
         demande.faces_souhaitees.add(self.face)
-        self.assertTrue(self.face.is_disponibles(self.start, self.end))
-        url = reverse('demande_prolonger_blocage', kwargs={'uuid': demande.uuid})
-        self.client.post(url, {'jours': '3'})
-        demande.refresh_from_db()
-        self.assertEqual(demande.date_debut_blocage, timezone.localdate())
-        self.assertEqual(demande.jours_blocage_restants, 3)
-        self.assertFalse(self.face.is_disponibles(self.start, self.end))
-        jour_suivant = self.end + datetime.timedelta(days=1)
-        self.assertTrue(self.face.is_disponibles(jour_suivant, jour_suivant))
-        original_end = demande.date_fin_blocage
+        response = self.client.get(reverse('demande_detail', kwargs={'uuid': demande.uuid}), follow=True)
 
-        response = self.client.post(url, {'jours': '5'}, follow=True)
-
-        demande.refresh_from_db()
         self.assertEqual(response.status_code, 200)
-        for jours in (3, 5, 7):
-            self.assertContains(response, f'+{jours} jours')
-        self.assertEqual(demande.date_fin_blocage, original_end + datetime.timedelta(days=5))
-        self.assertEqual(demande.jours_blocage_restants, 8)
-        with patch('campaigns.models.timezone.now', return_value=demande.expiration_blocage):
-            self.assertFalse(demande.is_hold_active_on())
-            self.assertEqual(demande.jours_blocage_restants, 0)
-        self.assertContains(response, '8 jours')
-        self.client.post(url, {'action': 'lever'})
-        demande.refresh_from_db()
-        self.assertIsNone(demande.date_fin_blocage)
-        self.assertEqual(demande.jours_blocage_restants, 0)
-        self.assertTrue(self.face.is_disponibles(self.start, self.end))
+        self.assertNotContains(response, 'Blocage temporaire')
+        self.assertNotContains(response, '+3 jours')
+        self.assertNotContains(response, 'Lever le blocage')
 
     def test_staff_can_edit_and_sync_locations_for_a_finished_campaign(self):
         staff = get_user_model().objects.create_user(
@@ -359,7 +348,7 @@ class DemandHoldTests(TestCase):
 
         self.assertTrue(demande.peut_modifier_emplacements)
 
-    def test_pending_draft_request_has_no_hold_by_default(self):
+    def test_pending_draft_request_does_not_reserve_face(self):
         demande = DemandeReservation.objects.create(
             nom_contact='Prospect D',
             societe='Société D',
@@ -371,10 +360,46 @@ class DemandHoldTests(TestCase):
         )
         demande.faces_souhaitees.add(self.face)
 
-        self.assertIsNone(demande.date_debut_blocage)
-        self.assertIsNone(demande.date_fin_blocage)
-        self.assertEqual(demande.jours_blocage_restants, 0)
         self.assertTrue(self.face.is_disponibles(self.start, self.end))
+
+    def test_supplier_overlap_checks_keep_reservations_and_campaigns_as_blockers(self):
+        client = Client.objects.create(nom='Client confrère')
+        confrere = Confrere.objects.create(nom='Régie confrère')
+        format_support = FormatSupport.objects.create(code='HOLD-CONFRERE', dimensions='4 × 3 m')
+        support = confrere.supports.create(
+            nom='Panneau partenaire',
+            ville='Ouagadougou',
+            nombre_faces=1,
+            format=format_support,
+            faces_selectionnees=['A'],
+        )
+        ligne = ligne_support_confrere(support, ['A'])
+        date_debut = timezone.make_aware(datetime.datetime.combine(self.start, datetime.time.min))
+        date_fin = timezone.make_aware(datetime.datetime.combine(self.end, datetime.time.max))
+
+        reservation = Reservation.objects.create(
+            client=client,
+            nom='Réservation confrère',
+            date_debut=date_debut,
+            date_fin=date_fin,
+            statut=STATUT_CONFIRMEE,
+            panneaux_confreres_reserves=[ligne],
+        )
+        with self.assertRaises(ValidationError):
+            verifier_disponibilite_confreres([ligne], self.start, self.end)
+
+        reservation.delete()
+        Campagne.objects.create(
+            client=client,
+            nom='Campagne confrère',
+            type_support='panneau',
+            date_debut=self.start,
+            date_fin=self.end,
+            statut=Campagne.STATUT_EN_COURS,
+            panneaux_confreres=[ligne],
+        )
+        with self.assertRaises(ValidationError):
+            verifier_disponibilite_confreres([ligne], self.start, self.end)
 
     def test_past_start_date_requires_edit_mode_or_allow_flag(self):
         previous = timezone.localdate() - datetime.timedelta(days=3)
@@ -418,7 +443,7 @@ class DemandHoldTests(TestCase):
 
         self.assertTrue(form.is_valid(), form.errors)
 
-    def test_api_check_dispo_blocks_faces_with_active_pending_demand_overlap(self):
+    def test_api_check_dispo_does_not_treat_pending_request_as_occupied(self):
         demande = DemandeReservation.objects.create(
             nom_contact='Prospect E',
             societe='Société E',
@@ -426,8 +451,6 @@ class DemandHoldTests(TestCase):
             telephone='70000004',
             date_debut_souhaitee=self.start,
             date_fin_souhaitee=self.end,
-            date_debut_blocage=timezone.localdate(),
-            date_fin_blocage=timezone.localdate() + datetime.timedelta(days=3),
             statut=DemandeReservation.STATUT_NOUVELLE,
         )
         demande.faces_souhaitees.add(self.face)
@@ -437,19 +460,14 @@ class DemandHoldTests(TestCase):
         response = self.client.get(url, dates)
 
         self.assertEqual(response.status_code, 200)
-        public_status = {'statut': 'occupe', 'info': 'Occupé à cette période'}
-        self.assertEqual(response.json()['faces'][str(self.face.pk)], public_status)
+        self.assertEqual(response.json()['faces'][str(self.face.pk)]['statut'], 'libre')
 
         staff = get_user_model().objects.create_user(username='dispo-staff', role='staff')
         self.client.force_login(staff)
         response = self.client.get(url, dates)
-        self.assertIn(demande.societe, response.json()['faces'][str(self.face.pk)]['info'])
-        self.assertIn(
-            f"du {self.start:%d/%m/%Y} au {self.end:%d/%m/%Y}",
-            response.json()['faces'][str(self.face.pk)]['info'],
-        )
+        self.assertEqual(response.json()['faces'][str(self.face.pk)]['statut'], 'libre')
         response = self.client.get(url, {**dates, 'statuts_seuls': '1'})
-        self.assertEqual(response.json()['faces'][str(self.face.pk)], public_status)
+        self.assertEqual(response.json()['faces'][str(self.face.pk)]['statut'], 'libre')
 
     def test_api_check_dispo_includes_campaign_and_reservation_periods(self):
         staff = get_user_model().objects.create_user(
@@ -514,7 +532,7 @@ class DemandHoldTests(TestCase):
             response.json()['faces'][str(other_face.pk)]['info'],
         )
 
-    def test_api_check_dispo_excludes_own_hold_for_the_shared_request(self):
+    def test_api_check_dispo_does_not_reserve_shared_draft_request(self):
         token = uuid.uuid4()
         demande = DemandeReservation.objects.create(
             nom_contact='Prospect',
@@ -523,8 +541,6 @@ class DemandHoldTests(TestCase):
             telephone='70000004',
             date_debut_souhaitee=self.start,
             date_fin_souhaitee=self.end,
-            date_debut_blocage=timezone.localdate(),
-            date_fin_blocage=timezone.localdate() + datetime.timedelta(days=3),
             statut=DemandeReservation.STATUT_BROUILLON,
             token_partage=token,
         )
@@ -535,8 +551,10 @@ class DemandHoldTests(TestCase):
             'date_fin': self.end.isoformat(),
             'demande_partage': str(token),
         }
+        invalid_link = self.client.get(url, {**params, 'demande_partage': 'invalide'})
+        self.assertEqual(invalid_link.status_code, 400)
         response = self.client.get(url, params)
-        self.assertEqual(response.json()['faces'][str(self.face.pk)]['statut'], 'occupe')
+        self.assertEqual(response.json()['faces'][str(self.face.pk)]['statut'], 'libre')
 
         self.client.get(reverse('portail:demande_partage', kwargs={'token': token}))
         response = self.client.get(url, params)
@@ -2358,10 +2376,6 @@ class DemandeCreationViewTests(TestCase):
         face_key = f'{support.pk}:C'
         occupations = self.client.get(disponibilite_url, dates).json()['faces_confreres']
         self.assertNotIn(face_key, occupations)
-        hold_url = reverse('demande_prolonger_blocage', args=[demande.uuid])
-        self.client.post(hold_url, {'jours': '3'})
-        occupations = self.client.get(disponibilite_url, dates).json()['faces_confreres']
-        self.assertIn(demande.reference, occupations[face_key]['info'])
         self.assertNotIn(f'{support.pk}:A', occupations)
         future = self.end + datetime.timedelta(days=40)
         dates_sans_conflit = {'date_debut': future.isoformat(), 'date_fin': (future + datetime.timedelta(days=2)).isoformat()}
@@ -2371,7 +2385,7 @@ class DemandeCreationViewTests(TestCase):
             panneaux_confreres=json.dumps([{'support_id': support.pk, 'faces': ['C']}]),
         ), reverse('demande_creation_etape2'))
         self.complete_step_two()
-        self.assertEqual(DemandeReservation.objects.count(), 1)
+        self.assertEqual(DemandeReservation.objects.count(), 2)
         self.assertEqual(dossier.reponse_confrere, 'automatique')
         self.assertIsNotNone(dossier.repondu_le)
         demande.statut = DemandeReservation.STATUT_EN_COURS
@@ -2398,9 +2412,14 @@ class DemandeCreationViewTests(TestCase):
         self.assertNotEqual(dossier.token_validation, old_token)
         self.assertRedirects(self.client.post(mode_url, {'mode': 'lien'}), dossier_url)
         dossier.refresh_from_db()
-        self.assertContains(self.client.get(detail_url, follow=True), 'En attente de la confirmation de tous les confrères')
+        pending_detail = self.client.get(detail_url, follow=True)
+        self.assertContains(pending_detail, 'Créer une réservation')
+        self.assertNotContains(pending_detail, 'En attente de la confirmation de tous les confrères')
         self.assertRedirects(self.client.post(approval_url), detail_url, fetch_redirect_response=False)
-        self.assertFalse(Reservation.objects.exists())
+        demande.refresh_from_db()
+        self.assertEqual(demande.statut, DemandeReservation.STATUT_VALIDEE)
+        reservation = demande.reservation
+        self.assertIsNotNone(reservation)
         self.assertContains(self.client.get(reverse('confrere_detail', args=[confrere.pk])), dossier_url)
         self.assertContains(self.client.get(dossier_url), support.reference)
 
@@ -2440,12 +2459,11 @@ class DemandeCreationViewTests(TestCase):
         self.assertEqual(dossier.reponse_confrere, 'confirmee')
         self.client.force_login(self.staff)
         confirmed = self.client.get(detail_url, follow=True)
-        self.assertContains(confirmed, 'Disponibilité confirmée')
-        self.assertContains(confirmed, 'Créer une réservation')
+        self.assertNotContains(confirmed, 'En attente de la confirmation de tous les confrères')
         self.assertRedirects(self.client.post(approval_url), detail_url, fetch_redirect_response=False)
         demande.refresh_from_db()
         self.assertEqual(demande.statut, DemandeReservation.STATUT_VALIDEE)
-        reservation = demande.reservation
+        self.assertEqual(Reservation.objects.count(), 1)
         self.assertEqual(reservation.nb_faces(), 1)
         self.assertEqual(reservation.nb_supports(), len(reservation.panneaux_confreres_reserves))
         self.assertEqual(reservation.montant_total(), 207500)

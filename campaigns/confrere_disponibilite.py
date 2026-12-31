@@ -4,15 +4,12 @@ from django.db.models import Q
 from inventory.models import SupportConfrere
 
 from .models import (
-    Campagne, DemandeReservation, Reservation, STATUT_CONFIRMEE, STATUT_EN_ATTENTE,
+    Campagne, Reservation, STATUT_CONFIRMEE, STATUT_EN_ATTENTE,
     normaliser_panneaux_confreres,
 )
 
 
-def occupations_confreres(debut, fin, *, demande_id=None, reservation_id=None, campagne_id=None):
-    demandes = DemandeReservation.blocages_sur_periode(debut, fin).exclude(
-        pk=demande_id,
-    ).exclude(panneau_confrere__in=[{}, []])
+def occupations_confreres(debut, fin, *, reservation_id=None, campagne_id=None):
     reservations = Reservation.objects.filter(
         statut__in=[STATUT_EN_ATTENTE, STATUT_CONFIRMEE], date_debut__date__lte=fin, date_fin__date__gte=debut,
     ).exclude(pk=reservation_id).exclude(panneaux_confreres_reserves=[])
@@ -27,7 +24,6 @@ def occupations_confreres(debut, fin, *, demande_id=None, reservation_id=None, c
     for objets, champ, statut, libelle in (
         (campagnes, 'panneaux_confreres', 'occupe', 'Campagne'),
         (reservations, 'panneaux_confreres_reserves', 'reserve', 'Réservation'),
-        (demandes, 'panneau_confrere', 'reserve', 'Demande'),
     ):
         for objet in objets.only('reference', champ).order_by('pk').iterator():
             for ligne in normaliser_panneaux_confreres(getattr(objet, champ)):
@@ -45,7 +41,7 @@ def verifier_disponibilite_confreres(lignes, debut, fin, **exclusions):
     if not selection:
         return
 
-    # Sérialise la vérification des demandes, réservations et campagnes concurrentes.
+    # Sérialise la vérification des réservations et campagnes concurrentes.
     list(SupportConfrere.objects.select_for_update().filter(
         pk__in={ligne['support_id'] for ligne in selection},
     ).order_by('pk').values_list('pk', flat=True))

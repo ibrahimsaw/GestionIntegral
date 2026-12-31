@@ -64,7 +64,7 @@ with transaction.atomic():
         demand.full_clean(exclude=['email', 'telephone'])
         demand.save()
         demand.faces_souhaitees.set(faces)
-        demand.supports_souhaites.set({face.support_id for face in faces})
+        demand.supports_souhaites.clear()
         print(f'{demand.reference} | {item["campaign"]} | {len(faces)} face(s)')
 
     # Pasteur Germain n?a pas de compte client. Enregistrer la demande avec le nom fourni,
@@ -102,5 +102,5 @@ with transaction.atomic():
     demand.full_clean(exclude=['email', 'telephone'])
     demand.save()
     demand.faces_souhaitees.set([face])
-    demand.supports_souhaites.set([face.support_id])
+    demand.supports_souhaites.clear()
     print(f'{demand.reference} | {item["campaign"]} | 1 face')

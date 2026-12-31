@@ -1919,7 +1919,7 @@ class DemandePartageEtape2View(DemandePartageWizardBase):
                     .select_for_update()
                     .get(pk=demande.pk, statut=DemandeReservation.STATUT_BROUILLON)
                 )
-                verifier_disponibilite_confreres(demande.panneaux_confreres, debut, fin, demande_id=demande.pk)
+                verifier_disponibilite_confreres(demande.panneaux_confreres, debut, fin)
                 reference = data.get('reference_client_saisie', '').strip()
                 client = None
                 if data['type_client'] == DemandeReservation.TYPE_CLIENT_EXISTANT:

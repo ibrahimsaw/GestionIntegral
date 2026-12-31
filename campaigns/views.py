@@ -34,7 +34,7 @@ from accounts.decorators import *
 from accounts.audit import log_action
 from inventory.sorting import cle_code_naturelle, cle_code_support
 from inventory.confrere_catalogue import (
-    catalogue_confreres, ligne_support_confrere, lignes_recap_confreres, statut_validation_confreres, synchroniser_dossiers_confreres,
+    catalogue_confreres, ligne_support_confrere, lignes_recap_confreres, synchroniser_dossiers_confreres,
     verifier_supports_confreres,
 )
 from campaigns.tarification import TYPES_IMPRESSION, cle_tarif_ville, coefficient_tarif_mensuel, lignes_impression, ordre_ville_format, tarif_par_ville
@@ -5370,9 +5370,6 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
                         ),
                         reference__iexact=reference,
                     ).first()
-            if self._source_demande and self._source_demande.panneau_confrere:
-                if statut_validation_confreres(self._source_demande) != 'confirme':
-                    raise Http404
         return self._source_demande
 
     def get_object(self, queryset=None):
@@ -5605,9 +5602,6 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
             demande_inutilisable = not (demande.peut_etre_traitee or demande.est_validee)
             if not demande_ecran:
                 demande_inutilisable = demande_inutilisable or bool(
-                    demande.panneau_confrere
-                    and statut_validation_confreres(demande) != 'confirme'
-                ) or bool(
                     demande.reservation_id
                     and (
                         demande.reservation.statut != STATUT_EN_ATTENTE
@@ -5658,7 +5652,6 @@ class CampagneCreateUpdateView(StaffRequiredMixin, UpdateView):
             if lignes_confreres:
                 verifier_disponibilite_confreres(
                     lignes_confreres, form.cleaned_data['date_debut'], form.cleaned_data['date_fin'],
-                    demande_id=demande.pk if demande else None,
                     reservation_id=reservation_id,
                     campagne_id=self.object.pk if self.object else None,
                 )
@@ -6692,7 +6685,6 @@ def reouvrir_demande_sans_suite(exploitation_id):
     ).update(
         statut=DemandeReservation.STATUT_EN_COURS,
         reservation=None, traite_le=None,
-        date_debut_blocage=None, date_fin_blocage=None, expiration_blocage=None,
         updated_at=timezone.now(),
     )
 
@@ -7208,13 +7200,17 @@ def api_check_dispo(request, client_pk):
     is_regie = request.user.is_authenticated and request.user.is_staff_regie_role
     show_occupant = is_regie and request.GET.get('statuts_seuls') != '1'
     edit_uuid = request.session.get('gestion_demande_edit_uuid') if show_occupant else None
-    edit_demande_id = None
+    share_token = request.GET.get('demande_partage')
+    if share_token:
+        try:
+            uuid.UUID(share_token)
+        except ValueError:
+            return JsonResponse({'error': 'Lien de demande invalide.'}, status=400)
     edit_reservation_ids = []
     edit_campagne_ids = []
     if edit_uuid:
         edit_demande = DemandeReservation.objects.filter(uuid=edit_uuid).first()
         if edit_demande:
-            edit_demande_id = edit_demande.pk
             reservations_liees = _reservations_liees_a_demande(edit_demande)
             edit_reservation_ids = list(reservations_liees.values_list('pk', flat=True))
             edit_campagne_ids = list(
@@ -7234,35 +7230,6 @@ def api_check_dispo(request, client_pk):
         .exclude(reservation_id__in=edit_reservation_ids)
         .values_list('face_id', flat=True)
     )
-
-    # ── Faces bloquées par une demande de réservation en attente/traitement ─
-    faces_demandes = {}
-    share_token = request.GET.get('demande_partage')
-    if share_token:
-        try:
-            token = uuid.UUID(share_token)
-        except ValueError:
-            return JsonResponse({'error': 'Lien de demande invalide.'}, status=400)
-        if f'demande_partage_{token.hex}' in request.session:
-            edit_demande_id = DemandeReservation.objects.filter(
-                token_partage=token, statut=DemandeReservation.STATUT_BROUILLON,
-            ).values_list('pk', flat=True).first()
-
-    demandes_qs = DemandeReservation.blocages_sur_periode(date_debut.date(), date_fin.date())
-    if edit_demande_id:
-        demandes_qs = demandes_qs.exclude(pk=edit_demande_id)
-
-    for demande in (
-        demandes_qs.prefetch_related('faces_souhaitees')
-    ):
-        for face in demande.faces_souhaitees.all():
-            faces_demandes.setdefault(face.pk, {
-                'statut': 'occupe',
-                'info': (
-                    f"Demande {demande.reference} · {demande.societe or 'Blocage temporaire'}"
-                    f" · du {demande.date_debut_souhaitee:%d/%m/%Y} au {demande.date_fin_souhaitee:%d/%m/%Y}"
-                ),
-            })
 
     # ── Faces occupées par une campagne ────────────────────────────────────
     faces_campagne = {
@@ -7323,9 +7290,6 @@ def api_check_dispo(request, client_pk):
         elif fid in mes_faces:
             result[fid] = {'statut': 'moi', 'info': 'Déjà réservé par ce client'}
 
-        elif fid in faces_demandes:
-            result[fid] = faces_demandes[fid]
-
         elif fid in faces_campagne:
             lc = faces_campagne[fid]
             result[fid] = {
@@ -7359,7 +7323,7 @@ def api_check_dispo(request, client_pk):
     payload = {'faces': result}
     if show_occupant:
         payload['faces_confreres'] = occupations_confreres(
-            date_debut.date(), date_fin.date(), demande_id=edit_demande_id,
+            date_debut.date(), date_fin.date(),
         )
     return JsonResponse(payload)
 
@@ -8197,10 +8161,6 @@ class DemandeCreationView(StaffDemandeWizardBase):
             is_edit_mode=bool(edit_demande_id),
             allow_past_dates=True,
             locations_only=locations_only,
-            show_occupant=bool(
-                request.user.is_authenticated
-                and request.user.is_staff_regie_role
-            ),
         )
         return self._render_step(
             request,
@@ -8268,10 +8228,6 @@ class DemandeCreationView(StaffDemandeWizardBase):
             is_edit_mode=bool(edit_demande_id),
             allow_past_dates=True,
             locations_only=locations_only,
-            show_occupant=bool(
-                request.user.is_authenticated
-                and request.user.is_staff_regie_role
-            ),
             has_external_panel=bool(panneaux_confreres),
         )
         contact_form = DemandeGestionContactForm(
@@ -8756,17 +8712,16 @@ class DemandeCreationEtape2View(StaffDemandeWizardBase):
                     or context['panneaux_confreres'] != demande.panneaux_confreres
                 )
                 if synchroniser_selection:
-                    if demande.jours_blocage_restants:
-                        verifier_faces_parc_demande(
-                            demande,
-                            debut,
-                            fin,
-                            context['faces'],
-                            exclude_reservation_ids=reservation_ids,
-                            exclude_campagne_ids=campagne_ids,
-                        )
+                    verifier_faces_parc_demande(
+                        demande,
+                        debut,
+                        fin,
+                        context['faces'],
+                        exclude_reservation_ids=reservation_ids,
+                        exclude_campagne_ids=campagne_ids,
+                    )
                     verifier_disponibilite_confreres(
-                        context['panneaux_confreres'], debut, fin, demande_id=demande.pk,
+                        context['panneaux_confreres'], debut, fin,
                     )
                     verifier_supports_confreres(demande, context['panneaux_confreres'])
                 if not locations_only:
@@ -9118,7 +9073,6 @@ class DemandeDetailView(LoginRequiredMixin, View):
             'faces_souhaitees_triees': faces_souhaitees_triees,
             'supports_souhaites_tries': supports_souhaites_tries,
             'faces_indisponibles': demande.ids_faces_indisponibles(),
-            'statut_validation_confreres': statut_validation_confreres(demande),
             'confreres_lignes': lignes_recap_confreres(demande.panneaux_confreres, demande.tarifs_pour_transfert),
             'tarification': recap_tarification_demande(demande),
         }
@@ -9480,56 +9434,6 @@ def synchroniser_emplacements_demande(demande, faces, supports, panneaux_confrer
         campagne.save(update_fields=['panneaux_confreres', 'updated_at'])
 
 
-class DemandeProlongerBlocageView(StaffRequiredMixin, View):
-    """Définit, prolonge ou lève le blocage choisi par la régie."""
-
-    @transaction.atomic
-    def post(self, request, uuid):
-        demande = get_object_or_404(DemandeReservation.objects.select_for_update(), uuid=uuid)
-        dossier = getattr(demande, 'exploitation', None)
-        lien_detail = (
-            reverse('exploitation_detail', args=[dossier.pk]) if dossier
-            else reverse('demande_detail', args=[uuid])
-        ) + '#blocage-temporaire'
-        if not (demande.peut_etre_traitee or demande.statut == DemandeReservation.STATUT_BROUILLON):
-            messages.error(request, "Cette demande est clôturée. Le blocage ne peut plus être modifié.")
-            return redirect(lien_detail)
-
-        action = request.POST.get('action')
-        if action == 'lever':
-            demande.date_debut_blocage = demande.date_fin_blocage = None
-            demande.expiration_blocage = None
-        else:
-            try:
-                jours = int(request.POST.get('jours', ''))
-                if action or jours not in (3, 5, 7):
-                    raise ValueError
-                debut, fin = demande.date_debut_souhaitee, demande.date_fin_souhaitee
-                faces = list(demande.faces_souhaitees.select_related('support'))
-                verifier_faces_parc_demande(demande, debut, fin, faces)
-                verifier_disponibilite_confreres(demande.panneaux_confreres, debut, fin, demande_id=demande.pk)
-                demande.prolonger_blocage(jours)
-            except ValueError:
-                messages.error(request, "Choisissez 3, 5 ou 7 jours de blocage.")
-                return redirect(lien_detail)
-            except ValidationError as exc:
-                messages.error(request, "; ".join(exc.messages))
-                return redirect(lien_detail)
-
-        demande.save(update_fields=['date_debut_blocage', 'date_fin_blocage', 'expiration_blocage', 'updated_at'])
-        from .exploitation_views import enregistrer_evenement
-
-        if dossier:
-            description = (
-                'Blocage temporaire levé'
-                if action == 'lever'
-                else f'Blocage temporaire prolongé de {jours} jours'
-            )
-            enregistrer_evenement(dossier, request.user, description)
-        messages.success(request, "Blocage temporaire levé." if action == 'lever' else "Blocage temporaire enregistré.")
-        return redirect(lien_detail)
-
-
 class DemandeValiderView(LoginRequiredMixin, View):
     """
     Valide la demande :
@@ -9577,16 +9481,6 @@ class DemandeValiderView(LoginRequiredMixin, View):
                     messages.error(request, "Une réservation existe déjà pour cette demande.")
                     return redirect('demande_detail', uuid=uuid)
 
-                partenaire = statut_validation_confreres(demande)
-                blocages_confreres = {
-                    'manuel': "Les supports confrères saisis manuellement doivent être traités à part.",
-                    'attente': "Attendez la confirmation de chaque confrère avant de créer la réservation.",
-                    'refuse': "Un confrère a refusé la demande. Modifiez la sélection avant de continuer.",
-                }
-                if partenaire in blocages_confreres:
-                    messages.error(request, blocages_confreres[partenaire])
-                    return redirect('demande_detail', uuid=uuid)
-
                 if demande.supports_souhaites.exists():
                     messages.error(
                         request,
@@ -9603,7 +9497,6 @@ class DemandeValiderView(LoginRequiredMixin, View):
                 verifier_faces_parc_demande(demande, demande.date_debut_souhaitee, demande.date_fin_souhaitee, faces)
                 verifier_disponibilite_confreres(
                     panneaux_confreres, demande.date_debut_souhaitee, demande.date_fin_souhaitee,
-                    demande_id=demande.pk,
                 )
 
                 # ── Client ────────────────────────────────────────────────

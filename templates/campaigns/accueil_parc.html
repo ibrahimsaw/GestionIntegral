@@ -467,7 +467,7 @@
   }
   .pg-donutinner { background: #fff; border-radius: 50%; height: 119px; width: 119px; display: flex; flex-direction: column; justify-content: center; align-items: center; }
   .pg-donutinner strong { font-size: 29px; }
-  .pg-donutinner span { font-size: 10px; color: var(--muted); }
+  .pg-donutinner > span { font-size: 10px; color: var(--muted); }
   .pg-donutlegend { line-height: 2.5; color: #68778e; font-size: 12px; }
   .pg-donutlegend b { color: #1c2b42; margin-left: 10px; }
   .pg-chips { display: flex; gap: 10px; flex-wrap: wrap; }
@@ -480,6 +480,7 @@
   .pg-tabletop .pg-input:focus, .pg-tabletop .pg-select:focus { outline: 0; border-color: #8ca8ef; box-shadow: 0 0 0 3px rgba(36, 87, 214, .1); }
   .pg-table { min-width: 940px; }
   .pg-table .num { text-align: center; }
+  .pg-table .pg-face-category-row th { padding: 8px 14px; background: #edf2fb; color: #3e4f69; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
   .pg-table tbody tr[data-i] { cursor: pointer; }
   .pg-table tbody tr[data-i]:nth-child(even) { background: #fbfcfe; }
   .pg-table tbody tr[data-i]:hover { background: #f1f5ff; }
@@ -2340,6 +2341,8 @@
       var fromHash = window.location.hash.replace('#', '');
       var known = tabs.some(function (tab) { return tab.dataset.target === fromHash; });
       var defaultTab = tabs.find(function (tab) {
+        return tab.dataset.label === '12m²';
+      }) || tabs.find(function (tab) {
         return tab.dataset.target === 'cat-toutes';
       }) || tabs[0];
       select(known ? fromHash : defaultTab.dataset.target, false);
@@ -2701,6 +2704,37 @@
         return f.libre_depuis === null ? 99999 : f.libre_depuis;
       }
 
+      function groupFacesByCategory(items) {
+        if (panel.dataset.index !== 'global') return items;
+        var categoryNames = data.map(function (category) { return category.categorie; });
+        var groups = Object.create(null);
+        items.forEach(function (face) {
+          var category = face.categorie || 'Autres';
+          if (!groups[category]) {
+            groups[category] = [];
+            if (categoryNames.indexOf(category) === -1) categoryNames.push(category);
+          }
+          groups[category].push(face);
+        });
+        return categoryNames.reduce(function (grouped, category) {
+          return grouped.concat(groups[category] || []);
+        }, []);
+      }
+
+      function renderFaceRows(items, columnCount, renderFace) {
+        var previousCategory = null;
+        return items.map(function (face, index) {
+          var category = face.categorie || 'Autres';
+          var heading = '';
+          if (panel.dataset.index === 'global' && category !== previousCategory) {
+            heading = '<tr class="pg-face-category-row"><th scope="rowgroup" colspan="' +
+              columnCount + '">' + esc(category) + '</th></tr>';
+          }
+          previousCategory = category;
+          return heading + renderFace(face, index);
+        }).join('');
+      }
+
       function renderPagination(pageCount) {
         pagination.innerHTML = '';
         pagination.hidden = pageCount <= 1;
@@ -2804,6 +2838,7 @@
         if (sortBy === 'rateDesc') rows.sort(function (a, b) { return b.taux - a.taux; });
         if (sortBy === 'rateAsc') rows.sort(function (a, b) { return a.taux - b.taux; });
         if (sortBy === 'vacant') rows.sort(function (a, b) { return vacancy(b) - vacancy(a); });
+        rows = groupFacesByCategory(rows);
 
         var pageCount = Math.max(1, Math.ceil(rows.length / PAGE));
         currentPage = Math.min(currentPage, pageCount);
@@ -2819,7 +2854,7 @@
               '<th>MAI</th><th>JUIN</th><th>JUIL</th><th>AOÛ</th>' +
               '<th>SEP</th><th>OCT</th><th>NOV</th><th>DÉC</th>' +
               '</tr>';
-            tbody.innerHTML = shown.length ? shown.map(function (f, i) {
+            tbody.innerHTML = shown.length ? renderFaceRows(shown, 14, function (f, i) {
               var forecast = f.annees && f.annees.find(function (annee) {
                 return annee.annee === selectedYear;
               });
@@ -2838,10 +2873,10 @@
                 '<td><span class="pg-face-code"><i class="bi bi-aspect-ratio"></i>' + esc(faceName(f)) + '</span></td>' +
                 '<td><span class="pg-location-name">' + locationNames(f).map(esc).join('<br>') + '</span></td>' +
                 monthCells + '</tr>';
-            }).join('') : '<tr><td colspan="14"><p class="pg-empty">Aucune face ne correspond à ce filtre.</p></td></tr>';
+            }) : '<tr><td colspan="14"><p class="pg-empty">Aucune face ne correspond à ce filtre.</p></td></tr>';
           } else {
             tableHead.innerHTML = normalTableHead;
-            tbody.innerHTML = shown.map(function (f, i) {
+            tbody.innerHTML = renderFaceRows(shown, 8, function (f, i) {
               return '<tr data-i="' + i + '" tabindex="0">' +
                 '<td><span class="pg-face-code"><i class="bi bi-aspect-ratio"></i>' + esc(faceName(f)) + '</span></td>' +
                 '<td><span class="pg-location-name">' + locationNames(f).map(esc).join('<br>') + '</span>' + (f.lieu ? '<span class="pg-sub">' + esc(f.lieu) + '</span>' : '') + '</td>' +
@@ -2852,7 +2887,7 @@
                 '<td class="num"><span class="pg-secure-value">' + fmt(f.secure) + ' %</span></td>' +
                 '<td><span class="pg-vacancy">' + esc(libreText(f)) + '</span></td>' +
                 '<td><span class="pg-row-open" aria-hidden="true"><i class="bi bi-chevron-right"></i></span></td></tr>';
-            }).join('');
+            });
             if (!rows.length) {
               tbody.innerHTML = '<tr><td colspan="8"><p class="pg-empty">Aucune face ne correspond à ce filtre.</p></td></tr>';
             }

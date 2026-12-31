@@ -1065,6 +1065,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
                 'lieu': lieu,
                 'format_code': support.format,
                 'format': (fmt.dimensions if fmt else '') or support.format or '',
+                'categorie': (fmt.categorie if fmt and fmt.categorie else 'Autres'),
                 'statut': statut,
                 'client_occupe': (
                     occupants_by_face.get(fid, '') if statut == 'occupee' else ''

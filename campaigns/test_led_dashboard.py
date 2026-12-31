@@ -37,6 +37,86 @@ from planning.models import LogDiffusion
 
 
 class LedDashboardDataTests(TestCase):
+    def test_dashboard_defaults_to_12m2_and_keeps_category_donut_value_large(self):
+        format_support = FormatSupport.objects.create(
+            code='DASH-DEFAULT-12',
+            categorie='12m²',
+            dimensions='4m × 3m',
+        )
+        for index, ville in enumerate(('Ouagadougou', 'Bobo-Dioulasso')):
+            support = Support.objects.create(
+                code=f'DASH-DEFAULT-{index}',
+                nom=f'Support dashboard {index}',
+                type_support=Support.TYPE_PANNEAU,
+                format=format_support.code,
+                latitude=12.34 + index,
+                longitude=-1.52,
+                ville=ville,
+            )
+            FacePanneau.objects.create(support=support, label='A')
+
+        user = get_user_model().objects.create_user(
+            username='dashboard-default-category',
+            password='test-password',
+            role='admin',
+        )
+        self.client.force_login(user)
+        cache.clear()
+
+        for ville in ('Ouagadougou', 'Bobo-Dioulasso'):
+            with self.subTest(ville=ville):
+                response = self.client.get(reverse('dashboard'), {'ville': ville})
+
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(response, "tab.dataset.label === '12m²'")
+                self.assertContains(
+                    response,
+                    '.pg-donutinner > span { font-size: 10px; color: var(--muted); }',
+                )
+
+    def test_all_faces_dashboard_data_keeps_category_boundaries(self):
+        formats = (
+            FormatSupport.objects.create(
+                code='DASH-GROUP-12',
+                categorie='12m²',
+                dimensions='4m × 3m',
+            ),
+            FormatSupport.objects.create(
+                code='DASH-GROUP-SUC',
+                categorie='Sucette',
+                dimensions='1m × 2m',
+            ),
+        )
+        for index, format_support in enumerate(formats):
+            support = Support.objects.create(
+                code=f'DASH-GROUP-{index}',
+                nom=f'Support dashboard groupe {index}',
+                type_support=Support.TYPE_PANNEAU,
+                format=format_support.code,
+                latitude=12.34 + index,
+                longitude=-1.52,
+                ville='Ouagadougou',
+            )
+            FacePanneau.objects.create(support=support, label='A')
+
+        user = get_user_model().objects.create_user(
+            username='dashboard-face-categories',
+            password='test-password',
+            role='admin',
+        )
+        self.client.force_login(user)
+        cache.clear()
+
+        response = self.client.get(reverse('dashboard'), {'ville': 'Ouagadougou'})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            [face['categorie'] for face in response.context['parc_global']['faces']],
+            ['12m²', 'Sucette'],
+        )
+        self.assertContains(response, 'function groupFacesByCategory(items)')
+        self.assertContains(response, 'class="pg-face-category-row"')
+
     def test_dashboard_lists_branding_quotes_for_staff(self):
         client = Client.objects.create(
             nom='Client devis branding',

@@ -234,6 +234,19 @@ class LedDashboardDataTests(TestCase):
             if row['id'] == face.pk
         )
         self.assertEqual(staff_face['client_occupe'], client_obj.nom)
+        self.assertEqual(
+            [annee['annee'] for annee in staff_face['annees']],
+            list(range(today.year - 10, today.year + 6)),
+        )
+        self.assertEqual(len(staff_face['annees'][10]['mois']), 12)
+        current_year = next(
+            annee for annee in staff_face['annees']
+            if annee['annee'] == today.year
+        )
+        self.assertEqual(
+            set(current_year['clients'][today.month - 1]),
+            {client_obj.nom},
+        )
         staff_reservation_face = next(
             row
             for category in staff_response.context['parc_categories']
@@ -241,6 +254,14 @@ class LedDashboardDataTests(TestCase):
             if row['id'] == reservation_face.pk
         )
         self.assertEqual(staff_reservation_face['client_occupe'], reservation_client.nom)
+        reservation_year = next(
+            annee for annee in staff_reservation_face['annees']
+            if annee['annee'] == today.year
+        )
+        self.assertEqual(
+            reservation_year['clients'][today.month - 1],
+            [reservation_client.nom],
+        )
 
         client_user = get_user_model().objects.create_user(
             username='occupied-face-dashboard-client',
@@ -261,6 +282,11 @@ class LedDashboardDataTests(TestCase):
             if row['id'] == face.pk
         )
         self.assertEqual(client_face['client_occupe'], '')
+        client_current_year = next(
+            annee for annee in client_face['annees']
+            if annee['annee'] == today.year
+        )
+        self.assertEqual(client_current_year['clients'][today.month - 1], [])
 
     def test_dashboard_counts_confirmed_active_reservations_as_occupied(self):
         client = Client.objects.create(

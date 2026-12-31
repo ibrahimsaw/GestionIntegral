@@ -824,6 +824,10 @@ class DashboardView(LoginRequiredMixin, TemplateView):
         """Indicateurs détaillés par catégorie au format du tableau de bord de démonstration."""
         year_start = date(today.year, 1, 1)
         year_end = date(today.year, 12, 31)
+        first_forecast_year = today.year - 10
+        last_forecast_year = today.year + 5
+        forecast_start = date(first_forecast_year, 1, 1)
+        forecast_end = date(last_forecast_year, 12, 31)
         year_days = (year_end - year_start).days + 1
         elapsed_days = (today - year_start).days + 1
         tomorrow = today + timedelta(days=1)
@@ -831,6 +835,13 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             (date(today.year, m, 1), date(today.year, m, calendar.monthrange(today.year, m)[1]))
             for m in range(1, 13)
         ]
+        annual_month_ranges = {
+            year: [
+                (date(year, month, 1), date(year, month, calendar.monthrange(year, month)[1]))
+                for month in range(1, 13)
+            ]
+            for year in range(first_forecast_year, last_forecast_year + 1)
+        }
         month_lengths = [(end - start).days + 1 for start, end in month_ranges]
 
         meta = {
@@ -840,6 +851,8 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             'elapsed_days': elapsed_days,
             'year_days': year_days,
             'lecture_seule': False,
+            'can_view_client_names': include_occupant_client,
+            'forecast_years': list(annual_month_ranges),
         }
 
         codes_all = [code for codes in format_categories_codes.values() for code in codes]
@@ -913,13 +926,21 @@ class DashboardView(LoginRequiredMixin, TemplateView):
         ]
 
         camp_intervals = {}
-        for face_id, start, end in LigneCampagne.objects.filter(
+        client_intervals_by_face = {}
+        for face_id, start, end, client_name in LigneCampagne.objects.filter(
             face_id__in=face_ids,
             campagne__statut__in=statuts_campagne,
-            campagne__date_debut__lte=year_end,
-            campagne__date_fin__gte=year_start,
-        ).values_list('face_id', 'campagne__date_debut', 'campagne__date_fin'):
+            campagne__date_debut__lte=forecast_end,
+            campagne__date_fin__gte=forecast_start,
+        ).values_list(
+            'face_id', 'campagne__date_debut', 'campagne__date_fin',
+            'campagne__client__nom',
+        ):
             camp_intervals.setdefault(face_id, []).append((start, end))
+            if include_occupant_client and client_name:
+                client_intervals_by_face.setdefault(face_id, []).append(
+                    (start, end, client_name)
+                )
 
         last_end = dict(
             LigneCampagne.objects.filter(
@@ -932,19 +953,26 @@ class DashboardView(LoginRequiredMixin, TemplateView):
         )
 
         resa_intervals = {}
-        for face_id, start, end in ReservationLigne.objects.filter(
+        for face_id, start, end, client_name in ReservationLigne.objects.filter(
             face_id__in=face_ids,
             reservation__statut=STATUT_CONFIRMEE,
             reservation__date_fin__gte=timezone.make_aware(
-                datetime.combine(year_start, time.min)
+                datetime.combine(forecast_start, time.min)
             ),
             reservation__date_debut__lt=timezone.make_aware(
-                datetime.combine(year_end + timedelta(days=1), time.min)
+                datetime.combine(forecast_end + timedelta(days=1), time.min)
             ),
-        ).values_list('face_id', 'reservation__date_debut', 'reservation__date_fin'):
+        ).values_list(
+            'face_id', 'reservation__date_debut', 'reservation__date_fin',
+            'reservation__client__nom',
+        ):
             start = timezone.localtime(start).date() if timezone.is_aware(start) else start.date()
             end = timezone.localtime(end).date() if timezone.is_aware(end) else end.date()
             resa_intervals.setdefault(face_id, []).append((start, end))
+            if include_occupant_client and client_name:
+                client_intervals_by_face.setdefault(face_id, []).append(
+                    (start, end, client_name)
+                )
 
         rows = []
         for face in faces:
@@ -965,6 +993,38 @@ class DashboardView(LoginRequiredMixin, TemplateView):
                 cls._count_occupied_days(securise, start, end)
                 for start, end in month_ranges
             ]
+            annual_details = []
+            for year, ranges in annual_month_ranges.items():
+                monthly_days = [
+                    cls._count_occupied_days(securise, start, end)
+                    for start, end in ranges
+                ]
+                month_lengths = [(end - start).days + 1 for start, end in ranges]
+                annual_start = date(year, 1, 1)
+                annual_end = date(year, 12, 31)
+                annual_days = (annual_end - annual_start).days + 1
+                secured_days = cls._count_occupied_days(
+                    securise, annual_start, annual_end
+                )
+                annual_details.append({
+                    'annee': year,
+                    'mois': [
+                        round(days / month_lengths[index] * 100)
+                        for index, days in enumerate(monthly_days)
+                    ],
+                    'mois_jours': monthly_days,
+                    'clients': [
+                        sorted({
+                            client_name
+                            for interval_start, interval_end, client_name
+                            in client_intervals_by_face.get(fid, [])
+                            if interval_start <= month_end and interval_end >= month_start
+                        }, key=str.casefold)
+                        if include_occupant_client else []
+                        for month_start, month_end in ranges
+                    ],
+                    'taux_annuel': round(secured_days / annual_days * 100, 1),
+                })
 
             if face.etat == Support.ETAT_PANNE:
                 statut = 'panne'
@@ -1021,6 +1081,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
                     for i, jours in enumerate(mensuel_jours)
                 ],
                 'mois_jours': mensuel_jours,
+                'annees': annual_details,
                 'url': reverse('support_detail', args=[support.uuid]),
             }
             rows.append((row, mensuel_jours))
@@ -8011,6 +8072,68 @@ class DemandeCreationView(StaffDemandeWizardBase):
         ))
 
     def get(self, request):
+        source_uuid = request.GET.get('source')
+        source_mode = request.GET.get('mode')
+        if source_uuid:
+            if source_mode not in ('nouvelle', 'reconduction'):
+                raise Http404
+            source = get_object_or_404(
+                DemandeReservation.objects.select_related('client', 'agence'),
+                uuid=source_uuid,
+            )
+            self.clear_wizard_session(request)
+            principal = source.client
+            principal_est_agence = bool(
+                principal and principal.type_entite == Client.TYPE_AGENCE
+            )
+            agence_id = source.agence_id or (
+                principal.pk if principal_est_agence else None
+            )
+            contact_initial = {
+                'client': (
+                    str(principal.pk)
+                    if principal and not principal_est_agence and principal.actif
+                    else ''
+                ),
+                'agence': (
+                    str(agence_id)
+                    if agence_id and Client.objects.filter(pk=agence_id, actif=True).exists()
+                    else ''
+                ),
+            }
+            request.session[self.session_contact_key] = contact_initial
+            if source_mode == 'reconduction':
+                request.session[self.session_contact_key] = {
+                    **contact_session_depuis_demande(source),
+                    **contact_initial,
+                }
+                request.session[self.session_faces_key] = list(
+                    source.faces_souhaitees.filter(support__actif=True)
+                    .values_list('pk', flat=True)
+                )
+                request.session[self.session_supports_key] = list(
+                    source.supports_souhaites.filter(actif=True)
+                    .values_list('pk', flat=True)
+                )
+                request.session[self.session_period_key] = {
+                    'date_debut': source.date_debut_souhaitee.isoformat(),
+                    'date_fin': source.date_fin_souhaitee.isoformat(),
+                }
+                request.session[self.session_project_key] = {
+                    'nom_campagne': source.nom_campagne,
+                    'message': source.message,
+                }
+                request.session[self.session_confrere_key] = source.panneaux_confreres
+                request.session[self.session_prices_key] = source.prix_faces_par_format
+                request.session[self.session_discounts_key] = source.remises_faces_par_format
+                request.session[self.session_frais_key] = {
+                    'prix_affichage': str(source.prix_affichage),
+                    'prix_impression': str(source.prix_impression),
+                }
+                request.session[self.session_frais_format_key] = source.frais_faces_par_format
+                request.session[self.session_tarif_mensuel_key] = source.tarif_mensuel_demande
+            return redirect('demande_creation')
+
         if request.session.get(self.session_edit_key) and request.GET.get('edit') != '1':
             self.clear_wizard_session(request)
         client_pk = request.GET.get('client', '')

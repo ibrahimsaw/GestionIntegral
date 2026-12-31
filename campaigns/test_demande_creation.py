@@ -612,6 +612,163 @@ class DemandeCreationViewTests(TestCase):
     def complete_step_two(self):
         return self.client.post(reverse('demande_creation_etape2'), {})
 
+    def test_nouvelle_demande_et_reconduction_preinitialisent_sans_modifier_la_source(self):
+        FormatSupport.objects.create(code='REPRISE')
+        self.panel.format = 'REPRISE'
+        self.panel.save(update_fields=['format'])
+        cle_frais = cle_tarif_ville(self.panel.ville, 'parc:REPRISE')
+        annonceur = Client.objects.create(nom='Annonceur source')
+        agence = Client.objects.create(nom='Agence source', type_entite=Client.TYPE_AGENCE)
+        source = DemandeReservation.objects.create(
+            client=annonceur,
+            agence=agence,
+            nom_contact='Contact source',
+            societe='Société source',
+            email='source@example.com',
+            telephone='70000001',
+            whatsapp='71000001',
+            date_debut_souhaitee=self.start,
+            date_fin_souhaitee=self.end,
+            nom_campagne='Projet source',
+            message='Message source',
+            statut=DemandeReservation.STATUT_EN_COURS,
+            prix_faces_par_format={'REPRISE': '12345'},
+            remises_faces_par_format={'REPRISE': {'unite': 'pourcentage', 'valeur': '10'}},
+            prix_affichage=2500,
+            prix_impression=1500,
+            frais_faces_par_format={
+                cle_frais: {'prix_affichage': '2500', 'prix_impression': '1500'},
+            },
+            tarif_mensuel_demande=False,
+        )
+        source.faces_souhaitees.add(self.face)
+        snapshot = {
+            'dates': (source.date_debut_souhaitee, source.date_fin_souhaitee),
+            'projet': (source.nom_campagne, source.message),
+            'tarifs': (
+                source.prix_faces_par_format,
+                source.remises_faces_par_format,
+                source.prix_affichage,
+                source.prix_impression,
+                source.frais_faces_par_format,
+            ),
+            'faces': list(source.faces_souhaitees.values_list('pk', flat=True)),
+        }
+
+        base_url = reverse('demande_creation')
+        nouvelle = self.client.get(
+            f'{base_url}?source={source.uuid}&mode=nouvelle',
+            follow=True,
+        )
+        self.assertEqual(nouvelle.status_code, 200)
+        self.assertEqual(nouvelle.context['contact_form'].initial['client'], str(annonceur.pk))
+        self.assertEqual(nouvelle.context['contact_form'].initial['agence'], str(agence.pk))
+        self.assertNotIn('contact', nouvelle.context['contact_form'].initial)
+        self.assertEqual(nouvelle.context['form'].initial['faces_selectionnees'], '[]')
+        self.assertEqual(nouvelle.context['nom_campagne'], '')
+
+        reconduction = self.client.get(
+            f'{base_url}?source={source.uuid}&mode=reconduction',
+            follow=True,
+        )
+        self.assertEqual(reconduction.status_code, 200)
+        self.assertEqual(reconduction.context['contact_form'].initial['contact'], source.nom_contact)
+        self.assertEqual(reconduction.context['contact_form'].initial['telephone'], source.telephone)
+        self.assertEqual(
+            json.loads(reconduction.context['form'].initial['faces_selectionnees']),
+            [self.face.pk],
+        )
+        self.assertEqual(reconduction.context['form'].initial['date_debut'], self.start.isoformat())
+        self.assertEqual(reconduction.context['nom_campagne'], source.nom_campagne)
+        self.assertEqual(reconduction.context['message'], source.message)
+        session = self.client.session
+        self.assertEqual(session['gestion_demande_prix_faces'], source.prix_faces_par_format)
+        self.assertEqual(session['gestion_demande_remises_faces'], source.remises_faces_par_format)
+        self.assertEqual(session['gestion_demande_frais_formats'], source.frais_faces_par_format)
+        self.assertFalse(session['gestion_demande_tarif_mensuel_avec_quinzaine'])
+
+        nouveau_debut = self.start + datetime.timedelta(days=2)
+        nouveau_fin = self.end + datetime.timedelta(days=2)
+        self.assertRedirects(
+            self.complete_step_one(
+                date_debut=nouveau_debut.isoformat(),
+                date_fin=nouveau_fin.isoformat(),
+                nom_campagne=source.nom_campagne,
+                message=source.message,
+                tarifs_faces_par_format=json.dumps(source.prix_faces_par_format),
+                remises_faces_par_format=json.dumps(source.remises_faces_par_format),
+                frais_faces_par_format=json.dumps(source.frais_faces_par_format),
+            ),
+            reverse('demande_creation_etape2'),
+        )
+        self.assertEqual(self.complete_step_two().status_code, 302)
+        copie = DemandeReservation.objects.exclude(pk=source.pk).get()
+        self.assertEqual((copie.date_debut_souhaitee, copie.date_fin_souhaitee), (nouveau_debut, nouveau_fin))
+        self.assertEqual(copie.nom_campagne, source.nom_campagne)
+        self.assertEqual(copie.faces_souhaitees.get(), self.face)
+        self.assertEqual(copie.prix_faces_par_format, source.prix_faces_par_format)
+        self.assertEqual(copie.remises_faces_par_format, source.remises_faces_par_format)
+        self.assertEqual(copie.frais_faces_par_format, source.frais_faces_par_format)
+        self.assertEqual(copie.tarif_mensuel_demande, source.tarif_mensuel_demande)
+        source.refresh_from_db()
+        self.assertEqual((source.date_debut_souhaitee, source.date_fin_souhaitee), snapshot['dates'])
+        self.assertEqual((source.nom_campagne, source.message), snapshot['projet'])
+        self.assertEqual(
+            (
+                source.prix_faces_par_format,
+                source.remises_faces_par_format,
+                source.prix_affichage,
+                source.prix_impression,
+                source.frais_faces_par_format,
+            ),
+            snapshot['tarifs'],
+        )
+        self.assertEqual(list(source.faces_souhaitees.values_list('pk', flat=True)), snapshot['faces'])
+
+    def test_actions_nouvelle_demande_et_reconduction_sur_details_staff(self):
+        source = DemandeReservation.objects.create(
+            nom_contact='Contact actions',
+            societe='Société actions',
+            email='actions@example.com',
+            telephone='70000002',
+            date_debut_souhaitee=self.start,
+            date_fin_souhaitee=self.end,
+            statut=DemandeReservation.STATUT_EN_COURS,
+        )
+        # Le détail staff redirige une demande liée vers son exploitation.
+        source.exploitation.delete()
+        demande_response = self.client.get(
+            reverse('demande_detail', kwargs={'uuid': source.uuid}),
+        )
+        self.assertContains(demande_response, f'source={source.uuid}&amp;mode=nouvelle')
+        self.assertContains(demande_response, f'source={source.uuid}&amp;mode=reconduction')
+
+        from .exploitation_models import Exploitation
+
+        exploitation = Exploitation.objects.create(
+            demande=source,
+            titre='Exploitation actions',
+        )
+        exploitation_response = self.client.get(
+            reverse('exploitation_detail', kwargs={'pk': exploitation.pk}),
+        )
+        self.assertContains(exploitation_response, f'source={source.uuid}&amp;mode=nouvelle')
+        self.assertContains(exploitation_response, f'source={source.uuid}&amp;mode=reconduction')
+
+        self.client.force_login(get_user_model().objects.create_user(
+            username='client-actions', role='client',
+        ))
+        self.assertEqual(
+            self.client.get(
+                f"{reverse('demande_creation')}?source={source.uuid}&mode=reconduction",
+            ).status_code,
+            403,
+        )
+        self.assertNotContains(
+            self.client.get(reverse('demande_detail', kwargs={'uuid': source.uuid})),
+            'mode=reconduction',
+        )
+
     def test_demand_detail_sorts_requested_faces_and_screens_by_code(self):
         face_codes = ['OUA-013', 'BOB-019', 'OUA-008', 'BOB-014', 'BOB-021', 'OUA-024']
         faces = {}

@@ -537,6 +537,12 @@
   .pg-detail b { display: block; font-size: 19px; margin-top: 8px; }
   .pg-calendar { display: flex; gap: 4px; margin-top: 12px; }
   .pg-calendar div { flex: 1; height: 26px; border-radius: 3px; background: #e5eaf2; }
+  .pg-forecast-cell { text-align: center; min-width: 48px; }
+  .pg-forecast-cell strong { display: block; font-size: 11px; }
+  .pg-forecast-bar { display: block; width: 100%; height: 22px; padding: 0; border: 0; border-radius: 4px; background: #e5eaf2; cursor: pointer; }
+  .pg-forecast-bar:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+  .pg-select.pg-forecast-switcher { flex: 0 1 190px; min-width: 175px; }
+  .pg-forecast-switcher[hidden] { display: none; }
   .pg-calmonths { display: flex; gap: 4px; margin-top: 4px; }
   .pg-calmonths span { flex: 1; text-align: center; font-size: 9px; color: #8795a7; }
   .pg-modalnote { font-size: 12px; color: #7e8ba0; margin: 15px 0 0; }
@@ -1331,10 +1337,20 @@
               <i class="bi bi-caret-up-fill"></i>
             </a>
           </div>
+          <button type="button" class="pg-btn" data-role="forecast-toggle" aria-expanded="false">
+            <i class="bi bi-calendar3 me-1"></i>Occupation par année
+          </button>
+          <select class="pg-select pg-forecast-switcher" data-role="forecast-switcher" aria-label="Choisir l'année des prévisions" hidden>
+            {% for annee in parc_meta.forecast_years %}
+              <option value="{{ annee }}" {% if annee == parc_meta.year %}selected{% endif %}>
+                {{ annee }}{% if annee < parc_meta.year %} · Année passée{% elif annee > parc_meta.year %} · Année à venir{% else %} · Année actuelle{% endif %}
+              </option>
+            {% endfor %}
+          </select>
         </div>
       </div>
       <div class="pg-table-wrap">
-        <table class="pg-table">
+        <table class="pg-table pg-faces-main-table">
           <thead>
             <tr>
               <th><a href="#" class="pg-sort-th active" data-sort-key="numero" data-sort-dir="asc">N° de face <i class="bi bi-caret-up-fill"></i></a></th>
@@ -1479,10 +1495,20 @@
               <i class="bi bi-map me-1"></i>Carte
             </a>
           {% endif %}
+          <button type="button" class="pg-btn" data-role="forecast-toggle" aria-expanded="false">
+            <i class="bi bi-calendar3 me-1"></i>Occupation par année
+          </button>
+          <select class="pg-select pg-forecast-switcher" data-role="forecast-switcher" aria-label="Choisir l'année des prévisions" hidden>
+            {% for annee in parc_meta.forecast_years %}
+              <option value="{{ annee }}" {% if annee == parc_meta.year %}selected{% endif %}>
+                {{ annee }}{% if annee < parc_meta.year %} · Année passée{% elif annee > parc_meta.year %} · Année à venir{% else %} · Année actuelle{% endif %}
+              </option>
+            {% endfor %}
+          </select>
         </div>
       </div>
       <div class="pg-table-wrap">
-        <table class="pg-table">
+        <table class="pg-table pg-faces-main-table">
           <thead>
             <tr>
               <th><a href="#" class="pg-sort-th active" data-sort-key="numero" data-sort-dir="asc">N° de face <i class="bi bi-caret-up-fill"></i></a></th>
@@ -2138,6 +2164,8 @@
 {% block extra_js %}
 <script>
   (function () {
+    });
+
     var modalTriggers = document.querySelectorAll('.pg-list-modal-trigger');
     var modals = document.querySelectorAll('.pg-list-modal');
     var closeButtons = document.querySelectorAll('.pg-list-close');
@@ -2247,6 +2275,7 @@
 </script>
 <script>
   (function () {
+
     var MONTHS = ['JAN', 'FÉV', 'MAR', 'AVR', 'MAI', 'JUN', 'JUL', 'AOÛ', 'SEP', 'OCT', 'NOV', 'DÉC'];
     var STATUS = {
       occupee: 'Occupée', reservee: 'Réservée', libre: 'Disponible', panne: 'En panne'
@@ -2417,6 +2446,33 @@
       monthModal.hidden = false;
     }
 
+    function openFaceForecastMonth(face, monthIndex, year) {
+      var annual = (face.annees || []).find(function (entry) {
+        return entry.annee === year;
+      });
+      var clients = annual && annual.clients ? annual.clients[monthIndex] || [] : [];
+      var faceTitle = faceName(face);
+      var location = locationNames(face).filter(Boolean).join(' · ');
+      var clientContent;
+      if (!meta.can_view_client_names) {
+        clientContent = '<li><span>Les noms des clients ne sont pas disponibles pour votre profil.</span></li>';
+      } else if (clients.length) {
+        clientContent = clients.map(function (client) {
+          return '<li><strong>' + esc(client) + '</strong></li>';
+        }).join('');
+      } else {
+        clientContent = '<li><span>Aucun client associé à une campagne ou réservation confirmée ce mois-ci.</span></li>';
+      }
+
+      document.getElementById('pg-month-title').textContent =
+        MONTHS[monthIndex] + ' ' + year + ' · FACE ' + faceTitle;
+      document.getElementById('pg-month-body').innerHTML =
+        '<div class="pg-month-block"><h4>' + esc(faceTitle) + '</h4>' +
+        (location ? '<p>' + esc(location) + '</p>' : '') +
+        '<h4>Clients occupants</h4><ul class="pg-month-list">' + clientContent + '</ul></div>';
+      monthModal.hidden = false;
+    }
+
     /* ── Tableau de bord de chaque catégorie ── */
     panels.forEach(function (panel) {
       if (panel.dataset.index === undefined) return;
@@ -2433,6 +2489,12 @@
       var tbody = panel.querySelector('[data-role=tbody]');
       var count = panel.querySelector('[data-role=count]');
       var pagination = panel.querySelector('[data-role=pagination]');
+      var mainTable = panel.querySelector('.pg-faces-main-table');
+      var normalTableHead = mainTable ? mainTable.querySelector('thead').innerHTML : '';
+      var forecastVisible = false;
+      var forecastToggle = panel.querySelector('[data-role=forecast-toggle]');
+      var forecastSwitcher = panel.querySelector('[data-role=forecast-switcher]');
+      var forecastYear = Number(meta.year);
       var selectedFormat = 'all';
       var marketCategory = panel.dataset.marketCategory === 'true';
       var activeCategory = cat;
@@ -2747,20 +2809,54 @@
         currentPage = Math.min(currentPage, pageCount);
         var start = (currentPage - 1) * PAGE;
         shown = rows.slice(start, start + PAGE);
-        tbody.innerHTML = shown.map(function (f, i) {
-          return '<tr data-i="' + i + '" tabindex="0">' +
-            '<td><span class="pg-face-code"><i class="bi bi-aspect-ratio"></i>' + esc(faceName(f)) + '</span></td>' +
-            '<td><span class="pg-location-name">' + locationNames(f).map(esc).join('<br>') + '</span>' + (f.lieu ? '<span class="pg-sub">' + esc(f.lieu) + '</span>' : '') + '</td>' +
-            '<td><span class="pg-pill is-' + esc(f.statut) + '">' + esc(STATUS[f.statut] || f.statut) + '</span>' +
-              (f.statut === 'occupee' && f.client_occupe ? '<span class="pg-sub">Client : ' + esc(f.client_occupe) + '</span>' : '') + '</td>' +
-            '<td class="num"><strong class="pg-days">' + f.jours + '</strong><small class="pg-days-unit">jours</small></td>' +
-            '<td><span class="pg-rate"><span class="pg-progress" role="img" aria-label="Taux cumulé ' + fmt(f.taux) + ' pour cent"><i style="width:' + Math.min(f.taux, 100) + '%"></i></span><strong>' + fmt(f.taux) + ' %</strong></span></td>' +
-            '<td class="num"><span class="pg-secure-value">' + fmt(f.secure) + ' %</span></td>' +
-            '<td><span class="pg-vacancy">' + esc(libreText(f)) + '</span></td>' +
-            '<td><span class="pg-row-open" aria-hidden="true"><i class="bi bi-chevron-right"></i></span></td></tr>';
-        }).join('');
-        if (!rows.length) {
-          tbody.innerHTML = '<tr><td colspan="8"><p class="pg-empty">Aucune face ne correspond à ce filtre.</p></td></tr>';
+        if (mainTable) {
+          var tableHead = mainTable.querySelector('thead');
+          if (forecastVisible) {
+            var selectedYear = Number(forecastYear);
+            tableHead.innerHTML = '<tr>' +
+              '<th>N° de face · ' + selectedYear + '</th><th>Emplacement</th>' +
+              '<th>JAN</th><th>FÉV</th><th>MAR</th><th>AVR</th>' +
+              '<th>MAI</th><th>JUIN</th><th>JUIL</th><th>AOÛ</th>' +
+              '<th>SEP</th><th>OCT</th><th>NOV</th><th>DÉC</th>' +
+              '</tr>';
+            tbody.innerHTML = shown.length ? shown.map(function (f, i) {
+              var forecast = f.annees && f.annees.find(function (annee) {
+                return annee.annee === selectedYear;
+              });
+              var forecastMonths = forecast
+                ? forecast.mois
+                : (selectedYear === meta.year && f.mois ? f.mois : Array(12).fill(0));
+              var monthCells = forecastMonths.map(function (v, monthIndex) {
+                var opacity = v > 0 ? (0.35 + 0.65 * v / 100).toFixed(2) : '0';
+                var style = v > 0 ? 'background:#6d91ed;opacity:' + opacity : 'background:#e5eaf2;opacity:1';
+                return '<td class="pg-forecast-cell" title="' + MONTHS[monthIndex] + ' ' + selectedYear + ' : ' + v + ' %">' +
+                  '<button type="button" class="pg-forecast-bar" data-forecast-month="' + monthIndex +
+                  '" aria-label="Voir les clients de ' + MONTHS[monthIndex] + ' ' + selectedYear +
+                  '" style="' + style + '"></button></td>';
+              }).join('');
+              return '<tr data-i="' + i + '" tabindex="0">' +
+                '<td><span class="pg-face-code"><i class="bi bi-aspect-ratio"></i>' + esc(faceName(f)) + '</span></td>' +
+                '<td><span class="pg-location-name">' + locationNames(f).map(esc).join('<br>') + '</span></td>' +
+                monthCells + '</tr>';
+            }).join('') : '<tr><td colspan="14"><p class="pg-empty">Aucune face ne correspond à ce filtre.</p></td></tr>';
+          } else {
+            tableHead.innerHTML = normalTableHead;
+            tbody.innerHTML = shown.map(function (f, i) {
+              return '<tr data-i="' + i + '" tabindex="0">' +
+                '<td><span class="pg-face-code"><i class="bi bi-aspect-ratio"></i>' + esc(faceName(f)) + '</span></td>' +
+                '<td><span class="pg-location-name">' + locationNames(f).map(esc).join('<br>') + '</span>' + (f.lieu ? '<span class="pg-sub">' + esc(f.lieu) + '</span>' : '') + '</td>' +
+                '<td><span class="pg-pill is-' + esc(f.statut) + '">' + esc(STATUS[f.statut] || f.statut) + '</span>' +
+                  (f.statut === 'occupee' && f.client_occupe ? '<span class="pg-sub">Client : ' + esc(f.client_occupe) + '</span>' : '') + '</td>' +
+                '<td class="num"><strong class="pg-days">' + f.jours + '</strong><small class="pg-days-unit">jours</small></td>' +
+                '<td><span class="pg-rate"><span class="pg-progress" role="img" aria-label="Taux cumulé ' + fmt(f.taux) + ' pour cent"><i style="width:' + Math.min(f.taux, 100) + '%"></i></span><strong>' + fmt(f.taux) + ' %</strong></span></td>' +
+                '<td class="num"><span class="pg-secure-value">' + fmt(f.secure) + ' %</span></td>' +
+                '<td><span class="pg-vacancy">' + esc(libreText(f)) + '</span></td>' +
+                '<td><span class="pg-row-open" aria-hidden="true"><i class="bi bi-chevron-right"></i></span></td></tr>';
+            }).join('');
+            if (!rows.length) {
+              tbody.innerHTML = '<tr><td colspan="8"><p class="pg-empty">Aucune face ne correspond à ce filtre.</p></td></tr>';
+            }
+          }
         }
         count.textContent = rows.length + ' face(s) trouvée(s) • page ' + currentPage + ' / ' + pageCount;
         renderPagination(pageCount);
@@ -2820,6 +2916,28 @@
       if (marketCategory) marketPanelRefreshers.push(refreshMarketCategory);
 
       search.addEventListener('input', function () { currentPage = 1; renderTable(); });
+      if (forecastToggle) {
+        forecastToggle.addEventListener('click', function () {
+          forecastVisible = !forecastVisible;
+          if (forecastVisible && forecastSwitcher) {
+            forecastSwitcher.value = String(forecastYear);
+            forecastYear = Number(forecastSwitcher.value);
+          }
+          if (forecastSwitcher) forecastSwitcher.hidden = !forecastVisible;
+          forecastToggle.classList.toggle('is-active', forecastVisible);
+          forecastToggle.setAttribute('aria-expanded', String(forecastVisible));
+          currentPage = 1;
+          renderTable();
+        });
+      }
+      if (forecastSwitcher) {
+        forecastSwitcher.addEventListener('change', function () {
+          forecastYear = Number(forecastSwitcher.value);
+          forecastVisible = true;
+          currentPage = 1;
+          renderTable();
+        });
+      }
       statusFilterSelect.addEventListener('change', function () {
         statusFilter = statusFilterSelect.value;
         currentPage = 1;
@@ -2863,11 +2981,36 @@
       sortLinks.forEach(bindSortLink);
       panel.querySelectorAll('.pg-sort-th').forEach(bindSortLink);
       tbody.addEventListener('click', function (e) {
+        var forecastBar = e.target.closest('[data-forecast-month]');
+        if (forecastBar) {
+          var forecastRow = forecastBar.closest('tr[data-i]');
+          if (forecastRow) {
+            openFaceForecastMonth(
+              shown[Number(forecastRow.dataset.i)],
+              Number(forecastBar.dataset.forecastMonth),
+              Number(forecastYear)
+            );
+          }
+          return;
+        }
         var tr = e.target.closest('tr[data-i]');
         if (tr) openModal(shown[Number(tr.dataset.i)], cat);
       });
       tbody.addEventListener('keydown', function (e) {
         if (e.key !== 'Enter') return;
+        var forecastBar = e.target.closest('[data-forecast-month]');
+        if (forecastBar) {
+          var forecastRow = forecastBar.closest('tr[data-i]');
+          if (forecastRow) {
+            e.preventDefault();
+            openFaceForecastMonth(
+              shown[Number(forecastRow.dataset.i)],
+              Number(forecastBar.dataset.forecastMonth),
+              Number(forecastYear)
+            );
+          }
+          return;
+        }
         var tr = e.target.closest('tr[data-i]');
         if (tr) openModal(shown[Number(tr.dataset.i)], cat);
       });
@@ -3758,6 +3901,7 @@
       function (tab) { return tab.dataset.ledTab === requestedLedTab; }
     );
     if (ledTab) ledTab.click();
+
   })();
 </script>
 {% endblock %}

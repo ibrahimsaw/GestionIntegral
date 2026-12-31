@@ -114,8 +114,14 @@ class LedDashboardDataTests(TestCase):
             [face['categorie'] for face in response.context['parc_global']['faces']],
             ['12m²', 'Sucette'],
         )
-        self.assertContains(response, 'function groupFacesByCategory(items)')
+        self.assertEqual(
+            {face['ville'] for face in response.context['parc_global']['faces']},
+            {'Ouagadougou'},
+        )
+        self.assertContains(response, 'function groupFacesByCategoryAndCity(items)')
         self.assertContains(response, 'class="pg-face-category-row"')
+        self.assertContains(response, 'class="pg-face-city-row"')
+        self.assertContains(response, "return count + (count > 1 ? ' faces' : ' face');")
 
     def test_dashboard_lists_branding_quotes_for_staff(self):
         client = Client.objects.create(

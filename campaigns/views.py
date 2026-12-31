@@ -1063,6 +1063,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
                 'nom': support.nom,
                 'ancien_nom': support.ancien_nom,
                 'lieu': lieu,
+                'ville': support.ville or 'Ville non renseignée',
                 'format_code': support.format,
                 'format': (fmt.dimensions if fmt else '') or support.format or '',
                 'categorie': (fmt.categorie if fmt and fmt.categorie else 'Autres'),

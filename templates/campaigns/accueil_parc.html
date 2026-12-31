@@ -481,6 +481,7 @@
   .pg-table { min-width: 940px; }
   .pg-table .num { text-align: center; }
   .pg-table .pg-face-category-row th { padding: 8px 14px; background: #edf2fb; color: #3e4f69; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+  .pg-table .pg-face-city-row th { padding: 7px 14px; background: #f8faff; color: #52637c; font-size: 10px; font-weight: 700; }
   .pg-table tbody tr[data-i] { cursor: pointer; }
   .pg-table tbody tr[data-i]:nth-child(even) { background: #fbfcfe; }
   .pg-table tbody tr[data-i]:hover { background: #f1f5ff; }
@@ -2704,33 +2705,69 @@
         return f.libre_depuis === null ? 99999 : f.libre_depuis;
       }
 
-      function groupFacesByCategory(items) {
-        if (panel.dataset.index !== 'global') return items;
-        var categoryNames = data.map(function (category) { return category.categorie; });
+      function groupFacesByCategoryAndCity(items) {
+        var categoryNames = panel.dataset.index === 'global'
+          ? data.map(function (category) { return category.categorie; })
+          : [activeCategory.categorie || 'Autres'];
         var groups = Object.create(null);
+        var categoryCounts = Object.create(null);
+        var cityCounts = Object.create(null);
         items.forEach(function (face) {
           var category = face.categorie || 'Autres';
+          var city = face.ville || 'Ville non renseignée';
           if (!groups[category]) {
-            groups[category] = [];
+            groups[category] = Object.create(null);
+            categoryCounts[category] = 0;
+            cityCounts[category] = Object.create(null);
             if (categoryNames.indexOf(category) === -1) categoryNames.push(category);
           }
-          groups[category].push(face);
+          if (!groups[category][city]) {
+            groups[category][city] = [];
+            cityCounts[category][city] = 0;
+          }
+          groups[category][city].push(face);
+          categoryCounts[category] += 1;
+          cityCounts[category][city] += 1;
         });
-        return categoryNames.reduce(function (grouped, category) {
-          return grouped.concat(groups[category] || []);
-        }, []);
+        var faces = [];
+        categoryNames.forEach(function (category) {
+          var cities = Object.keys(groups[category] || {}).sort(function (a, b) {
+            return a.localeCompare(b);
+          });
+          cities.forEach(function (city) {
+            faces = faces.concat(groups[category][city]);
+          });
+        });
+        return {
+          faces: faces,
+          categoryCounts: categoryCounts,
+          cityCounts: cityCounts
+        };
       }
 
-      function renderFaceRows(items, columnCount, renderFace) {
+      function faceCountLabel(count) {
+        return count + (count > 1 ? ' faces' : ' face');
+      }
+
+      function renderFaceRows(items, columnCount, renderFace, counts) {
         var previousCategory = null;
+        var previousCity = null;
         return items.map(function (face, index) {
           var category = face.categorie || 'Autres';
+          var city = face.ville || 'Ville non renseignée';
           var heading = '';
           if (panel.dataset.index === 'global' && category !== previousCategory) {
             heading = '<tr class="pg-face-category-row"><th scope="rowgroup" colspan="' +
-              columnCount + '">' + esc(category) + '</th></tr>';
+              columnCount + '">' + esc(category) + ' · ' +
+              faceCountLabel(counts.categoryCounts[category]) + '</th></tr>';
+          }
+          if (category !== previousCategory || city !== previousCity) {
+            heading += '<tr class="pg-face-city-row"><th scope="rowgroup" colspan="' +
+              columnCount + '">' + esc(city) + ' · ' +
+              faceCountLabel(counts.cityCounts[category][city]) + '</th></tr>';
           }
           previousCategory = category;
+          previousCity = city;
           return heading + renderFace(face, index);
         }).join('');
       }
@@ -2838,7 +2875,8 @@
         if (sortBy === 'rateDesc') rows.sort(function (a, b) { return b.taux - a.taux; });
         if (sortBy === 'rateAsc') rows.sort(function (a, b) { return a.taux - b.taux; });
         if (sortBy === 'vacant') rows.sort(function (a, b) { return vacancy(b) - vacancy(a); });
-        rows = groupFacesByCategory(rows);
+        var faceGroups = groupFacesByCategoryAndCity(rows);
+        rows = faceGroups.faces;
 
         var pageCount = Math.max(1, Math.ceil(rows.length / PAGE));
         currentPage = Math.min(currentPage, pageCount);
@@ -2873,7 +2911,7 @@
                 '<td><span class="pg-face-code"><i class="bi bi-aspect-ratio"></i>' + esc(faceName(f)) + '</span></td>' +
                 '<td><span class="pg-location-name">' + locationNames(f).map(esc).join('<br>') + '</span></td>' +
                 monthCells + '</tr>';
-            }) : '<tr><td colspan="14"><p class="pg-empty">Aucune face ne correspond à ce filtre.</p></td></tr>';
+            }, faceGroups) : '<tr><td colspan="14"><p class="pg-empty">Aucune face ne correspond à ce filtre.</p></td></tr>';
           } else {
             tableHead.innerHTML = normalTableHead;
             tbody.innerHTML = renderFaceRows(shown, 8, function (f, i) {
@@ -2887,7 +2925,7 @@
                 '<td class="num"><span class="pg-secure-value">' + fmt(f.secure) + ' %</span></td>' +
                 '<td><span class="pg-vacancy">' + esc(libreText(f)) + '</span></td>' +
                 '<td><span class="pg-row-open" aria-hidden="true"><i class="bi bi-chevron-right"></i></span></td></tr>';
-            });
+            }, faceGroups);
             if (!rows.length) {
               tbody.innerHTML = '<tr><td colspan="8"><p class="pg-empty">Aucune face ne correspond à ce filtre.</p></td></tr>';
             }

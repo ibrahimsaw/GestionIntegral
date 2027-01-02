@@ -199,7 +199,10 @@ def valeur_campagne(campagne, valeurs_contrats):
     return campagne.montant_total() + campagne.montant_total_affichage() + campagne.montant_total_impression()
 
 
-def activite_finance(campagnes, debut, fin, aujourdhui, reservations=(), supports_reservation=None):
+def activite_finance(
+    campagnes, debut, fin, aujourdhui, reservations=(), supports_reservation=None,
+    date_reference=None,
+):
     """Valorise la diffusion au prorata des dates des campagnes.
 
     Retourne les totaux, les clients classés par CA cumulé (liste complète), l'évolution
@@ -207,7 +210,7 @@ def activite_finance(campagnes, debut, fin, aujourdhui, reservations=(), support
     """
     annee = fin.year
     debut_annee, fin_annee = date(annee, 1, 1), date(annee, 12, 31)
-    reference = min(fin, aujourdhui)
+    reference = min(fin, date_reference or aujourdhui)
     totaux = {'periode': Decimal('0'), 'cumule': Decimal('0'), 'securise': Decimal('0')}
     clients = defaultdict(lambda: Decimal('0'))
     evolution = {mois: Decimal('0') for mois in range(1, 13)}
@@ -279,6 +282,32 @@ def activite_finance(campagnes, debut, fin, aujourdhui, reservations=(), support
     return totaux, classement, courbe, par_campagne, cumuls_campagnes
 
 
+def repartir_pipeline_par_mois(lignes, annee):
+    """Répartit chaque estimation commerciale sur les mois prévus de son année."""
+    montants = {mois: Decimal('0') for mois in range(1, 13)}
+    debut_annee, fin_annee = date(annee, 1, 1), date(annee, 12, 31)
+    for montant, debut, fin in lignes:
+        debut, fin = max(debut, debut_annee), min(fin, fin_annee)
+        jours_annee = (fin - debut).days + 1
+        if jours_annee <= 0:
+            continue
+        montant = Decimal(str(montant))
+        mois_eligibles = []
+        for mois in range(debut.month, fin.month + 1):
+            premier = max(debut, date(annee, mois, 1))
+            dernier = min(fin, date(annee, mois, monthrange(annee, mois)[1]))
+            jours = (dernier - premier).days + 1
+            mois_eligibles.append((mois, jours))
+        restant = montant
+        for mois, jours in mois_eligibles[:-1]:
+            part = montant * jours / jours_annee
+            montants[mois] += part
+            restant -= part
+        mois_final, _ = mois_eligibles[-1]
+        montants[mois_final] += restant
+    return montants
+
+
 def comparaison_ca_annuelle(evolution_actuelle, evolution_precedente, mois_reference):
     """Construit les comparaisons mensuelles et cumulées entre deux années."""
     courant = {date_mois.month: montant for date_mois, montant, _ in evolution_actuelle}
@@ -305,6 +334,8 @@ def comparaison_ca_annuelle(evolution_actuelle, evolution_precedente, mois_refer
 
     taux_mois = taux_realisation(ca_mois_actuel, ca_mois_precedent)
     taux_cumule = taux_realisation(ca_cumule_actuel, ca_cumule_precedent)
+    maximum = max([*courant.values(), *precedent.values()], default=zero)
+
     def montant_graphique(montant):
         if not montant:
             return '—'
@@ -319,15 +350,14 @@ def comparaison_ca_annuelle(evolution_actuelle, evolution_precedente, mois_refer
     for mois in range(1, 13):
         actuel = courant.get(mois, zero)
         reference = precedent.get(mois, zero)
-        maximum_mois = max(actuel, reference)
         graphique.append({
             'mois': date(2000, mois, 1),
             'ca_actuel': actuel,
             'ca_precedent': reference,
             'ca_actuel_court': montant_graphique(actuel),
             'ca_precedent_court': montant_graphique(reference),
-            'hauteur_actuel': actuel * 100 / maximum_mois if maximum_mois else 0,
-            'hauteur_precedent': reference * 100 / maximum_mois if maximum_mois else 0,
+            'hauteur_actuel': actuel * 100 / maximum if maximum else 0,
+            'hauteur_precedent': reference * 100 / maximum if maximum else 0,
         })
 
     return {
@@ -773,6 +803,7 @@ def taxes_municipales_inventaire(supports, debut, fin):
     regles = regles_taxe_par_format({face.support.format for face in faces})
     par_support = defaultdict(lambda: Decimal('0'))
     montants = []
+    sans_regle = []
     for face in faces:
         montant = montant_taxe_face(
             regles[face.support.ville.strip().casefold(), face.support.format],
@@ -780,6 +811,8 @@ def taxes_municipales_inventaire(supports, debut, fin):
         )
         montants.append(montant)
         par_support[face.support_id] += montant or 0
+        if montant is None:
+            sans_regle.append({'support': face.support, 'emplacement': f'Face {face.label}'})
     ecrans = {
         support.pk: support
         for support in supports.filter(ecran_info__isnull=False).select_related('ecran_info')
@@ -789,9 +822,20 @@ def taxes_municipales_inventaire(supports, debut, fin):
     ).items():
         montants.append(montant)
         par_support[pk] += montant or 0
+        if montant is None:
+            sans_regle.append({'support': ecrans[pk], 'emplacement': 'Écran numérique'})
     total = sum((montant or 0 for montant in montants), Decimal('0'))
-    return (total if any(montant is not None for montant in montants) else None,
-            montants.count(None), par_support)
+    sans_regle.sort(key=lambda ligne: (
+        (ligne['support'].ville or '').casefold(),
+        ligne['support'].code.casefold(),
+        ligne['emplacement'],
+    ))
+    return (
+        total if any(montant is not None for montant in montants) else None,
+        len(sans_regle),
+        par_support,
+        sans_regle,
+    )
 
 
 def details_taxes_municipales(supports, taxes_par_support):
@@ -841,7 +885,7 @@ def details_taxes_municipales(supports, taxes_par_support):
 def charges_inventaire(supports, debut, fin):
     supports = supports.filter(actif=True)
     par_support = defaultdict(lambda: Decimal('0'))
-    total_taxes, taxes_manquantes, taxes_par_support = taxes_municipales_inventaire(supports, debut, fin)
+    total_taxes, taxes_manquantes, taxes_par_support, _ = taxes_municipales_inventaire(supports, debut, fin)
     par_support.update(taxes_par_support)
     ecrans = {support.pk: support for support in supports.filter(ecran_info__isnull=False).select_related('ecran_info')}
 
@@ -940,17 +984,34 @@ def rentabilite(ca, charges):
     }
 
 
-def evolution_mensuelle(evolution_ca, calculer_charges, reference):
-    """CA, charges et résultat de chaque mois de l'année, jusqu'à la date de référence."""
+def evolution_mensuelle(evolution_ca, calculer_charges, reference, previsions_mensuelles=None):
+    """CA, charges et résultat mensuels, avec prévisions pour les mois non clos."""
+    previsions_mensuelles = previsions_mensuelles or {}
     lignes = []
     for mois, ca, _ in evolution_ca:
         debut, fin = mois, mois.replace(day=monthrange(mois.year, mois.month)[1])
-        charges = calculer_charges(mois.month, debut, min(fin, reference)) if debut <= reference else Decimal('0')
-        lignes.append({'mois': mois, 'ca': ca, 'charges': charges, 'resultat': ca - charges})
-    maximum = max([max(ligne['ca'], ligne['charges'], ligne['resultat']) for ligne in lignes] + [Decimal('1')])
+        prevision = (
+            previsions_mensuelles.get(mois.month)
+            if mois.year == reference.year and mois.month >= reference.month else None
+        )
+        if prevision is not None:
+            ca = prevision['ca']
+            charges = calculer_charges(mois.month, debut, fin)
+        else:
+            charges = calculer_charges(mois.month, debut, min(fin, reference)) if debut <= reference else Decimal('0')
+        lignes.append({
+            'mois': mois, 'ca': ca, 'charges': charges, 'resultat': ca - charges,
+            'est_prevision': prevision is not None,
+        })
+    maximum = max([
+        max(ligne['ca'], ligne['charges'], abs(ligne['resultat']))
+        for ligne in lignes
+    ] + [Decimal('1')])
     for ligne in lignes:
-        for cle in ('ca', 'charges', 'resultat'):
+        for cle in ('ca', 'charges'):
             ligne[f'{cle}_part'] = int(max(ligne[cle], Decimal('0')) * 100 / maximum)
+        ligne['resultat_part'] = int(abs(ligne['resultat']) * 100 / maximum)
+        ligne['resultat_negatif'] = ligne['resultat'] < 0
     return lignes
 
 

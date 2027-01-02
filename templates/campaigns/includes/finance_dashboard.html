@@ -77,7 +77,7 @@
         <div class="dl-card-head pg-panelhead">
           <div>
             <h3 class="h6 mb-0" id="finance-ca-chart-title">Comparaison mensuelle du CA</h3>
-            <p class="small text-body-secondary mb-0">Chaque paire compare le même mois : la barre la plus haute atteint 100 %. Les montants indiquent le CA réel; {{ annee_precedente }} montre les mois complets et {{ annee_finance }} s’arrête au {{ date_reference_ca|date:'d/m/Y' }}. Le mois en cours est partiel.</p>
+            <p class="small text-body-secondary mb-0">Toutes les barres utilisent la même échelle pour comparer les mois entre eux. Les montants indiquent le CA réel; {{ annee_precedente }} montre les mois complets et {{ annee_finance }} s’arrête au {{ date_reference_ca|date:'d/m/Y' }}. Le mois en cours est partiel.</p>
           </div>
           <div class="finance-ca-legend"><span class="is-previous">{{ annee_precedente }} · mois complet</span><span class="is-current">{{ annee_finance }} · à date</span></div>
         </div>
@@ -134,16 +134,32 @@
             {% endfor %}
             <li class="fin-total"><span>Total des charges</span><strong>{{ detail_charges.total|fcfa }}</strong></li>
           </ul>
-          {% if not analyse_client and taxes_municipales_annuelles is not None %}
+          {% if not analyse_client %}
           <div class="p-3 border-top" aria-label="Détail annuel des taxes municipales">
             <h4 class="h6 mb-2">Détail des taxes municipales · {{ annee_finance }}</h4>
+            {% if taxes_municipales_annuelles is not None %}
             <ul class="fin-lines mb-0">
               <li class="fin-total"><span>Somme annuelle des taxes renseignées</span><strong>{{ taxes_municipales_annuelles|fcfa }}</strong></li>
               {% for ligne in taxes_municipales_detail %}
               <li><span>{{ ligne.ville }} · {{ ligne.categorie }} ({{ ligne.quantite }} faces/écrans)</span><strong>{{ ligne.montant|fcfa }}</strong></li>
               {% endfor %}
-              {% if charges.taxes_manquantes %}<li><span>Faces/écrans sans règle de taxe</span><strong>{{ charges.taxes_manquantes }}</strong></li>{% endif %}
             </ul>
+            {% else %}
+            <p class="small text-body-secondary">Aucune taxe municipale applicable n’est renseignée pour les supports sélectionnés.</p>
+            {% endif %}
+            {% if taxes_municipales_sans_regle %}
+            <details class="finance-tax-missing mt-2">
+              <summary>{{ taxes_municipales_sans_regle|length }} face{{ taxes_municipales_sans_regle|length|pluralize }} / écran{{ taxes_municipales_sans_regle|length|pluralize }} sans règle de taxe — afficher la liste</summary>
+              <ul class="finance-tax-missing-list">
+                {% for ligne in taxes_municipales_sans_regle %}
+                <li>
+                  <span>{% if ligne.support.uuid %}<a href="{% url 'support_detail' ligne.support.uuid %}">{{ ligne.support.code }}</a>{% else %}{{ ligne.support.code }}{% endif %} · {{ ligne.emplacement }}{% if ligne.support.ville %} · {{ ligne.support.ville }}{% endif %}</span>
+                  <a href="{% url 'exploitation_taxes_fixes' %}">Gérer les règles</a>
+                </li>
+                {% endfor %}
+              </ul>
+            </details>
+            {% endif %}
           </div>
           {% endif %}
           {% if analyse_client %}<p class="fin-note">Les charges de parc ne sont pas ventilées par client.</p>{% endif %}
@@ -163,20 +179,42 @@
         <section class="dl-card pg-panel" aria-labelledby="finance-evolution">
           <div class="fin-chart">
             <h4 class="h6" id="finance-evolution">Évolution mensuelle</h4>
-            <div class="fin-chart-plot" role="img" aria-label="CA, charges et résultat de chaque mois">
+            <div class="fin-chart-plot" role="group" aria-label="Sélectionner un mois pour afficher ses données mensuelles">
               {% for ligne in evolution_charges %}
-                <div class="fin-chart-month" title="{{ ligne.mois|date:'F Y' }} — CA {{ ligne.ca|fcfa }} · Charges {{ ligne.charges|fcfa }} · Résultat {{ ligne.resultat|fcfa }}">
-                  <i class="fin-c-ca" style="height: {{ ligne.ca_part }}%"></i><i class="fin-c-charges" style="height: {{ ligne.charges_part }}%"></i><i class="fin-c-resultat" style="height: {{ ligne.resultat_part }}%"></i>
-                </div>
+                <a class="fin-chart-month{% if ligne.mois.year == date_reference_ca.year and ligne.mois.month == date_reference_ca.month %} is-current-month{% endif %}{% if ligne.est_prevision %} is-forecast{% endif %}{% if ligne.mois_selectionne %} is-selected{% endif %}"
+                   href="{{ ligne.url_mois }}"
+                   data-finance-month-select
+                   data-month-number="{{ ligne.mois|date:'m' }}"
+                   data-month-label="{{ ligne.mois|date:'F Y' }}"
+                   data-month-forecast="{{ ligne.est_prevision|yesno:'true,false' }}"
+                   data-month-negative="{{ ligne.resultat_negatif|yesno:'true,false' }}"
+                   data-month-ca="{{ ligne.ca|fcfa }}"
+                   data-month-charges="{{ ligne.charges|fcfa }}"
+                   data-month-result="{{ ligne.resultat|fcfa }}"
+                   aria-label="Afficher les données complètes de {{ ligne.mois|date:'F Y' }} : CA {{ ligne.ca|fcfa }} · Charges {{ ligne.charges|fcfa }} · Résultat {{ ligne.resultat|fcfa }}"
+                   title="{% if ligne.est_prevision %}Prévision — {% endif %}{{ ligne.mois|date:'F Y' }} — CA {{ ligne.ca|fcfa }} · Charges {{ ligne.charges|fcfa }} · Résultat {{ ligne.resultat|fcfa }}"{% if ligne.mois_selectionne %} aria-current="true"{% endif %}>
+                  <i class="fin-c-ca" style="height: {{ ligne.ca_part }}%"></i><i class="fin-c-charges" style="height: {{ ligne.charges_part }}%"></i><i class="fin-c-resultat{% if ligne.resultat_negatif %} is-negative{% endif %}" style="height: {{ ligne.resultat_part }}%"></i>
+                </a>
               {% endfor %}
             </div>
-            <div class="fin-chart-labels" aria-hidden="true">{% for ligne in evolution_charges %}<span>{{ ligne.mois|date:'M'|slice:':1'|upper }}</span>{% endfor %}</div>
-            <div class="fin-legend"><span class="fin-c-ca">CA</span><span class="fin-c-charges">Charges</span><span class="fin-c-resultat">Résultat</span></div>
+            <div class="fin-chart-labels">{% for ligne in evolution_charges %}<a href="{{ ligne.url_mois }}" data-finance-month-select data-month-number="{{ ligne.mois|date:'m' }}" data-month-label="{{ ligne.mois|date:'F Y' }}" data-month-forecast="{{ ligne.est_prevision|yesno:'true,false' }}" data-month-negative="{{ ligne.resultat_negatif|yesno:'true,false' }}" data-month-ca="{{ ligne.ca|fcfa }}" data-month-charges="{{ ligne.charges|fcfa }}" data-month-result="{{ ligne.resultat|fcfa }}" aria-label="Afficher le mois complet de {{ ligne.mois|date:'F Y' }}"{% if ligne.mois_selectionne %} class="is-selected" aria-current="true"{% endif %}>{{ ligne.mois|date:'M'|slice:':1'|upper }}</a>{% endfor %}</div>
+            <div class="fin-legend"><span class="fin-c-ca">CA</span><span class="fin-c-charges">Charges</span><span class="fin-c-resultat">Résultat positif</span><span class="fin-c-resultat is-negative">Résultat négatif</span><span class="fin-forecast-key">Prévision · mois non clos et à venir</span></div>
+            {% if ligne_mois_selectionne %}
+            {% with ligne=ligne_mois_selectionne %}
+            <div class="fin-month-summary" role="group" aria-labelledby="finance-month-summary-title" aria-live="polite" data-finance-month-summary>
+              <p class="fin-month-summary-title" id="finance-month-summary-title" data-finance-month-title>{% if ligne.est_prevision %}Estimation{% else %}Données{% endif %} du mois complet · {{ ligne.mois|date:'F Y' }}</p>
+              <dl class="fin-month-summary-grid">
+                <div class="fin-month-summary-item fin-month-summary-ca"><dt>CA du mois</dt><dd data-finance-month-value="ca">{{ ligne.ca|fcfa }}</dd></div>
+                <div class="fin-month-summary-item fin-month-summary-charges"><dt>Charges du mois</dt><dd data-finance-month-value="charges">{{ ligne.charges|fcfa }}</dd></div>
+                <div class="fin-month-summary-item fin-month-summary-result{% if ligne.resultat_negatif %} is-negative{% endif %}" data-finance-month-result><dt>Résultat du mois</dt><dd data-finance-month-value="result">{{ ligne.resultat|fcfa }}</dd></div>
+              </dl>
+            </div>
+            {% endwith %}
+            {% endif %}
             <dl class="fin-kpis-2 mt-3 pt-3 border-top mb-0">
               <div class="fin-kpi"><dt>Résultat cumulé annuel</dt><dd>{{ resultat_cumule|fcfa }}</dd></div>
               <div class="fin-kpi"><dt>Résultat annuel prévisionnel</dt><dd>{{ resultat_previsionnel|fcfa }}</dd></div>
             </dl>
-            <p class="small text-body-secondary mt-2 mb-0">Prévision annuelle : CA sécurisé et demandes et réservations en attente de {{ annee_finance }}, moins les taxes et amortissements de toute l’année et les autres charges connues.</p>
           </div>
         </section>
         <section class="dl-card pg-panel" aria-labelledby="finance-analyses">

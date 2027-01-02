@@ -247,6 +247,11 @@ class Contrat(models.Model):
     date_debut   = models.DateField(verbose_name="Date de début")
     date_fin     = models.DateField(verbose_name="Date de fin")
     nb_spots     = models.PositiveIntegerField(default=0, verbose_name="Nombre de spots")
+    montant = models.DecimalField(
+        max_digits=14, decimal_places=2, null=True, blank=True,
+        validators=[MinValueValidator(0)],
+        verbose_name="Montant total du contrat (FCFA)",
+    )
     document = models.FileField(
         upload_to='documents/contrats/',
         blank=True,

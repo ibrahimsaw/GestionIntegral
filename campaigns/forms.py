@@ -76,7 +76,7 @@ class ContratForm(forms.ModelForm):
         model = Contrat
         fields = [
             'client', 'type_document', 'reference', 'nom', 'type_contrat',
-            'date_debut', 'date_fin', 'nb_spots', 'document', 'actif', 'notes',
+            'date_debut', 'date_fin', 'nb_spots', 'montant', 'document', 'actif', 'notes',
         ]
         widgets = {
             'client': forms.Select(attrs=S),
@@ -87,6 +87,7 @@ class ContratForm(forms.ModelForm):
             'date_debut': forms.DateInput(attrs=D),
             'date_fin': forms.DateInput(attrs=D),
             'nb_spots': forms.NumberInput(attrs={**W, 'min': 0}),
+            'montant': forms.NumberInput(attrs={**W, 'min': 0}),
             'document': forms.ClearableFileInput(attrs={'class': 'form-control', 'accept': 'application/pdf,.pdf'}),
             'notes': forms.Textarea(attrs={**W, 'rows': 3}),
             'actif': forms.CheckboxInput(attrs={'class': 'form-check-input'}),

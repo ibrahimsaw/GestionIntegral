@@ -46,7 +46,7 @@
           <div class="pg-metric">
             <div class="pg-label"><span class="pg-mdot" aria-hidden="true"></span><span>Taux de réalisation par rapport à {{ annee_precedente }} (%)</span></div>
             <div class="pg-num">{{ comparaison_ca.taux_mois|pourcentage }}</div>
-            <div class="finance-ca-progress" role="progressbar" aria-label="Taux de réalisation mensuelle par rapport à {{ annee_precedente }}, en pourcentage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ comparaison_ca.progression_mois|floatformat:'0' }}"><span style="width: {{ comparaison_ca.progression_mois|floatformat:'1' }}%"></span></div>
+            <div class="finance-ca-progress" role="progressbar" aria-label="Taux de réalisation mensuelle par rapport à {{ annee_precedente }}, en pourcentage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ comparaison_ca.progression_mois|floatformat:'0' }}"><span style="width: {{ comparaison_ca.progression_mois|floatformat:'1u' }}%"></span></div>
           </div>
           <div class="pg-metric {% if comparaison_ca.ecart_mois >= 0 %}is-green{% else %}is-red{% endif %}"><div class="pg-label"><span class="pg-mdot" aria-hidden="true"></span><span>Écart en valeur par rapport à {{ annee_precedente }}</span></div><div class="pg-num">{{ comparaison_ca.ecart_mois|fcfa_small }}</div></div>
         </div>
@@ -59,7 +59,7 @@
           <div class="pg-metric">
             <div class="pg-label"><span class="pg-mdot" aria-hidden="true"></span><span>Taux de réalisation cumulé par rapport à {{ annee_precedente }} (%)</span></div>
             <div class="pg-num">{{ comparaison_ca.taux_cumule|pourcentage }}</div>
-            <div class="finance-ca-progress" role="progressbar" aria-label="Taux de réalisation cumulé par rapport à {{ annee_precedente }}, en pourcentage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ comparaison_ca.progression_cumule|floatformat:'0' }}"><span style="width: {{ comparaison_ca.progression_cumule|floatformat:'1' }}%"></span></div>
+            <div class="finance-ca-progress" role="progressbar" aria-label="Taux de réalisation cumulé par rapport à {{ annee_precedente }}, en pourcentage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ comparaison_ca.progression_cumule|floatformat:'0' }}"><span style="width: {{ comparaison_ca.progression_cumule|floatformat:'1u' }}%"></span></div>
           </div>
           <div class="pg-metric {% if comparaison_ca.ecart_cumule >= 0 %}is-green{% else %}is-red{% endif %}"><div class="pg-label"><span class="pg-mdot" aria-hidden="true"></span><span>Écart cumulé en valeur par rapport à {{ annee_precedente }}</span></div><div class="pg-num">{{ comparaison_ca.ecart_cumule|fcfa_small }}</div></div>
         </div>
@@ -86,8 +86,8 @@
             {% for ligne in comparaison_ca.graphique_mensuel %}
               <div class="finance-ca-chart-month" title="{{ ligne.mois|date:'F' }} — {{ annee_precedente }} mois complet : {{ ligne.ca_precedent|fcfa }} · {{ annee_finance }} au {{ date_reference_ca|date:'d/m/Y' }} : {{ ligne.ca_actuel|fcfa }}">
                 <div class="finance-ca-chart-bars">
-                  {% if ligne.ca_precedent %}<span class="is-previous" style="height: {{ ligne.hauteur_precedent|floatformat:'1' }}%"></span>{% endif %}
-                  {% if ligne.ca_actuel %}<span class="is-current" style="height: {{ ligne.hauteur_actuel|floatformat:'1' }}%"></span>{% endif %}
+                  {% if ligne.ca_precedent %}<span class="is-previous" style="height: {{ ligne.hauteur_precedent|floatformat:'1u' }}%"></span>{% endif %}
+                  {% if ligne.ca_actuel %}<span class="is-current" style="height: {{ ligne.hauteur_actuel|floatformat:'1u' }}%"></span>{% endif %}
                 </div>
                 <span class="finance-ca-chart-values"><span>{{ ligne.ca_precedent_court }}</span><span>{{ ligne.ca_actuel_court }}</span></span>
                 <span class="finance-ca-chart-label">{{ ligne.mois|date:'M'|capfirst }}</span>
@@ -147,7 +147,7 @@
           </div>
           {% endif %}
           {% if analyse_client %}<p class="fin-note">Les charges de parc ne sont pas ventilées par client.</p>{% endif %}
-          {% if not analyse_client %}<p class="fin-note">Les taxes municipales sont affichées sur l’année complète, sans proratisation à la date du jour.</p>{% endif %}
+          {% if not analyse_client %}<p class="fin-note">Les charges et le résultat comptent les taxes municipales au prorata de la période. Le détail ci-dessus donne le montant de l’année complète.</p>{% endif %}
           {% if charges.taxes is None and not analyse_client %}<p class="fin-note">Taxes municipales non renseignées pour cette sélection.</p>{% endif %}
         </section>
   </section>
@@ -176,7 +176,7 @@
               <div class="fin-kpi"><dt>Résultat cumulé annuel</dt><dd>{{ resultat_cumule|fcfa }}</dd></div>
               <div class="fin-kpi"><dt>Résultat annuel prévisionnel</dt><dd>{{ resultat_previsionnel|fcfa }}</dd></div>
             </dl>
-            <p class="small text-body-secondary mt-2 mb-0">Prévision calculée à partir du CA prévisionnel et des charges connues à date, extrapolées sur l’année.</p>
+            <p class="small text-body-secondary mt-2 mb-0">Prévision annuelle : CA sécurisé et demandes et réservations en attente de {{ annee_finance }}, moins les taxes et amortissements de toute l’année et les autres charges connues.</p>
           </div>
         </section>
         <section class="dl-card pg-panel" aria-labelledby="finance-analyses">
@@ -376,6 +376,9 @@
                 <tr class="{% if not alertes.charges_non_affectees %}is-clear{% endif %}"><th scope="row">{% if request.user.is_staff %}<a href="{% url 'admin:campaigns_chargeexploitation_changelist' %}?support__isnull=True&amp;campagne__isnull=True">{% endif %}<span>Charges non affectées</span>{% if request.user.is_staff %}</a>{% endif %}</th><td class="text-end"><span class="fin-count">{{ alertes.charges_non_affectees }}</span></td></tr>
                 <tr class="{% if not alertes.depassements_tarifaires %}is-clear{% endif %}"><th scope="row"><a href="#factures-titre"><span>Dépassements tarifaires</span></a></th><td class="text-end"><span class="fin-count">{{ alertes.depassements_tarifaires }}</span></td></tr>
                 <tr class="{% if not alertes.supports_negatifs %}is-clear{% endif %}"><th scope="row"><a href="{% url 'support_list' %}"><span>Supports à rentabilité négative</span></a></th><td class="text-end"><span class="fin-count">{{ alertes.supports_negatifs }}</span></td></tr>
+                {% if campagnes_sans_prix %}
+                <tr><th scope="row"><a href="{% url 'campagne_list' %}">Campagnes sans prix en {{ annee_precedente }}–{{ annee_finance }} (CA compté à 0 FCFA)</a></th><td class="text-end"><span class="fin-count">{{ campagnes_sans_prix }}</span></td></tr>
+                {% endif %}
                 {% if charges.taxes_manquantes %}
                 <tr><th scope="row"><a href="{% url 'exploitation_taxes_fixes' %}">Faces ou écrans sans taxe renseignée</a></th><td class="text-end"><span class="fin-count">{{ charges.taxes_manquantes }}</span></td></tr>
                 {% endif %}

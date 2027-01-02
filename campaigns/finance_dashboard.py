@@ -167,6 +167,38 @@ def montant_reservation_finance(reservation, supports=None):
     return total.quantize(Decimal('0.01'))
 
 
+def valeurs_contrats_ecran(aujourdhui):
+    """Répartit le montant de chaque contrat entre ses campagnes écran, au prorata des spots.
+
+    Contrat en cours : un spot vaut montant / quota (ou / spots programmés s'ils dépassent le quota).
+    Contrat terminé : le montant entier est réparti sur les spots programmés.
+    """
+    campagnes = defaultdict(list)
+    contrats = {}
+    for campagne in Campagne.objects.filter(
+        est_mere=False, type_support='ecran', contrat__montant__gt=0,
+    ).exclude(statut__in=[Campagne.STATUT_ANNULEE, Campagne.STATUT_BROUILLON]).select_related('contrat'):
+        contrats[campagne.contrat_id] = campagne.contrat
+        campagnes[campagne.contrat_id].append((campagne.pk, Decimal(str(campagne.calculer_nombre_spots()))))
+    valeurs = {}
+    for contrat_id, lignes in campagnes.items():
+        contrat = contrats[contrat_id]
+        total = sum(spots for _, spots in lignes)
+        base = total if contrat.date_fin < aujourdhui else max(total, Decimal(contrat.nb_spots))
+        for pk, spots in lignes:
+            valeurs[pk] = contrat.montant * spots / base if base else Decimal('0')
+    return valeurs
+
+
+def valeur_campagne(campagne, valeurs_contrats):
+    """Montant d'une campagne : part du contrat si son montant est saisi, sinon ses tarifs."""
+    if campagne.pk in valeurs_contrats and not any(
+        (campagne.prix, campagne.prix_affichage, campagne.prix_impression)
+    ) and campagne.prix_global is None:
+        return valeurs_contrats[campagne.pk]
+    return campagne.montant_total() + campagne.montant_total_affichage() + campagne.montant_total_impression()
+
+
 def activite_finance(campagnes, debut, fin, aujourdhui, reservations=(), supports_reservation=None):
     """Valorise la diffusion au prorata des dates des campagnes.
 
@@ -185,13 +217,14 @@ def activite_finance(campagnes, debut, fin, aujourdhui, reservations=(), support
         date_debut__lte=max(fin, fin_annee), date_fin__gte=min(debut, debut_annee),
     ).exclude(statut=Campagne.STATUT_BROUILLON)
     partages = montants_dossiers_partages(pertinentes)
+    valeurs_contrats = valeurs_contrats_ecran(aujourdhui)
     for campagne in pertinentes:
         jours_campagne = (campagne.date_fin - campagne.date_debut).days + 1
         if jours_campagne <= 0:
             continue
         montant = partages.get(campagne.pk)
         if montant is None:
-            montant = campagne.montant_total() + campagne.montant_total_affichage() + campagne.montant_total_impression()
+            montant = valeur_campagne(campagne, valeurs_contrats)
         prix_jour = montant / jours_campagne
 
         def valoriser(premier, dernier):

@@ -15,7 +15,7 @@ from .models import (
     Campagne, Client, EcranBilanMensuel, LigneCampagne, Reservation,
     STATUT_CONFIRMEE, STATUT_EXPIREE,
 )
-from .tarification import lignes_impression
+from .tarification import lignes_impression, tarif_par_ville
 
 
 MOIS_FINANCE = (

@@ -272,11 +272,6 @@ def comparaison_ca_annuelle(evolution_actuelle, evolution_precedente, mois_refer
 
     taux_mois = taux_realisation(ca_mois_actuel, ca_mois_precedent)
     taux_cumule = taux_realisation(ca_cumule_actuel, ca_cumule_precedent)
-    maximum = max(
-        [*courant.values(), *precedent.values()],
-        default=zero,
-    )
-
     def montant_graphique(montant):
         if not montant:
             return '—'
@@ -291,14 +286,15 @@ def comparaison_ca_annuelle(evolution_actuelle, evolution_precedente, mois_refer
     for mois in range(1, 13):
         actuel = courant.get(mois, zero)
         reference = precedent.get(mois, zero)
+        maximum_mois = max(actuel, reference)
         graphique.append({
             'mois': date(2000, mois, 1),
             'ca_actuel': actuel,
             'ca_precedent': reference,
             'ca_actuel_court': montant_graphique(actuel),
             'ca_precedent_court': montant_graphique(reference),
-            'hauteur_actuel': actuel * 100 / maximum if maximum else 0,
-            'hauteur_precedent': reference * 100 / maximum if maximum else 0,
+            'hauteur_actuel': actuel * 100 / maximum_mois if maximum_mois else 0,
+            'hauteur_precedent': reference * 100 / maximum_mois if maximum_mois else 0,
         })
 
     return {

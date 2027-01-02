@@ -42,9 +42,10 @@ class FiltresFinanceForm(forms.Form):
             ('trimestre', 'Trimestre en cours'),
             ('annee', 'Année en cours'),
         ]),
-        ('Mois de l’année en cours', MOIS_FINANCE),
+        ('Mois de l’année', MOIS_FINANCE),
         ('Période personnalisée', [('personnalisee', 'Personnalisée')]),
     ], required=False)
+    annee = forms.ChoiceField(required=True, label='Année')
     debut = forms.DateField(required=False, label='Du', widget=forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'))
     fin = forms.DateField(required=False, label='Au', widget=forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'))
     ville = forms.ChoiceField(required=False)
@@ -54,6 +55,29 @@ class FiltresFinanceForm(forms.Form):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        annee_courante = timezone.localdate().year
+        if self.is_bound and not self.data.get('annee'):
+            self.data = self.data.copy()
+            self.data['annee'] = str(annee_courante)
+        premiere_campagne = Campagne.objects.order_by('date_debut').values_list('date_debut', flat=True).first()
+        premiere_annee = min(
+            premiere_campagne.year if premiere_campagne else annee_courante - 1,
+            annee_courante - 1,
+        )
+        self.fields['annee'].choices = [
+            (str(annee), str(annee))
+            for annee in range(annee_courante, premiere_annee - 1, -1)
+        ]
+        self.fields['annee'].initial = annee_courante
+        self.fields['periode'].choices = [
+            ('Périodes courantes', [
+                ('mois', 'Mois en cours'),
+                ('trimestre', 'Trimestre en cours'),
+                ('annee', 'Année en cours'),
+            ]),
+            ('Mois de l’année', MOIS_FINANCE),
+            ('Période personnalisée', [('personnalisee', 'Personnalisée')]),
+        ]
         categories = sorted(
             set(FormatSupport.objects.exclude(categorie='').values_list('categorie', flat=True)),
             key=str.casefold,
@@ -75,7 +99,8 @@ class FiltresFinanceForm(forms.Form):
 
 def periode_finance(filtres, aujourdhui):
     periode = filtres.get('periode')
-    annee, mois = aujourdhui.year, aujourdhui.month
+    annee = int(filtres.get('annee') or aujourdhui.year)
+    mois = aujourdhui.month
     if periode == 'personnalisee':
         return filtres['debut'], filtres['fin']
     if periode == 'annee':
@@ -470,6 +495,15 @@ def repartitions_ca(
     axes = {'support': par_support, 'categorie': par_categorie, 'ville': par_ville, 'client': defaultdict(Decimal)}
     charges_axes = {cle: defaultdict(Decimal) for cle in axes}
     commandes = []
+    villes_affichees = {}
+
+    def ville_finance(ville, confrere=False):
+        if confrere:
+            return 'Confrères'
+        nom = ' '.join(str(ville or '').split())
+        if not nom:
+            return 'Non renseignée'
+        return villes_affichees.setdefault(nom.casefold(), nom)
 
     for campagne, montant in cumuls_campagnes:
         campagne_lignes = lignes_campagne[campagne.pk]
@@ -480,6 +514,7 @@ def repartitions_ca(
         entrees = []
 
         def ajouter_entree(support, poids, quantite, face=None, ville=None, format_code=None, libelle=None):
+            est_confrere = not support and (format_code or '').startswith('confrere:')
             if support:
                 format_support = format_code or support.format or ''
                 if support.type_support == Support.TYPE_ECRAN and hasattr(support, 'ecran_info'):
@@ -490,6 +525,7 @@ def repartitions_ca(
                 format_support = format_code or ''
                 ville_support = ville or ''
                 nom_support = libelle or 'Support non renseigné'
+            ville_support = ville_finance(ville_support, est_confrere)
             if face:
                 nom_support = f'{nom_support} · Face {face.label}'
             format_categorie = format_support.split(':', 1)[1] if format_support.startswith('confrere:') else format_support
@@ -649,7 +685,7 @@ def repartitions_ca(
                     'support': panneau.get('reference') or 'Support confrère non renseigné',
                     'support_id': None,
                     'categorie': next(iter(sorted(categories)), 'Non renseignée'),
-                    'ville': ville.strip() or 'Non renseignée',
+                    'ville': ville_finance(ville, confrere=True),
                     'poids': (tarif + frais) * nombre,
                     'quantite': nombre,
                 })
@@ -938,13 +974,36 @@ def charges_inventaire(supports, debut, fin):
     }
 
 
+def date_charge_prestation(bon):
+    """Date de réalisation, prévue ou d'émission utilisée pour rattacher une prestation à un mois."""
+    return bon.termine_le or bon.prevu_le or (bon.emis_le.date() if bon.emis_le else None)
+
+
+def prestations_sur_periode(bons, debut, fin):
+    montants = {'impression': Decimal('0'), 'pose': Decimal('0')}
+    commandes = bons.filter(emis_le__isnull=False).filter(
+        Q(termine_le__range=(debut, fin))
+        | Q(termine_le__isnull=True, prevu_le__range=(debut, fin))
+        | Q(termine_le__isnull=True, prevu_le__isnull=True, emis_le__date__range=(debut, fin))
+    ).defer('pdf').prefetch_related('lignes')
+    for bon in commandes:
+        montants[bon.nature] += bon.total
+    return montants
+
+
 def prestations_par_mois(bons, annee, reference):
-    """Montants des commandes d'impression et de pose, par mois d'émission."""
+    """Montants des prestations rattachés au mois prévu ou réalisé."""
     mois = {numero: {'impression': Decimal('0'), 'pose': Decimal('0')} for numero in range(1, 13)}
-    for bon in bons.filter(
-        emis_le__date__range=(date(annee, 1, 1), min(reference, date(annee, 12, 31))),
-    ).defer('pdf').prefetch_related('lignes'):
-        mois[bon.emis_le.month][bon.nature] += bon.total
+    debut, fin = date(annee, 1, 1), min(reference, date(annee, 12, 31))
+    commandes = bons.filter(emis_le__isnull=False).filter(
+        Q(termine_le__range=(debut, fin))
+        | Q(termine_le__isnull=True, prevu_le__range=(debut, fin))
+        | Q(termine_le__isnull=True, prevu_le__isnull=True, emis_le__date__range=(debut, fin))
+    ).defer('pdf').prefetch_related('lignes')
+    for bon in commandes:
+        date_charge = date_charge_prestation(bon)
+        if date_charge is not None:
+            mois[date_charge.month][bon.nature] += bon.total
     return mois
 
 
